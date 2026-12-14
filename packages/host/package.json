@@ -1,0 +1,28 @@
+{
+  "name": "@taskbook/host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": { ".": "./src/index.ts" },
+  "scripts": {
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "dev": "node build.mjs --watch",
+    "build": "node build.mjs",
+    "start": "node build.mjs && node dist/host.cjs"
+  },
+  "dependencies": {
+    "@taskbook/contracts": "workspace:*",
+    "@taskbook/core": "workspace:*",
+    "@taskbook/mcp": "workspace:*",
+    "@taskbook/store": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.4",
+    "esbuild": "^0.25.0"
+  }
+}

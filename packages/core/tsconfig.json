@@ -1,0 +1,9 @@
+{
+  "//": "Pure domain: no DOM and no Node types, so a stray built-in fails to typecheck.",
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["vitest/globals"]
+  },
+  "include": ["src"]
+}

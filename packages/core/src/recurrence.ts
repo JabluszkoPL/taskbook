@@ -1,0 +1,111 @@
+/**
+ * Recurring tasks. Completing one creates the next occurrence, dated by
+ * {@link nextOccurrence} from the completed task's due date (or from the day
+ * it was completed when it had none).
+ */
+import {
+  addDays,
+  addMonths,
+  dateParts,
+  daysInMonth,
+  isoWeekday,
+  makeDate,
+  WEEKDAY_NAMES,
+} from "./dates";
+import type { IsoDate, Recurrence } from "./types";
+
+/** Null when the rule is well-formed, else what is wrong. */
+export function validateRecurrence(value: unknown): string | null {
+  if (typeof value !== "object" || value === null)
+    return "Recurrence must be an object.";
+  const r = value as Record<string, unknown>;
+  switch (r.kind) {
+    case "daily":
+      return null;
+    case "weekly": {
+      const days = r.weekdays;
+      if (!Array.isArray(days) || days.length === 0) {
+        return "Weekly recurrence needs weekdays (1 = Monday ... 7 = Sunday).";
+      }
+      if (!days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)) {
+        return "Weekdays are numbers 1 (Monday) to 7 (Sunday).";
+      }
+      return null;
+    }
+    case "monthly":
+      return Number.isInteger(r.day) &&
+        (r.day as number) >= 1 &&
+        (r.day as number) <= 31
+        ? null
+        : "Monthly recurrence needs a day from 1 to 31.";
+    case "every_n_days":
+      return Number.isInteger(r.n) &&
+        (r.n as number) >= 1 &&
+        (r.n as number) <= 366
+        ? null
+        : "Every-N-days recurrence needs n from 1 to 366.";
+    default:
+      return "Recurrence kind must be daily, weekly, monthly or every_n_days.";
+  }
+}
+
+/** A canonical copy: weekdays sorted and unique. */
+export function normalizeRecurrence(r: Recurrence): Recurrence {
+  if (r.kind === "weekly") {
+    return {
+      kind: "weekly",
+      weekdays: [...new Set(r.weekdays)].sort((a, b) => a - b),
+    };
+  }
+  return { ...r };
+}
+
+/** The first date strictly after `from` on which the rule falls. */
+export function nextOccurrence(rule: Recurrence, from: IsoDate): IsoDate {
+  switch (rule.kind) {
+    case "daily":
+      return addDays(from, 1);
+    case "every_n_days":
+      return addDays(from, Math.max(1, rule.n));
+    case "weekly": {
+      const days = new Set(rule.weekdays);
+      for (let i = 1; i <= 7; i++) {
+        const d = addDays(from, i);
+        if (days.has(isoWeekday(d))) return d;
+      }
+      return addDays(from, 7);
+    }
+    case "monthly": {
+      const { year, month, day } = dateParts(from);
+      const thisMonth = makeDate(
+        year,
+        month,
+        Math.min(rule.day, daysInMonth(year, month)),
+      );
+      if (day < dateParts(thisMonth).day) return thisMonth;
+      const next = addMonths(makeDate(year, month, 1), 1);
+      const n = dateParts(next);
+      return makeDate(
+        n.year,
+        n.month,
+        Math.min(rule.day, daysInMonth(n.year, n.month)),
+      );
+    }
+  }
+}
+
+/** "Every day", "Weekly on Mon, Thu", "Monthly on day 15", "Every 3 days". */
+export function describeRecurrence(rule: Recurrence): string {
+  switch (rule.kind) {
+    case "daily":
+      return "Every day";
+    case "weekly": {
+      const days = [...new Set(rule.weekdays)].sort((a, b) => a - b);
+      return `Weekly on ${days.map((d) => WEEKDAY_NAMES[d - 1]).join(", ")}`;
+    }
+    case "monthly":
+      return `Monthly on day ${rule.day}`;
+    case "every_n_days":
+      return rule.n === 1 ? "Every day" : `Every ${rule.n} days`;
+  }
+}

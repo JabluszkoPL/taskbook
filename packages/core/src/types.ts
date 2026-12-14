@@ -1,0 +1,344 @@
+/**
+ * The Taskbook domain: every shape shared by the store, the host, the MCP
+ * tools and the web app. Read the doc comments before changing a model; the
+ * store's schema (packages/store/src/schema.ts) and rows mirror these.
+ *
+ * Conventions:
+ *  - Calendar dates are `YYYY-MM-DD` in Europe/Warsaw, times are `HH:MM`.
+ *  - Instants (createdAt, fireAt, history times) are ISO 8601 UTC strings.
+ *  - Ids are opaque strings made by the store.
+ */
+
+export type ID = string;
+/** `YYYY-MM-DD`, a Europe/Warsaw calendar day. */
+export type IsoDate = string;
+/** `HH:MM`, 24-hour. */
+export type ClockTime = string;
+/** `YYYY-MM-DDTHH:MM`, a Europe/Warsaw wall-clock moment (reminders). */
+export type LocalDateTime = string;
+/** ISO 8601 instant in UTC, e.g. `2026-12-14T08:00:00.000Z`. */
+export type Instant = string;
+
+/** Who made a change. Every history event carries one. */
+export type Actor = "user" | "mcp" | "import";
+export const ACTORS: readonly Actor[] = ["user", "mcp", "import"];
+
+/* -------------------------------- projects -------------------------------- */
+
+export type ProjectStatus = "active" | "paused" | "archived";
+export const PROJECT_STATUSES: readonly ProjectStatus[] = [
+  "active",
+  "paused",
+  "archived",
+];
+
+export interface Project {
+  id: ID;
+  name: string;
+  /** Any CSS color, typically `#rrggbb`. Empty = theme default. */
+  color: string;
+  /** One emoji or short icon name. Empty = none. */
+  emoji: string;
+  description: string;
+  status: ProjectStatus;
+  /** The built-in Inbox: exactly one, cannot be deleted or archived. */
+  isInbox: boolean;
+  sortOrder: number;
+  createdAt: Instant;
+  updatedAt: Instant;
+}
+
+/** An ordered phase of a project (Pre-production, Beta, Release...). */
+export interface Stage {
+  id: ID;
+  projectId: ID;
+  name: string;
+  /** Free text; the Google Doc importer puts a heading's date here. */
+  note: string;
+  sortOrder: number;
+}
+
+/* --------------------------------- tasks ---------------------------------- */
+
+export type TaskStatus = "todo" | "doing" | "waiting" | "done" | "cancelled";
+export const TASK_STATUSES: readonly TaskStatus[] = [
+  "todo",
+  "doing",
+  "waiting",
+  "done",
+  "cancelled",
+];
+/** Statuses that count as finished: hidden behind "Show done", never due. */
+export const CLOSED_STATUSES: readonly TaskStatus[] = ["done", "cancelled"];
+export const isClosed = (s: TaskStatus): boolean =>
+  s === "done" || s === "cancelled";
+
+/**
+ * How a task repeats. Completing a recurring task creates the next
+ * occurrence (see recurrence.ts).
+ *  - `daily`: every day.
+ *  - `weekly`: on the listed ISO weekdays (1 = Monday ... 7 = Sunday).
+ *  - `monthly`: on day N of each month (clamped to the month's last day).
+ *  - `every_n_days`: N days after the previous due date.
+ */
+export type Recurrence =
+  | { kind: "daily" }
+  | { kind: "weekly"; weekdays: number[] }
+  | { kind: "monthly"; day: number }
+  | { kind: "every_n_days"; n: number };
+
+export interface Task {
+  id: ID;
+  projectId: ID;
+  stageId: ID | null;
+  /** Subtasks are one level deep: a subtask's parent has no parent. */
+  parentId: ID | null;
+  title: string;
+  /** Plain text / light markdown. */
+  notes: string;
+  status: TaskStatus;
+  dueDate: IsoDate | null;
+  /** Absent = 09:00 for reminders. */
+  dueTime: ClockTime | null;
+  /** An explicit reminder moment, independent of the due date. */
+  reminderAt: LocalDateTime | null;
+  recurrence: Recurrence | null;
+  sortOrder: number;
+  createdAt: Instant;
+  updatedAt: Instant;
+  completedAt: Instant | null;
+}
+
+/* --------------------------------- people --------------------------------- */
+
+export interface Person {
+  id: ID;
+  /** Display name, e.g. "Jess". */
+  name: string;
+  /** Unique, lowercase, without the `@`: `jess`. */
+  handle: string;
+  /** Slack handle without `@`, informational only. */
+  slackHandle: string;
+  email: string;
+  note: string;
+  createdAt: Instant;
+  updatedAt: Instant;
+}
+
+/* ------------------------------ attachments ------------------------------- */
+
+export type AttachmentKind =
+  "slack_channel" | "slack_message" | "jira" | "link";
+export const ATTACHMENT_KINDS: readonly AttachmentKind[] = [
+  "slack_channel",
+  "slack_message",
+  "jira",
+  "link",
+];
+
+/**
+ * What an attachment is, without where it hangs. Fields that don't apply to a
+ * kind are empty strings.
+ *  - `slack_channel`: `channel` (`#hc-3ps-beta-test`), optional `url`.
+ *  - `slack_message`: `url` (permalink), optional `channel`, `author`, `quote`.
+ *  - `jira`: `key` (`HCBC-123`), `url` derived from it.
+ *  - `link`: `url` + `title`.
+ */
+export interface AttachmentData {
+  kind: AttachmentKind;
+  url: string;
+  title: string;
+  channel: string;
+  author: string;
+  quote: string;
+  key: string;
+}
+
+/** On a task (taskId set) or a project (projectId set, taskId null). */
+export interface Attachment extends AttachmentData {
+  id: ID;
+  taskId: ID | null;
+  projectId: ID | null;
+  sortOrder: number;
+  createdAt: Instant;
+}
+
+/* -------------------------------- comments -------------------------------- */
+
+export interface Comment {
+  id: ID;
+  taskId: ID;
+  text: string;
+  actor: Actor;
+  createdAt: Instant;
+}
+
+/* --------------------------------- history -------------------------------- */
+
+export type HistoryKind =
+  | "task_created"
+  | "task_renamed"
+  | "notes_changed"
+  | "status_changed"
+  | "task_completed"
+  | "task_reopened"
+  | "due_changed"
+  | "reminder_changed"
+  | "recurrence_changed"
+  | "moved_stage"
+  | "moved_project"
+  | "parent_changed"
+  | "reordered"
+  | "person_added"
+  | "person_removed"
+  | "attachment_added"
+  | "attachment_removed"
+  | "comment_added"
+  | "task_deleted"
+  | "template_applied"
+  | "template_saved"
+  | "template_changed"
+  | "template_deleted"
+  | "project_created"
+  | "project_changed"
+  | "project_deleted"
+  | "stage_created"
+  | "stage_changed"
+  | "stage_deleted"
+  | "person_created"
+  | "person_changed"
+  | "person_deleted"
+  | "import_applied"
+  | "backup_restored";
+
+export type HistoryEntity =
+  "task" | "project" | "stage" | "person" | "template" | "system";
+
+/**
+ * One append-only log line. `summary` is a human sentence ("Due date changed
+ * from 2026-12-11 to 2026-12-14"); `before` / `after` hold the raw values for
+ * the fields that changed, for UIs that render their own wording.
+ */
+export interface HistoryEvent {
+  id: ID;
+  /** Monotonic insertion order; newest has the highest. */
+  seq: number;
+  at: Instant;
+  actor: Actor;
+  kind: HistoryKind;
+  entity: HistoryEntity;
+  entityId: ID | null;
+  projectId: ID | null;
+  taskId: ID | null;
+  summary: string;
+  before: unknown;
+  after: unknown;
+}
+
+/** A history event before the store gives it an id, time and actor. */
+export interface HistoryChange {
+  kind: HistoryKind;
+  summary: string;
+  before?: unknown;
+  after?: unknown;
+}
+
+/* -------------------------------- templates ------------------------------- */
+
+/** Where a blueprint date landing on a weekend goes. */
+export type WeekendRule = "keep" | "friday" | "monday";
+
+export interface TaskBlueprint {
+  title: string;
+  notes?: string;
+  /** Days from the anchor date (may be negative). Absent/null = no due date. */
+  offsetDays?: number | null;
+  weekend?: WeekendRule;
+  time?: ClockTime | null;
+  /** Person handles (without `@`). Unknown ones are created on apply. */
+  people?: string[];
+  attachments?: Partial<AttachmentData>[];
+  /** One level only; nested subtasks are ignored. */
+  subtasks?: TaskBlueprint[];
+}
+
+export interface TemplateStage {
+  name: string;
+  note?: string;
+  tasks: TaskBlueprint[];
+}
+
+export type TemplateKind = "project" | "stage";
+
+export interface Template {
+  id: ID;
+  name: string;
+  description: string;
+  /** `project`: several stages, used to create a project. `stage`: one list. */
+  kind: TemplateKind;
+  stages: TemplateStage[];
+  createdAt: Instant;
+  updatedAt: Instant;
+}
+
+/* ------------------------------ notifications ----------------------------- */
+
+export type NotificationKind =
+  "due" | "reminder" | "overdue_digest" | "daily_digest";
+
+export interface Notification {
+  id: ID;
+  taskId: ID | null;
+  kind: NotificationKind;
+  title: string;
+  body: string;
+  fireAt: Instant;
+  deliveredAt: Instant | null;
+  readAt: Instant | null;
+  createdAt: Instant;
+}
+
+/* -------------------------------- settings -------------------------------- */
+
+export type Appearance = "system" | "light" | "dark";
+
+export interface NotificationSettings {
+  due: boolean;
+  reminder: boolean;
+  digest: boolean;
+  /** When the daily digest fires, `HH:MM`. */
+  digestTime: ClockTime;
+  /** No due notifications or digest on Saturdays and Sundays. */
+  quietWeekends: boolean;
+}
+
+export interface McpSettings {
+  enabled: boolean;
+  allowWrites: boolean;
+}
+
+/** Everything the user can change in Settings, except the MCP token. */
+export interface Settings {
+  appearance: Appearance;
+  notifications: NotificationSettings;
+  openAtLogin: boolean;
+  mcp: McpSettings;
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  appearance: "system",
+  notifications: {
+    due: true,
+    reminder: true,
+    digest: true,
+    digestTime: "09:00",
+    quietWeekends: true,
+  },
+  openAtLogin: false,
+  mcp: { enabled: true, allowWrites: true },
+};
+
+/** Default due time used for reminders when a task has a date but no time. */
+export const DEFAULT_DUE_TIME: ClockTime = "09:00";
+
+export const INBOX_NAME = "Inbox";

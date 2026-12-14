@@ -1,0 +1,170 @@
+/**
+ * Task filtering, sorting and the agenda (overdue / today / next days /
+ * waiting). Pure, over plain tasks; the store loads them, the web app and MCP
+ * tools present them.
+ */
+import { addDays } from "./dates";
+import type { ID, IsoDate, Task, TaskStatus } from "./types";
+import { isClosed } from "./types";
+
+/** Open and due before today. */
+export function isOverdue(
+  task: Pick<Task, "status" | "dueDate">,
+  today: IsoDate,
+): boolean {
+  return (
+    !isClosed(task.status) && task.dueDate !== null && task.dueDate < today
+  );
+}
+
+export interface TaskFilter {
+  projectId?: ID;
+  /** A stage id, or null for tasks without a stage. */
+  stageId?: ID | null;
+  /** Any of these statuses. Default: every open status (see includeDone). */
+  status?: TaskStatus[];
+  personId?: ID;
+  /** Due on or before this date. */
+  dueBefore?: IsoDate;
+  /** Due on or after this date. */
+  dueAfter?: IsoDate;
+  overdue?: boolean;
+  /** true = only tasks with a due date, false = only without. */
+  hasDue?: boolean;
+  /** Case-insensitive substring of title or notes. */
+  text?: string;
+  /** Include done and cancelled tasks (ignored when status is given). */
+  includeDone?: boolean;
+  /** A parent id; null = top-level tasks only. Absent = any. */
+  parentId?: ID | null;
+}
+
+export function matchesFilter(
+  task: Task,
+  peopleIds: readonly ID[],
+  filter: TaskFilter,
+  today: IsoDate,
+): boolean {
+  if (filter.projectId !== undefined && task.projectId !== filter.projectId)
+    return false;
+  if (filter.stageId !== undefined && task.stageId !== filter.stageId)
+    return false;
+  if (filter.parentId !== undefined && task.parentId !== filter.parentId)
+    return false;
+  if (filter.status && filter.status.length) {
+    if (!filter.status.includes(task.status)) return false;
+  } else if (!filter.includeDone && isClosed(task.status)) {
+    return false;
+  }
+  if (filter.personId !== undefined && !peopleIds.includes(filter.personId))
+    return false;
+  if (filter.hasDue === true && !task.dueDate) return false;
+  if (filter.hasDue === false && task.dueDate) return false;
+  if (filter.dueBefore && (!task.dueDate || task.dueDate > filter.dueBefore))
+    return false;
+  if (filter.dueAfter && (!task.dueDate || task.dueDate < filter.dueAfter))
+    return false;
+  if (filter.overdue === true && !isOverdue(task, today)) return false;
+  if (filter.overdue === false && isOverdue(task, today)) return false;
+  if (filter.text) {
+    const q = filter.text.toLowerCase();
+    if (
+      !task.title.toLowerCase().includes(q) &&
+      !task.notes.toLowerCase().includes(q)
+    )
+      return false;
+  }
+  return true;
+}
+
+export type TaskSort = "due" | "manual" | "created" | "updated" | "title";
+export const TASK_SORTS: readonly TaskSort[] = [
+  "due",
+  "manual",
+  "created",
+  "updated",
+  "title",
+];
+
+/** Due date then time (undated last), then manual order. */
+export function compareByDue(a: Task, b: Task): number {
+  if (a.dueDate !== b.dueDate) {
+    if (!a.dueDate) return 1;
+    if (!b.dueDate) return -1;
+    return a.dueDate < b.dueDate ? -1 : 1;
+  }
+  const at = a.dueTime ?? "99:99";
+  const bt = b.dueTime ?? "99:99";
+  if (at !== bt) return at < bt ? -1 : 1;
+  return a.sortOrder - b.sortOrder || (a.createdAt < b.createdAt ? -1 : 1);
+}
+
+export function sortTasks(
+  tasks: readonly Task[],
+  sort: TaskSort = "due",
+): Task[] {
+  const list = [...tasks];
+  switch (sort) {
+    case "due":
+      return list.sort(compareByDue);
+    case "manual":
+      return list.sort(
+        (a, b) =>
+          a.sortOrder - b.sortOrder || (a.createdAt < b.createdAt ? -1 : 1),
+      );
+    case "created":
+      return list.sort((a, b) =>
+        a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0,
+      );
+    case "updated":
+      return list.sort((a, b) =>
+        a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : 0,
+      );
+    case "title":
+      return list.sort((a, b) => a.title.localeCompare(b.title));
+  }
+}
+
+export interface AgendaDay<T> {
+  date: IsoDate;
+  tasks: T[];
+}
+
+export interface Agenda<T> {
+  today: IsoDate;
+  /** Open, due before today: "Overdue - status unknown". */
+  overdue: T[];
+  dueToday: T[];
+  /** The next `days` days after today, one entry per day that has tasks. */
+  upcoming: AgendaDay<T>[];
+  /** Status `waiting`, whatever the date. */
+  waiting: T[];
+}
+
+export function buildAgenda<T extends Task>(
+  tasks: readonly T[],
+  today: IsoDate,
+  days = 7,
+): Agenda<T> {
+  const last = addDays(today, days);
+  const open = (tasks.filter((t) => !isClosed(t.status)) as T[]).sort(
+    compareByDue,
+  );
+  const byDay = new Map<IsoDate, T[]>();
+  for (const t of open) {
+    if (t.dueDate && t.dueDate > today && t.dueDate <= last) {
+      const list = byDay.get(t.dueDate) ?? [];
+      list.push(t);
+      byDay.set(t.dueDate, list);
+    }
+  }
+  return {
+    today,
+    overdue: open.filter((t) => t.dueDate !== null && t.dueDate < today),
+    dueToday: open.filter((t) => t.dueDate === today),
+    upcoming: [...byDay.entries()]
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([date, list]) => ({ date, tasks: list })),
+    waiting: open.filter((t) => t.status === "waiting"),
+  };
+}
