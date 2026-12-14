@@ -50,8 +50,8 @@ xattr -dr com.apple.quarantine /Applications/Taskbook.app
   (System Settings -> General -> **Login Items**). macOS shows a "Login item
   added" notice the first time.
 - If you move the app after turning it on, turn the setting off and on again.
-- Turning it off in System Settings is not seen by Taskbook's own toggle until
-  you change the toggle; the toggle wins at the next start.
+- Removing Taskbook from Login Items in System Settings sticks: at its next
+  start Taskbook turns its own toggle off to match.
 
 ## Uninstalling
 

@@ -25,6 +25,7 @@ import {
   nativeTheme,
   Notification as NativeNotification,
   screen,
+  session,
   shell,
   Tray,
   type MenuItemConstructorOptions,
@@ -37,9 +38,11 @@ import { CHANNELS, QUICK_ADD_EVENT } from "./ipc";
 import {
   isAppUrl,
   isExternalWebUrl,
-  loginItemAction,
+  loginItemOnBoot,
+  loginItemOnChange,
   MIN_WINDOW,
   notificationClick,
+  permissionAllowed,
   planOpenTask,
   quickAddUrl,
   restoreWindow,
@@ -61,8 +64,6 @@ const DEV_URL = process.env.TASKBOOK_DEV_URL || null;
 const PORT = process.env.TASKBOOK_PORT
   ? Number(process.env.TASKBOOK_PORT)
   : DEFAULT_HOST_PORT;
-/** How long after the page loads before a deferred open_task is replayed. */
-const REPLAY_DELAY_MS = 1500;
 
 const log = (line: string) => console.log(`[taskbook] ${line}`);
 
@@ -97,7 +98,8 @@ let host: RunningHost | null = null;
 let appBase = "";
 let window: BrowserWindow | null = null;
 let pageReady = false;
-let pendingTask: string | null = null;
+/** The `openAtLogin` value last seen, so only a change to it touches macOS. */
+let lastOpenAtLogin = false;
 let tray: Tray | null = null;
 let quitting = false;
 
@@ -112,7 +114,7 @@ function allowedOrigins(): string[] {
   return [host?.url, appBase].filter((u): u is string => !!u);
 }
 
-function createWindow(): BrowserWindow {
+function createWindow(url: string = appBase): BrowserWindow {
   const restored = restoreWindow(
     readWindowState(stateFile),
     screen.getAllDisplays().map((d) => d.workArea),
@@ -166,11 +168,6 @@ function createWindow(): BrowserWindow {
   });
   contents.on("did-finish-load", () => {
     pageReady = true;
-    if (pendingTask) {
-      const taskId = pendingTask;
-      pendingTask = null;
-      setTimeout(() => host?.openTask(taskId), REPLAY_DELAY_MS);
-    }
   });
   contents.on("render-process-gone", (_e, details) => {
     log(`renderer gone (${details.reason}); reloading`);
@@ -191,7 +188,7 @@ function createWindow(): BrowserWindow {
   if (DEV && process.env.TASKBOOK_DEVTOOLS !== "0") {
     contents.openDevTools({ mode: "detach" });
   }
-  void w.loadURL(appBase);
+  void w.loadURL(url);
   return w;
 }
 
@@ -211,9 +208,16 @@ function showWindow(): BrowserWindow {
 
 /** Called by the host: a notification was clicked, or POST /api/tasks/:id/open. */
 function onOpenTask(taskId: string): void {
-  const plan = planOpenTask(phase());
-  if (plan.replayWhenLoaded) pendingTask = taskId;
-  showWindow();
+  const plan = planOpenTask(phase(), appBase || host?.url || "", taskId);
+  if (plan.kind === "event") {
+    // The page hears the host's open_task event.
+    showWindow();
+  } else if (plan.create) {
+    createWindow(plan.url);
+    if (process.platform === "darwin") app.focus({ steal: true });
+  } else {
+    void showWindow().loadURL(plan.url);
+  }
 }
 
 /**
@@ -253,6 +257,11 @@ const notifier: Notifier = {
     note.on("click", () => {
       forget();
       const target = notificationClick(n);
+      try {
+        host?.store.markNotificationRead(target.markRead);
+      } catch (err) {
+        log(`mark read failed: ${(err as Error).message}`);
+      }
       if (target.kind === "task") actions.open();
       else showWindow();
     });
@@ -316,14 +325,42 @@ function refreshTraySoon(): void {
 
 /* ----------------------------- open at login ------------------------------ */
 
-function applyLoginItem(): void {
+const loginItemContext = () => ({
+  current: () => app.getLoginItemSettings().openAtLogin,
+  packaged: app.isPackaged,
+  disabled: process.env.TASKBOOK_LOGIN_ITEM === "off",
+});
+
+/**
+ * At start the setting follows macOS, so removing Taskbook from System
+ * Settings -> Login Items sticks instead of being re-added at every launch.
+ */
+function syncLoginItemOnBoot(): void {
   if (!host) return;
-  const action = loginItemAction({
-    settings: host.store.settings(),
-    current: () => app.getLoginItemSettings().openAtLogin,
-    packaged: app.isPackaged,
-    disabled: process.env.TASKBOOK_LOGIN_ITEM === "off",
+  const setting = host.store.settings().openAtLogin;
+  lastOpenAtLogin = setting;
+  const action = loginItemOnBoot({ ...loginItemContext(), setting });
+  if (action.kind === "sync-setting") {
+    lastOpenAtLogin = action.openAtLogin; // so the change below is not re-applied
+    host.store.updateSettings({ openAtLogin: action.openAtLogin });
+    log(
+      `open at login: setting synced to macOS (${action.openAtLogin ? "on" : "off"})`,
+    );
+  } else if (action.reason !== "unchanged") {
+    log(`open at login not applied (${action.reason})`);
+  }
+}
+
+/** After a settings change: touch macOS only when `openAtLogin` itself changed. */
+function applyLoginItemChange(): void {
+  if (!host) return;
+  const setting = host.store.settings().openAtLogin;
+  const action = loginItemOnChange({
+    ...loginItemContext(),
+    previous: lastOpenAtLogin,
+    setting,
   });
+  lastOpenAtLogin = setting;
   if (action.kind === "set") {
     app.setLoginItemSettings({ openAtLogin: action.openAtLogin });
     log(`open at login: ${action.openAtLogin ? "on" : "off"}`);
@@ -420,10 +457,23 @@ async function boot(): Promise<void> {
   });
 
   host.store.onChange((event) => {
-    if (event.entities.includes("settings")) applyLoginItem();
+    if (event.entities.includes("settings")) applyLoginItemChange();
     if (event.entities.includes("tasks")) refreshTraySoon();
   });
-  applyLoginItem();
+  syncLoginItemOnBoot();
+
+  // Chromium permissions: notifications and clipboard writes for the app's
+  // own pages, nothing else (camera, location, MIDI, ...).
+  session.defaultSession.setPermissionRequestHandler(
+    (_contents, permission, callback, details) =>
+      callback(
+        permissionAllowed(permission, details.requestingUrl, allowedOrigins()),
+      ),
+  );
+  session.defaultSession.setPermissionCheckHandler(
+    (_contents, permission, requestingOrigin) =>
+      permissionAllowed(permission, requestingOrigin, allowedOrigins()),
+  );
 
   Menu.setApplicationMenu(appMenu());
   tray = new Tray(trayImage());

@@ -4,71 +4,122 @@
  * menu-bar item says, which URL quick add opens, and where the window goes
  * when it is restored. main.ts only carries these out.
  */
-import type { Notification, Settings } from "@taskbook/core";
+import type { Notification } from "@taskbook/core";
 
 /* ------------------------------ open at login ----------------------------- */
 
-export type LoginItemAction =
-  | { kind: "set"; openAtLogin: boolean }
-  | { kind: "skip"; reason: "unchanged" | "not-packaged" | "disabled" };
-
 /**
- * Bring the macOS login item in line with the `openAtLogin` setting. Only a
- * packaged app is registered: in development the executable is the bare
- * Electron binary, which must never start at login. `disabled` is an
- * environment override (TASKBOOK_LOGIN_ITEM=off) for test runs.
+ * The login item follows the `openAtLogin` setting only when the setting
+ * changes; at start the setting follows macOS instead, so removing Taskbook
+ * from System Settings -> Login Items sticks. Only a packaged app is
+ * registered: in development the executable is the bare Electron binary,
+ * which must never start at login. `disabled` is an environment override
+ * (TASKBOOK_LOGIN_ITEM=off) for test runs. `current` is what macOS reports
+ * (`app.getLoginItemSettings().openAtLogin`), a function so macOS is not
+ * asked when the answer is "skip" anyway.
  */
-export function loginItemAction(input: {
-  settings: Pick<Settings, "openAtLogin">;
-  /**
-   * What macOS reports now (`app.getLoginItemSettings().openAtLogin`). A
-   * function, so nothing asks macOS when the answer is "skip" anyway.
-   */
+interface LoginItemContext {
   current: () => boolean;
   packaged: boolean;
   disabled?: boolean;
-}): LoginItemAction {
+}
+
+export type LoginItemSkip = {
+  kind: "skip";
+  reason: "unchanged" | "not-packaged" | "disabled";
+};
+
+/** At start: copy macOS's answer into the setting when they differ. */
+export function loginItemOnBoot(
+  input: LoginItemContext & { setting: boolean },
+): { kind: "sync-setting"; openAtLogin: boolean } | LoginItemSkip {
   if (input.disabled) return { kind: "skip", reason: "disabled" };
   if (!input.packaged) return { kind: "skip", reason: "not-packaged" };
-  const wanted = input.settings.openAtLogin === true;
-  if (wanted === input.current()) return { kind: "skip", reason: "unchanged" };
-  return { kind: "set", openAtLogin: wanted };
+  const actual = input.current();
+  if (actual === input.setting) return { kind: "skip", reason: "unchanged" };
+  return { kind: "sync-setting", openAtLogin: actual };
+}
+
+/** After a settings change: register or unregister only if `openAtLogin` itself changed. */
+export function loginItemOnChange(
+  input: LoginItemContext & { previous: boolean; setting: boolean },
+): { kind: "set"; openAtLogin: boolean } | LoginItemSkip {
+  if (input.disabled) return { kind: "skip", reason: "disabled" };
+  if (!input.packaged) return { kind: "skip", reason: "not-packaged" };
+  if (input.previous === input.setting)
+    return { kind: "skip", reason: "unchanged" };
+  if (input.current() === input.setting)
+    return { kind: "skip", reason: "unchanged" };
+  return { kind: "set", openAtLogin: input.setting };
 }
 
 /* --------------------------- notification clicks -------------------------- */
 
 export type NotificationClick =
-  { kind: "task"; taskId: string } | { kind: "window" };
+  | { kind: "task"; taskId: string; markRead: string }
+  | { kind: "window"; markRead: string };
 
-/** A task's notification opens the task; a digest just brings the window up. */
+/**
+ * A click marks the notification read; a task's notification opens the task,
+ * a digest just brings the window up.
+ */
 export function notificationClick(
-  n: Pick<Notification, "taskId">,
+  n: Pick<Notification, "id" | "taskId">,
 ): NotificationClick {
-  return n.taskId ? { kind: "task", taskId: n.taskId } : { kind: "window" };
+  return n.taskId
+    ? { kind: "task", taskId: n.taskId, markRead: n.id }
+    : { kind: "window", markRead: n.id };
 }
 
 export type WindowPhase = "none" | "loading" | "ready";
 
-export interface OpenTaskPlan {
-  /** Make a window first (there is none). */
-  create: boolean;
+export type OpenTaskPlan =
+  /** The page is up and listening: the host's `open_task` SSE event opens it. */
+  | { kind: "event" }
   /**
-   * The page is not listening yet, so the host's `open_task` SSE event would
-   * be lost: remember the task and broadcast it again once the page is up.
+   * No page listening yet (cold start, or still loading): the SSE event would
+   * be lost, so load the app with `?task=<id>`, which opens the panel.
    */
-  replayWhenLoaded: boolean;
-}
+  | { kind: "load"; url: string; create: boolean };
 
 /** What `onOpenTask` must do, given the window's state. */
-export function planOpenTask(phase: WindowPhase): OpenTaskPlan {
-  switch (phase) {
-    case "ready":
-      return { create: false, replayWhenLoaded: false };
-    case "loading":
-      return { create: false, replayWhenLoaded: true };
-    case "none":
-      return { create: true, replayWhenLoaded: true };
-  }
+export function planOpenTask(
+  phase: WindowPhase,
+  base: string,
+  taskId: string,
+): OpenTaskPlan {
+  if (phase === "ready") return { kind: "event" };
+  return { kind: "load", url: taskUrl(base, taskId), create: phase === "none" };
+}
+
+/** The app's root with the task panel open. */
+export function taskUrl(base: string, taskId: string): string {
+  const url = new URL("/", base);
+  url.searchParams.set("task", taskId);
+  return url.toString();
+}
+
+/* ------------------------------- permissions ------------------------------ */
+
+/**
+ * What the page may ask Chromium for: notifications, and writing to the
+ * clipboard (Settings -> MCP copy buttons use navigator.clipboard.writeText).
+ * Only for the app's own origins; everything else is denied.
+ */
+export const ALLOWED_PERMISSIONS: ReadonlySet<string> = new Set([
+  "notifications",
+  "clipboard-sanitized-write",
+]);
+
+export function permissionAllowed(
+  permission: string,
+  requestingUrl: string,
+  allowedOrigins: readonly string[],
+): boolean {
+  return (
+    ALLOWED_PERMISSIONS.has(permission) &&
+    isAppUrl(requestingUrl, allowedOrigins)
+  );
 }
 
 /* -------------------------------- tray label ------------------------------ */

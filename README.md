@@ -78,6 +78,9 @@ The app runs the host in its main process on `127.0.0.1:5291` with data in
 closes, shows native notifications and applies the Open at login setting.
 Installing an unsigned build: [apps/desktop/FOR-TESTERS.md](apps/desktop/FOR-TESTERS.md).
 Icons are drawn by `pnpm --filter @taskbook/desktop icons`.
+Under Node 26 Electron's own install step does not unpack its binary;
+apps/desktop's postinstall (`scripts/ensure-electron.mjs`) unpacks it from
+Electron's download cache.
 
 ## Docs
 

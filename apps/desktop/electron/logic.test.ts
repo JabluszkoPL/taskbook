@@ -2,89 +2,188 @@ import {
   DEFAULT_WINDOW,
   isAppUrl,
   isExternalWebUrl,
-  loginItemAction,
+  loginItemOnBoot,
+  loginItemOnChange,
   notificationClick,
+  permissionAllowed,
   planOpenTask,
   quickAddUrl,
   restoreWindow,
+  taskUrl,
   trayLabel,
 } from "./logic";
 
-describe("loginItemAction", () => {
-  const on = { openAtLogin: true };
-  const off = { openAtLogin: false };
+describe("login item at start", () => {
+  const ctx = { packaged: true };
 
-  it("registers the packaged app when the setting turns on", () => {
+  it("copies macOS's answer into the setting when the user removed the item", () => {
     expect(
-      loginItemAction({ settings: on, current: () => false, packaged: true }),
-    ).toEqual({ kind: "set", openAtLogin: true });
+      loginItemOnBoot({ ...ctx, setting: true, current: () => false }),
+    ).toEqual({ kind: "sync-setting", openAtLogin: false });
   });
 
-  it("removes it when the setting turns off", () => {
+  it("copies it when the item was added outside Taskbook", () => {
     expect(
-      loginItemAction({ settings: off, current: () => true, packaged: true }),
-    ).toEqual({ kind: "set", openAtLogin: false });
+      loginItemOnBoot({ ...ctx, setting: false, current: () => true }),
+    ).toEqual({ kind: "sync-setting", openAtLogin: true });
   });
 
-  it("does nothing when macOS already agrees", () => {
+  it("does nothing when they agree (first run included)", () => {
     expect(
-      loginItemAction({ settings: on, current: () => true, packaged: true }),
-    ).toEqual({ kind: "skip", reason: "unchanged" });
-    expect(
-      loginItemAction({ settings: off, current: () => false, packaged: true }),
+      loginItemOnBoot({ ...ctx, setting: false, current: () => false }),
     ).toEqual({ kind: "skip", reason: "unchanged" });
   });
 
-  it("does not ask macOS when it would skip anyway", () => {
-    const current = vi.fn(() => false);
-    loginItemAction({ settings: on, current, packaged: false });
-    loginItemAction({ settings: on, current, packaged: true, disabled: true });
-    expect(current).not.toHaveBeenCalled();
-  });
-
-  it("never registers a development build", () => {
+  it("never asks macOS in development or with the override", () => {
+    const current = vi.fn(() => true);
     expect(
-      loginItemAction({ settings: on, current: () => false, packaged: false }),
+      loginItemOnBoot({ setting: false, current, packaged: false }),
     ).toEqual({ kind: "skip", reason: "not-packaged" });
-  });
-
-  it("honours the environment override", () => {
     expect(
-      loginItemAction({
-        settings: on,
-        current: () => false,
+      loginItemOnBoot({
+        setting: false,
+        current,
         packaged: true,
         disabled: true,
       }),
+    ).toEqual({ kind: "skip", reason: "disabled" });
+    expect(current).not.toHaveBeenCalled();
+  });
+});
+
+describe("login item after a settings change", () => {
+  const ctx = { packaged: true };
+
+  it("registers when the setting turns on", () => {
+    expect(
+      loginItemOnChange({
+        ...ctx,
+        previous: false,
+        setting: true,
+        current: () => false,
+      }),
+    ).toEqual({ kind: "set", openAtLogin: true });
+  });
+
+  it("unregisters when it turns off", () => {
+    expect(
+      loginItemOnChange({
+        ...ctx,
+        previous: true,
+        setting: false,
+        current: () => true,
+      }),
+    ).toEqual({ kind: "set", openAtLogin: false });
+  });
+
+  it("leaves macOS alone when another setting changed", () => {
+    // The user removed the item in System Settings, then changed the theme.
+    const current = vi.fn(() => false);
+    expect(
+      loginItemOnChange({ ...ctx, previous: true, setting: true, current }),
+    ).toEqual({ kind: "skip", reason: "unchanged" });
+    expect(current).not.toHaveBeenCalled();
+  });
+
+  it("skips when macOS already agrees", () => {
+    expect(
+      loginItemOnChange({
+        ...ctx,
+        previous: false,
+        setting: true,
+        current: () => true,
+      }),
+    ).toEqual({ kind: "skip", reason: "unchanged" });
+  });
+
+  it("never registers a development build or with the override", () => {
+    const base = { previous: false, setting: true, current: () => false };
+    expect(loginItemOnChange({ ...base, packaged: false })).toEqual({
+      kind: "skip",
+      reason: "not-packaged",
+    });
+    expect(
+      loginItemOnChange({ ...base, packaged: true, disabled: true }),
     ).toEqual({ kind: "skip", reason: "disabled" });
   });
 });
 
 describe("notification clicks", () => {
-  it("opens the task of a task notification", () => {
-    expect(notificationClick({ taskId: "t1" })).toEqual({
+  it("marks it read and opens the task of a task notification", () => {
+    expect(notificationClick({ id: "n1", taskId: "t1" })).toEqual({
       kind: "task",
       taskId: "t1",
+      markRead: "n1",
     });
   });
 
-  it("only shows the window for a digest", () => {
-    expect(notificationClick({ taskId: null })).toEqual({ kind: "window" });
+  it("marks a digest read and only shows the window", () => {
+    expect(notificationClick({ id: "n2", taskId: null })).toEqual({
+      kind: "window",
+      markRead: "n2",
+    });
+  });
+});
+
+describe("planOpenTask", () => {
+  const base = "http://127.0.0.1:5291";
+
+  it("lets the open_task event do it when the page is listening", () => {
+    expect(planOpenTask("ready", base, "t1")).toEqual({ kind: "event" });
   });
 
-  it("replays open_task when the page is not listening yet", () => {
-    expect(planOpenTask("ready")).toEqual({
+  it("loads ?task= while the page is still loading", () => {
+    expect(planOpenTask("loading", base, "t1")).toEqual({
+      kind: "load",
+      url: "http://127.0.0.1:5291/?task=t1",
       create: false,
-      replayWhenLoaded: false,
     });
-    expect(planOpenTask("loading")).toEqual({
-      create: false,
-      replayWhenLoaded: true,
-    });
-    expect(planOpenTask("none")).toEqual({
+  });
+
+  it("makes a window on ?task= on a cold start", () => {
+    expect(planOpenTask("none", base, "t1")).toEqual({
+      kind: "load",
+      url: "http://127.0.0.1:5291/?task=t1",
       create: true,
-      replayWhenLoaded: true,
     });
+  });
+
+  it("encodes the id", () => {
+    expect(taskUrl("http://127.0.0.1:5290/today", "a b&c")).toBe(
+      "http://127.0.0.1:5290/?task=a+b%26c",
+    );
+  });
+});
+
+describe("permissionAllowed", () => {
+  const origins = ["http://127.0.0.1:5291", "http://127.0.0.1:5290"];
+
+  it("allows notifications and clipboard writes for the app", () => {
+    expect(
+      permissionAllowed("notifications", "http://127.0.0.1:5291/", origins),
+    ).toBe(true);
+    expect(
+      permissionAllowed(
+        "clipboard-sanitized-write",
+        "http://127.0.0.1:5290",
+        origins,
+      ),
+    ).toBe(true);
+  });
+
+  it("denies everything else", () => {
+    for (const p of ["media", "geolocation", "clipboard-read", "midi"]) {
+      expect(permissionAllowed(p, "http://127.0.0.1:5291/", origins)).toBe(
+        false,
+      );
+    }
+  });
+
+  it("denies other origins", () => {
+    expect(
+      permissionAllowed("notifications", "https://example.com", origins),
+    ).toBe(false);
+    expect(permissionAllowed("notifications", "", origins)).toBe(false);
   });
 });
 
