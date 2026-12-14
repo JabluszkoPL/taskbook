@@ -64,7 +64,9 @@ template, releasing 2027-02-12"_.
 
 Arguments that name a project, stage, task, person or template take its id
 or its exact name (case-insensitive; people also by `@handle`). An ambiguous
-name is refused with the candidates' ids. Tools that take a `task` also take
+name is refused with the candidates' ids. Most task tools prefer an open
+task over closed ones with the same title; `reopen_task` and `delete_task`
+never guess and ask for an id instead. Tools that take a `task` also take
 `in_project` to narrow a title. Dates are `YYYY-MM-DD`, times `HH:MM`,
 reminders `YYYY-MM-DDTHH:MM`, all Europe/Warsaw. Results are compact JSON
 with ids, titles, `due`, `status`, `project`, `stage`, `people` and `links`.
@@ -81,7 +83,7 @@ with ids, titles, `due`, `status`, `project`, `stage`, `people` and `links`.
 | `list_people`        | people with handles, Slack handle, email, note, open task count                                    |
 | `list_templates`     | templates with kind and size                                                                       |
 | `get_template`       | stages and blueprints (offsets, weekend rule, time, people, subtasks)                              |
-| `get_history`        | activity, newest first; `scope` task / project / all, `since`, `limit`                             |
+| `get_history`        | activity, newest first; `scope` task / project / all, `since` (YYYY-MM-DD or an ISO instant), `limit` |
 | `list_notifications` | fired notifications and the unread count                                                           |
 
 **Write** (only with Allow writes; every change is recorded in history with
@@ -89,7 +91,7 @@ actor `mcp` and shows in the window at once)
 
 | Tool                           | What it does                                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `create_task`                  | from `title` and fields (`project`, `stage`, `parent`, `notes`, `status`, `due`, `time`, `reminder`, `people`, `links`, `repeat`) or from a quick-add `line` (`@person #project /stage tomorrow 15:00 URLs`) |
+| `create_task`                  | in one transaction (all or nothing), from `title` and fields (`project`, `stage`, `parent`, `notes`, `status`, `due`, `time`, `reminder`, `people`, `links`, `repeat`) or from a quick-add `line` (`@person #project /stage tomorrow 15:00 URLs`) |
 | `update_task`                  | title, notes, status, due, time, reminder, repeat; `clear` removes fields                        |
 | `complete_task`                | marks done; a repeating task's next occurrence is returned too                                   |
 | `reopen_task`                  | back to todo                                                                                     |
@@ -104,19 +106,32 @@ actor `mcp` and shows in the window at once)
 | `create_project_from_template` | a new project from a template and an anchor date                                                 |
 | `save_template_from_project`   | a project or one stage as a template, offsets from an anchor date                                |
 | `upsert_person`                | update `person`, or create one when omitted                                                      |
-| `import_markdown`              | the Google Doc's Markdown export; `dry_run` defaults to true; idempotent per (project, title, due) |
+| `import_markdown`              | the Google Doc's Markdown export; `dry_run` defaults to true; idempotent per (project, stage, title, due) |
 
 ## Security
+
+What the token protects: the **MCP endpoint**, from web pages (which can't
+send it, and are refused anyway) and from programs that don't know it.
+
+What it does not protect - say it plainly:
+
+- **Any process running as you** can read `<dataDir>/mcp-token` (it is your
+  file) and so use MCP, and it can call the loopback **REST API**, which has
+  no token at all. Taskbook trusts your own account, like most local apps.
+- **Other macOS accounts** on the same Mac can't read the token file (0600),
+  but they can reach `127.0.0.1:5291` and so the REST API.
+- Nothing on the network can reach it: it listens on 127.0.0.1 only.
 
 | Rule                         | Why                                                                                       |
 | ---------------------------- | ----------------------------------------------------------------------------------------- |
 | Listens on 127.0.0.1 only    | Not reachable from the network.                                                           |
-| `Host` must be loopback      | Defeats DNS rebinding.                                                                    |
-| Any `Origin` -> 403          | Browsers send one on every POST; MCP clients don't. No web page can drive the endpoint.   |
-| Bearer token, constant-time  | Keeps out other programs and accounts on the Mac, which can open a loopback socket too.   |
-| Token file 0600, not in data | Never in the database, a backup or an export.                                             |
+| `Host` must be loopback      | Defeats DNS rebinding (REST and MCP).                                                     |
+| Any `Origin` -> 403 on `/mcp`| Browsers send one on every POST; MCP clients don't. No web page can drive the endpoint.   |
+| REST: own origin only        | A browser `Origin` must be the app itself (the host's port) or the dev server (5290), and `Sec-Fetch-Site: cross-site` is refused, so other web pages can't read or change your tasks. |
+| Bearer token, constant-time  | Keeps programs that don't know the token out of MCP.                                      |
+| Token file 0600, not in data | Other accounts can't read it; it is never in the database, a backup or an export.         |
 | POST only                    | `GET /mcp` gets 405.                                                                      |
-| Two switches                 | Enabled and Allow writes are separate; with writes off the write tools are not listed.    |
+| Two switches                 | Enabled and Allow writes are separate; with writes off the write tools are not listed, and calling one returns "Changes are turned off" as an error result. |
 
 ## How it works
 

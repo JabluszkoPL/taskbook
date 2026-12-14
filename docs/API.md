@@ -21,12 +21,21 @@ this page only says what each endpoint does.
 - `200` with a body, `201` for a created thing, `204` with no body.
 - Errors: `{ "error": { "code", "message" } }` (`ApiError`) with `400`
   `bad_request` (invalid value, broken rule), `404` `not_found`, `409`
-  `conflict` (e.g. handle taken), `403` `forbidden`, `405`, `413`, `500`
-  `internal`. `message` is a sentence fit to show the user.
+  `conflict` (e.g. handle taken), `403` `forbidden`, `405`, `413` (body
+  over 25 MB; sent with `connection: close`), `500` `internal`. `message` is
+  a sentence fit to show the user. A path with broken `%` encoding is a
+  `400`.
 - All writes made through this API are recorded in history with actor `user`
   (imports with actor `import`).
-- Security: the `Host` header must be loopback, and a browser `Origin`, when
-  present, must be loopback (any port). Other requests get `403`.
+- Security (keeps web pages out, not local programs; there is no API token,
+  see [MCP.md](MCP.md#security)): the `Host` header must be loopback; a
+  browser `Origin`, when present, must be loopback **on the host's own port
+  or 5290** (the Vite dev server); and on `/api` a request marked
+  `Sec-Fetch-Site: cross-site` is refused even without an Origin. Other
+  requests get `403`.
+- Validation the web app can rely on: due and reminder dates must be in the
+  years 2000-2100; attachment URLs must be `http`, `https`, `mailto` or
+  `slack` (`javascript:`, `file:` and others get a `400` naming the scheme).
 
 ## Live events: `GET /api/events`
 
@@ -41,7 +50,9 @@ Server-Sent Events. Use `EventSource("/api/events")`. Events (`LiveEvent`):
 | `settings`     | `{ type, settings: Settings }`                     | settings changed                                                                                                           |
 
 A `: ping` comment comes every 25 s. Events are not replayed: after a
-reconnect, refetch what is on screen.
+reconnect, refetch what is on screen. At most 16 streams are kept: a new one
+closes the oldest, and a stream that stops reading is dropped (EventSource
+reconnects by itself).
 
 ## General
 
@@ -94,8 +105,12 @@ reconnect, refetch what is on screen.
 | POST   | `/api/tasks/:id/open`                  |                             | 204                  | broadcasts `open_task` (and tells the desktop app to show its window)                                    |
 
 Rules the server enforces: subtasks are one level deep and live in their
-parent's project and stage; a stage must belong to the task's project; a due
-time needs a due date; `@mentions` link people.
+parent's project and stage - changing a subtask's project or stage (PATCH,
+move, bulk move) is a `400` unless `parentId: null` detaches it in the same
+request; moving the parent carries its subtasks. A stage must belong to the
+task's project; a due time needs a due date; `@mentions` link people
+(`@here`, `@channel`, `@everyone` never do). Quick add reads a time without
+a date as today, or tomorrow once that time has passed.
 
 ## People
 
@@ -123,7 +138,8 @@ time needs a due date; `@mentions` link people.
 
 `GET /api/history?project=&task=&since=&until=&before=&limit=` ->
 `HistoryPage { events, nextBefore }`. Newest first. `since` / `until` take a
-date (whole Warsaw day) or an ISO instant. Page with `before=<nextBefore>`.
+date (whole Warsaw day, midnight to midnight, DST included) or an ISO
+instant. Page with `before=<nextBefore>`.
 Each `HistoryEvent`: `seq`, `at`, `actor` (`user` / `mcp` / `import`), `kind`
 (`HistoryKind`), `entity`, `entityId`, `projectId`, `taskId`, `summary` (a
 sentence such as "Due date changed from 2026-12-11 to 2026-12-14"), `before`,
@@ -141,9 +157,10 @@ Kinds: `due` (due date at due time, 09:00 when none), `reminder`,
 `daily_digest` / `overdue_digest` (weekdays at the digest time; `overdue_`
 when anything is overdue; not sent when nothing is due or overdue). The
 scheduler ticks every 30 s; each notification is stored with a unique key so
-it fires once, across restarts too. Only the last 24 h are caught up after
-the app was closed. A due or reminder moment already past when the task was
-last edited does not fire. Quiet weekends silences `due` on Sat/Sun.
+it fires once, across restarts too; the digest is one per Warsaw day, even
+if its time is moved later that day. Only the last 24 h are caught up after
+the app was closed. A due or reminder moment that had already passed when it
+was set does not fire; other edits (notes, title) don't affect it. Quiet weekends silences `due` on Sat/Sun.
 
 ## Settings and MCP
 
@@ -160,7 +177,7 @@ last edited does not fire. Quiet weekends silences `due` on Sat/Sun.
 
 | Method | Path                         | Body                     | Returns            | Notes                                                                                     |
 | ------ | ---------------------------- | ------------------------ | ------------------ | ----------------------------------------------------------------------------------------- |
-| POST   | `/api/import/markdown`       | `ImportMarkdownRequest`  | `ImportReport`     | the Google Doc's Markdown export. `dryRun` defaults to **true** (preview: same counts, nothing written). Idempotent per (project, title, due). Report: `parsed` counts, `created`, `existingTasks`, per-project rows, `skipped` lines with reasons |
+| POST   | `/api/import/markdown`       | `ImportMarkdownRequest`  | `ImportReport`     | the Google Doc's Markdown export. `dryRun` defaults to **true** (preview: same counts, nothing written). Idempotent per (project, stage, title, due). Report: `parsed` counts, `created`, `existingTasks`, per-project rows, `skipped` lines with reasons (duplicates within the document, links with a refused scheme, and tasks that could not be created, e.g. a date before 2000; the rest still imports). Links on project/stage-level lines become project links. Only title `@mentions` create people |
 | GET    | `/api/backup`                |                          | `BackupFile`       | download (`content-disposition: attachment`). Never contains the MCP token               |
 | POST   | `/api/backup/restore`        | `BackupFile`             | `RestoreResponse`  | replaces all data in one transaction (a bad file changes nothing); today's snapshot is refreshed first |
 | GET    | `/api/backup/snapshots`      |                          | `SnapshotInfo[]`   | daily snapshots in `<dataDir>/backups`, newest first, 14 kept                            |
