@@ -672,6 +672,21 @@ describe("notification scheduler", () => {
   });
 });
 
+describe("startup", () => {
+  it("fails cleanly when the port is taken", async () => {
+    await start();
+    await expect(
+      startHost({
+        dataDir: join(dir, "other"),
+        port: host.port,
+        tickMs: false,
+        snapshots: false,
+        log: () => {},
+      }),
+    ).rejects.toThrow(/EADDRINUSE/);
+  });
+});
+
 describe("static files and snapshots", () => {
   it("serves the web build with an SPA fallback", async () => {
     const web = join(dir, "web");

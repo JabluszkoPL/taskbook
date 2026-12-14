@@ -246,15 +246,23 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     });
   });
 
-  await new Promise<void>((done, fail) => {
-    server.once("error", fail);
-    server.listen(port, hostname, () => {
-      server.off("error", fail);
-      const addr = server.address();
-      if (typeof addr === "object" && addr) port = addr.port;
-      done();
+  try {
+    await new Promise<void>((done, fail) => {
+      server.once("error", fail);
+      server.listen(port, hostname, () => {
+        server.off("error", fail);
+        const addr = server.address();
+        if (typeof addr === "object" && addr) port = addr.port;
+        done();
+      });
     });
-  });
+  } catch (err) {
+    // Port taken (another Taskbook?): release the database before failing.
+    unsubscribe();
+    hub.close();
+    store.close();
+    throw err;
+  }
 
   if (options.snapshots !== false) {
     try {
