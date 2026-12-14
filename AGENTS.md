@@ -8,7 +8,10 @@ reference for architecture and style is `~/Projects/planner-t3` (read-only).
 
 ```bash
 pnpm install
+pnpm dev           # host on :5291 + web on :5290
 pnpm dev:host      # host on :5291, data in ./.dev-data
+pnpm dev:web       # Vite on 127.0.0.1:5290, proxies /api and /mcp to :5291
+pnpm build:web     # apps/web/dist, served by the host
 pnpm test          # every package
 pnpm typecheck
 pnpm lint
@@ -24,7 +27,8 @@ packages/contracts  REST + SSE + backup types (docs/API.md)
 packages/store      SQLite behind SqliteDriver; append-only migrations
 packages/mcp        MCP protocol + tools over the store (docs/MCP.md)
 packages/host       HTTP: /api, /api/events, /mcp, static web, scheduler, backups
-apps/web, apps/desktop   not built yet
+apps/web            React 18 + Vite UI over REST + SSE (below)
+apps/desktop        Electron shell (separate work)
 ```
 
 - Dependencies point downward only: core, contracts <- store <- mcp <- host.
@@ -38,3 +42,21 @@ apps/web, apps/desktop   not built yet
 - Tests sit next to code. Fixtures are synthetic; never real doc content or
   personal data.
 - The MCP token lives only in `<dataDir>/mcp-token`, never in the database.
+
+## Web app (apps/web)
+
+- Talks to the host only through `src/lib/api.ts` (typed with
+  `@taskbook/contracts`). Reuse core for parsing and dates (`parseQuickAdd`,
+  `detectAttachment`, `dates.ts`); never duplicate domain rules.
+- Data stays fresh without polling: `useQuery(key, fetcher, entities)`
+  refetches when those entities are invalidated, by a write from this page
+  (api.ts) or a host SSE `change` (`lib/live.ts`). `lib/appData.tsx` holds
+  bootstrap data (projects, people, templates, settings, today).
+- The task panel is `?task=<id>` in the URL (`lib/panel.ts`); SSE
+  `open_task` sets it. Desktop hooks live in `lib/hostBridge.ts`
+  (`window.taskbook`, the `taskbook:quick-add` event, `/?quickadd=1`).
+- Look: tokens, `ui/` kit and layout come from Planner; style against the
+  CSS variables in `styles/tokens.css`, no raw colours in feature CSS.
+- Every drag has a keyboard alternative (row menus, date fields).
+- Tests use a fake host (`src/test/server.ts`) and render the whole app at a
+  route (`src/test/render.tsx`); the clock is fixed to 2026-12-14.

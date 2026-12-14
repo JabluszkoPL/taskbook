@@ -6,8 +6,8 @@ repeat rules, comments and full history, templates, notifications, an import
 from the old Google Doc, JSON backups, and an MCP endpoint for Claude Code and
 Codex. See [SPEC.md](SPEC.md).
 
-Status: the backend (packages) is built; the web UI (`apps/web`) and the Mac
-app (`apps/desktop`) are next.
+Status: the backend (packages) and the web UI (`apps/web`) are built; the Mac
+app (`apps/desktop`) wraps them.
 
 ## Run
 
@@ -16,19 +16,54 @@ pnpm 11.
 
 ```bash
 pnpm install
+pnpm dev             # host on :5291 + web app (Vite) on http://127.0.0.1:5290
+```
+
+Or one at a time:
+
+```bash
 pnpm dev:host        # http://127.0.0.1:5291, data in ./.dev-data
+pnpm dev:web         # http://127.0.0.1:5290, proxies /api and /mcp to :5291
 curl http://127.0.0.1:5291/api/health
 ```
+
+Without Vite, build the web app once and the host serves it:
+
+```bash
+pnpm build:web       # -> apps/web/dist
+pnpm start:host      # open http://127.0.0.1:5291
+```
+
+In a browser tab (no Mac app), allow notifications in Settings ->
+Notifications to get them while the tab is open.
 
 Environment overrides for the standalone host: `TASKBOOK_DATA_DIR`,
 `TASKBOOK_PORT`, `TASKBOOK_WEB_DIR` (defaults to `apps/web/dist` when built).
 
 ```bash
-pnpm test            # all packages
+pnpm test            # all packages and the web app
 pnpm typecheck
 pnpm lint
-pnpm format
+pnpm format          # format:check in CI
+pnpm build:web
 ```
+
+## Using it
+
+- **Quick add**: `N` anywhere (or the field atop every list). One line:
+  `Send deck @jess #alpha /beta tomorrow 15:00 https://...` - the preview
+  shows what was understood before Enter saves it.
+- **Today** starts with "Overdue - status unknown": Confirm done, Reschedule
+  or Close each one. Then today, the next 7 days and what is waiting.
+- **Task panel**: click a row (Enter on a focused row). Every field saves on
+  change; paste a Slack / Jira / any link to attach it; `@` autocompletes
+  people in the People field and in notes and comments.
+- **Projects**: List (drag rows to reorder or move between stages; the row
+  menu has Move up / down / to stage), Board (by stage or status), Calendar
+  (drag to re-date), History, Settings (stages, links, templates, archive).
+- **Keyboard**: `N` new, `Cmd+K` or `/` palette, `Enter` open, `X` done,
+  arrows move, `Space` / `Cmd`-click / `Shift`-click select for bulk actions,
+  `F2` rename, `Esc` clears the selection, then closes the panel.
 
 ## Docs
 
@@ -45,5 +80,6 @@ pnpm format
 | `@taskbook/store`    | SQLite (`node:sqlite`) store; every mutation writes history in the same transaction             |
 | `@taskbook/mcp`      | MCP JSON-RPC protocol and tool catalogue                                                        |
 | `@taskbook/host`     | HTTP server: REST, SSE, `/mcp`, static web, notification scheduler, backups (`startHost`)       |
+| `@taskbook/web`      | React 18 + Vite UI (`apps/web`): Today, Upcoming, All tasks, projects (list, board, calendar), task side panel, people, templates, history, notifications, Cmd+K, settings |
 
 MIT.
