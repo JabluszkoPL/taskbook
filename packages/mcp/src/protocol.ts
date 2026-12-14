@@ -61,8 +61,8 @@ export function toolResult(value: unknown): CallToolResult {
     content: [
       {
         type: "text",
-        text:
-          typeof value === "string" ? value : JSON.stringify(value, null, 2),
+        // Compact: tool results are read by a model, not a person.
+        text: typeof value === "string" ? value : JSON.stringify(value),
       },
     ],
   };

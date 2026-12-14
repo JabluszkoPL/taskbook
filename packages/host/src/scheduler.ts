@@ -1,0 +1,203 @@
+/**
+ * The notification scheduler. Every tick (30 s by default) it works out
+ * which notifications are due and fires the ones not fired before:
+ *
+ *  - `due`: an open task's due date at its due time (09:00 when none).
+ *  - `reminder`: an open task's explicit reminder moment.
+ *  - `daily_digest` / `overdue_digest`: on weekdays at the digest time, a
+ *    count of tasks due today (and overdue, which makes it an
+ *    `overdue_digest`). Nothing is sent when both counts are zero.
+ *
+ * Each notification is a stored row with a unique dedupe key (kind, task,
+ * fire time), inserted before it is delivered, so neither two ticks nor a
+ * restart can fire it twice. Only moments in the last 24 hours are
+ * considered: after a long time closed the app catches up on today's, not on
+ * a backlog. A due or reminder time that was already past when the task was
+ * last edited does not fire (rescheduling an overdue task to "today" does not
+ * ping you for 09:00 at 11:00).
+ *
+ * Settings: each kind can be turned off; "quiet weekends" silences due
+ * notifications on Saturday and Sunday (explicit reminders still fire).
+ */
+import {
+  isWeekend,
+  localDateTimeToInstant,
+  warsawParts,
+  warsawToInstant,
+  type Notification,
+  type Task,
+} from "@taskbook/core";
+import { dueInstant, type NewNotification, type Store } from "@taskbook/store";
+import type { Notifier } from "./notifier";
+
+export const TICK_MS = 30_000;
+export const CATCH_UP_MS = 24 * 60 * 60 * 1000;
+
+export interface SchedulerOptions {
+  store: Store;
+  notifier: Notifier;
+  /** Called after a notification was delivered (the host broadcasts it). */
+  onFired?(n: Notification): void;
+  /** Open a task in the window (a notification was clicked). */
+  openTask?(taskId: string): void;
+  log?(line: string): void;
+}
+
+function fmtTime(t: string | null): string {
+  return t ?? "09:00";
+}
+
+export class NotificationScheduler {
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private running: Promise<Notification[]> | null = null;
+
+  constructor(private readonly options: SchedulerOptions) {}
+
+  start(intervalMs = TICK_MS): void {
+    if (this.timer) return;
+    void this.tick();
+    this.timer = setInterval(() => void this.tick(), intervalMs);
+    this.timer.unref?.();
+  }
+
+  stop(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** What should have fired by now, whether or not it already did. */
+  candidates(now: Date): NewNotification[] {
+    const { store } = this.options;
+    const settings = store.settings().notifications;
+    const nowMs = now.getTime();
+    const from = nowMs - CATCH_UP_MS;
+    const inWindow = (d: Date) => d.getTime() <= nowMs && d.getTime() > from;
+    const editedAfter = (t: Task, d: Date) =>
+      Date.parse(t.updatedAt) > d.getTime() ||
+      Date.parse(t.createdAt) > d.getTime();
+    const projects = new Map(
+      store.listProjects({ includeArchived: true }).map((p) => [p.id, p.name]),
+    );
+    const out: NewNotification[] = [];
+    const tasks = store.openTasks();
+
+    for (const t of tasks) {
+      if (settings.due && t.dueDate) {
+        const at = dueInstant(t)!;
+        const quiet = settings.quietWeekends && isWeekend(t.dueDate);
+        if (!quiet && inWindow(at) && !editedAfter(t, at)) {
+          out.push({
+            kind: "due",
+            taskId: t.id,
+            title: t.title,
+            body: `Due ${t.dueDate === warsawParts(now).date ? "today" : t.dueDate} ${fmtTime(t.dueTime)} · ${projects.get(t.projectId) ?? ""}`,
+            fireAt: at.toISOString(),
+          });
+        }
+      }
+      if (settings.reminder && t.reminderAt) {
+        const at = localDateTimeToInstant(t.reminderAt);
+        if (inWindow(at) && !editedAfter(t, at)) {
+          out.push({
+            kind: "reminder",
+            taskId: t.id,
+            title: t.title,
+            body: `Reminder${t.dueDate ? ` · due ${t.dueDate}${t.dueTime ? ` ${t.dueTime}` : ""}` : ""} · ${projects.get(t.projectId) ?? ""}`,
+            fireAt: at.toISOString(),
+          });
+        }
+      }
+    }
+
+    const today = warsawParts(now).date;
+    if (settings.digest && !isWeekend(today)) {
+      const at = warsawToInstant(today, settings.digestTime);
+      if (inWindow(at)) {
+        const overdue = tasks.filter((t) => t.dueDate && t.dueDate < today);
+        const dueToday = tasks.filter((t) => t.dueDate === today);
+        if (overdue.length + dueToday.length > 0) {
+          const parts = [
+            ...(overdue.length ? [`${overdue.length} overdue`] : []),
+            `${dueToday.length} due today`,
+          ];
+          const names = [...overdue, ...dueToday]
+            .slice(0, 5)
+            .map((t) => t.title);
+          out.push({
+            kind: overdue.length ? "overdue_digest" : "daily_digest",
+            taskId: null,
+            title: parts.join(", "),
+            body:
+              names.join(" · ") +
+              (overdue.length + dueToday.length > 5 ? " · ..." : ""),
+            fireAt: at.toISOString(),
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Fire what is due. Returns the notifications delivered by this tick. */
+  tick(): Promise<Notification[]> {
+    // Ticks never overlap: a slow notifier just delays the next one.
+    if (this.running) return this.running;
+    this.running = this.runTick().finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  private async runTick(): Promise<Notification[]> {
+    const { store, log } = this.options;
+    const now = store.now();
+    const fresh: Notification[] = [];
+    try {
+      for (const c of this.candidates(now)) {
+        // The two digest kinds share a slot: one digest per day.
+        if (c.kind === "overdue_digest" || c.kind === "daily_digest") {
+          const other =
+            c.kind === "overdue_digest" ? "daily_digest" : "overdue_digest";
+          if (
+            store.db.get(
+              "SELECT 1 AS x FROM notifications WHERE kind = ? AND fire_at = ?",
+              [other, c.fireAt],
+            )
+          ) {
+            continue;
+          }
+        }
+        const row = store.addNotification(c);
+        if (row) fresh.push(row);
+      }
+      // Anything stored but not delivered (a crash between the two) goes now.
+      const pending = store
+        .undeliveredNotifications()
+        .filter((n) => Date.parse(n.fireAt) > now.getTime() - CATCH_UP_MS);
+      const delivered: Notification[] = [];
+      for (const n of pending) {
+        await this.deliver(n);
+        delivered.push(n);
+      }
+      return delivered;
+    } catch (err) {
+      log?.(`scheduler: ${(err as Error).message}`);
+      return fresh;
+    }
+  }
+
+  private async deliver(n: Notification): Promise<void> {
+    const { store, notifier, onFired, openTask, log } = this.options;
+    try {
+      await notifier.notify(n, {
+        open: () => {
+          if (n.taskId) openTask?.(n.taskId);
+        },
+      });
+    } catch (err) {
+      log?.(`notifier failed for ${n.kind} ${n.id}: ${(err as Error).message}`);
+    }
+    store.markNotificationDelivered(n.id);
+    onFired?.({ ...n, deliveredAt: store.now().toISOString() });
+  }
+}

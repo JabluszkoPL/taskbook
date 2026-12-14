@@ -1,0 +1,715 @@
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { request } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type {
+  Bootstrap,
+  LiveEvent,
+  ProjectView,
+  TaskDetail,
+  TaskView,
+} from "@taskbook/contracts";
+import type { Notification } from "@taskbook/core";
+import { startHost, type HostOptions, type RunningHost } from "./host";
+import type { Notifier } from "./notifier";
+
+let dir: string;
+let host: RunningHost;
+let clock: Date;
+
+async function start(extra: Partial<HostOptions> = {}): Promise<RunningHost> {
+  host = await startHost({
+    dataDir: dir,
+    port: 0,
+    tickMs: false,
+    snapshots: false,
+    version: "9.9.9",
+    now: () => clock,
+    log: () => {},
+    ...extra,
+  });
+  return host;
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "taskbook-host-"));
+  // Monday 2026-12-14, 10:00 in Warsaw.
+  clock = new Date("2026-12-14T09:00:00.000Z");
+});
+
+afterEach(async () => {
+  await host?.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** fetch against the host, JSON in and out. */
+async function api<T = unknown>(
+  method: string,
+  path: string,
+  body?: unknown,
+): Promise<{ status: number; data: T }> {
+  const res = await fetch(host.url + path, {
+    method,
+    headers: body === undefined ? {} : { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const text = await res.text();
+  return {
+    status: res.status,
+    data: (text ? JSON.parse(text) : undefined) as T,
+  };
+}
+
+/** A raw request with any headers (fetch won't let us set Host). */
+function raw(
+  method: string,
+  path: string,
+  headers: Record<string, string>,
+  body?: string,
+): Promise<{ status: number; text: string; headers: Record<string, unknown> }> {
+  return new Promise((resolve, reject) => {
+    const req = request(
+      { host: "127.0.0.1", port: host.port, method, path, headers },
+      (res) => {
+        let text = "";
+        res.on("data", (c) => (text += c));
+        res.on("end", () =>
+          resolve({ status: res.statusCode ?? 0, text, headers: res.headers }),
+        );
+      },
+    );
+    req.on("error", reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+async function mcp(
+  body: unknown,
+  token = host.mcpToken(),
+  headers: Record<string, string> = {},
+) {
+  const res = await raw(
+    "POST",
+    "/mcp",
+    {
+      host: `127.0.0.1:${host.port}`,
+      authorization: `Bearer ${token}`,
+      "content-type": "application/json",
+      ...headers,
+    },
+    JSON.stringify(body),
+  );
+  return { status: res.status, json: res.text ? JSON.parse(res.text) : null };
+}
+
+const call = (name: string, args: Record<string, unknown> = {}) =>
+  mcp({
+    jsonrpc: "2.0",
+    id: 1,
+    method: "tools/call",
+    params: { name, arguments: args },
+  });
+
+/** Collect SSE events from /api/events until `until` is satisfied. */
+async function events(
+  until: (seen: LiveEvent[]) => boolean,
+  act: () => Promise<unknown>,
+): Promise<LiveEvent[]> {
+  const controller = new AbortController();
+  const res = await fetch(`${host.url}/api/events`, {
+    signal: controller.signal,
+  });
+  expect(res.headers.get("content-type")).toMatch(/text\/event-stream/);
+  const reader = res.body!.getReader();
+  const decoder = new TextDecoder();
+  const seen: LiveEvent[] = [];
+  let buffer = "";
+  let acted = false;
+  const deadline = Date.now() + 3000;
+  try {
+    while (Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let i: number;
+      while ((i = buffer.indexOf("\n\n")) >= 0) {
+        const frame = buffer.slice(0, i);
+        buffer = buffer.slice(i + 2);
+        const data = frame.split("\n").find((l) => l.startsWith("data: "));
+        if (data) seen.push(JSON.parse(data.slice(6)));
+      }
+      if (!acted && seen.some((e) => e.type === "hello")) {
+        acted = true;
+        await act();
+      }
+      if (acted && until(seen)) break;
+    }
+  } finally {
+    controller.abort();
+  }
+  return seen;
+}
+
+describe("REST API", () => {
+  it("answers health and bootstrap", async () => {
+    await start();
+    expect((await api("GET", "/api/health")).data).toEqual({
+      ok: true,
+      version: "9.9.9",
+      schemaVersion: 1,
+    });
+    const boot = (await api<Bootstrap>("GET", "/api/bootstrap")).data;
+    expect(boot).toMatchObject({
+      version: "9.9.9",
+      today: "2026-12-14",
+      unreadNotifications: 0,
+    });
+    expect(boot.projects.map((p) => p.name)).toEqual(["Inbox"]);
+    expect(boot.templates.map((t) => t.name)).toEqual(["Feature release"]);
+  });
+
+  it("creates, reads, updates and deletes", async () => {
+    await start();
+    const project = await api<ProjectView>("POST", "/api/projects", {
+      name: "Alpha",
+      stages: ["Beta"],
+    });
+    expect(project.status).toBe(201);
+    const task = await api<TaskView>("POST", "/api/tasks", {
+      title: "Ship @jess",
+      projectId: project.data.id,
+      stageId: project.data.stages[0].id,
+      dueDate: "2026-12-18",
+    });
+    expect(task.status).toBe(201);
+    const patched = await api<TaskView>("PATCH", `/api/tasks/${task.data.id}`, {
+      dueDate: "2026-12-19",
+    });
+    expect(patched.data.dueDate).toBe("2026-12-19");
+    const postponed = await api<TaskView>(
+      "POST",
+      `/api/tasks/${task.data.id}/postpone`,
+      { days: 1 },
+    );
+    expect(postponed.data.dueDate).toBe("2026-12-21");
+    const detail = await api<TaskDetail>("GET", `/api/tasks/${task.data.id}`);
+    expect(detail.data.history.map((h) => h.summary)).toContain(
+      "Due date changed from 2026-12-18 to 2026-12-19",
+    );
+    expect(detail.data.people.map((p) => p.handle)).toEqual(["jess"]);
+    const list = await api<TaskView[]>(
+      "GET",
+      `/api/tasks?project=${project.data.id}&stage=${project.data.stages[0].id}&dueAfter=2026-12-20`,
+    );
+    expect(list.data.map((t) => t.id)).toEqual([task.data.id]);
+    expect(
+      (await api("POST", `/api/tasks/${task.data.id}/complete`)).status,
+    ).toBe(200);
+    expect(
+      (await api<TaskView[]>("GET", "/api/tasks?status=done")).data,
+    ).toHaveLength(1);
+    expect((await api("DELETE", `/api/tasks/${task.data.id}`)).status).toBe(
+      204,
+    );
+    expect((await api("GET", `/api/tasks/${task.data.id}`)).status).toBe(404);
+    const history = await api<{ events: { kind: string }[] }>(
+      "GET",
+      `/api/projects/${project.data.id}/history`,
+    );
+    expect(history.data.events[0].kind).toBe("task_deleted");
+  });
+
+  it("quick-adds, comments, attaches, bulk-edits and searches", async () => {
+    await start();
+    const preview = await api<{ parsed: { title: string }; task?: unknown }>(
+      "POST",
+      "/api/tasks/quick-add",
+      {
+        line: "Call vendor tomorrow 15:00",
+        dryRun: true,
+      },
+    );
+    expect(preview.status).toBe(200);
+    expect(preview.data.task).toBeUndefined();
+    const res = await api<{ task: TaskView }>("POST", "/api/tasks/quick-add", {
+      line: "Call vendor tomorrow 15:00",
+    });
+    expect(res.status).toBe(201);
+    const id = res.data.task.id;
+    expect(
+      (
+        await api("POST", `/api/tasks/${id}/comments`, {
+          text: "left a message",
+        })
+      ).status,
+    ).toBe(201);
+    const att = await api<{ id: string; kind: string }>(
+      "POST",
+      `/api/tasks/${id}/attachments`,
+      { text: "HCBC-1" },
+    );
+    expect(att.data.kind).toBe("jira");
+    expect(
+      (await api("DELETE", `/api/attachments/${att.data.id}`)).status,
+    ).toBe(204);
+    const bulk = await api<{ ids: string[] }>("POST", "/api/tasks/bulk", {
+      ids: [id],
+      action: "status",
+      status: "waiting",
+    });
+    expect(bulk.data.ids).toEqual([id]);
+    const search = await api<{ tasks: TaskView[] }>(
+      "GET",
+      "/api/search?q=vendor",
+    );
+    expect(search.data.tasks.map((t) => t.status)).toEqual(["waiting"]);
+    const agenda = await api<{ waiting: TaskView[] }>(
+      "GET",
+      "/api/agenda?days=3",
+    );
+    expect(agenda.data.waiting).toHaveLength(1);
+  });
+
+  it("maps errors to status codes with a message", async () => {
+    await start();
+    const bad = await api<{ error: { code: string; message: string } }>(
+      "POST",
+      "/api/tasks",
+      { title: "" },
+    );
+    expect(bad).toEqual({
+      status: 400,
+      data: {
+        error: { code: "bad_request", message: "A task needs a title." },
+      },
+    });
+    expect((await api("GET", "/api/tasks/nope")).status).toBe(404);
+    expect((await api("PUT", "/api/tasks")).status).toBe(405);
+    expect((await api("GET", "/api/nope")).status).toBe(404);
+    expect((await api("GET", "/api/tasks?status=open")).status).toBe(400);
+    const conflict = await api("POST", "/api/people", {
+      name: "Jess",
+      handle: "jess",
+    });
+    expect(conflict.status).toBe(201);
+    expect(
+      (await api("POST", "/api/people", { name: "J2", handle: "jess" })).status,
+    ).toBe(409);
+    const notJson = await raw(
+      "POST",
+      "/api/tasks",
+      { host: "localhost", "content-type": "application/json" },
+      "{nope",
+    );
+    expect(notJson.status).toBe(400);
+  });
+
+  it("refuses foreign hosts and origins, allows loopback ones", async () => {
+    await start();
+    expect(
+      (await raw("GET", "/api/health", { host: "evil.example" })).status,
+    ).toBe(403);
+    expect(
+      (
+        await raw("GET", "/api/health", {
+          host: "localhost",
+          origin: "https://evil.example",
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await raw("GET", "/api/health", {
+          host: "localhost",
+          origin: "http://localhost:5290",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await raw("GET", "/api/health", {
+          host: `127.0.0.1:${host.port}`,
+          origin: `http://127.0.0.1:${host.port}`,
+        })
+      ).status,
+    ).toBe(200);
+  });
+
+  it("updates settings and the MCP token, which never appears in a backup", async () => {
+    await start();
+    const s = await api<{ notifications: { digestTime: string } }>(
+      "PATCH",
+      "/api/settings",
+      { notifications: { digestTime: "08:00" } },
+    );
+    expect(s.data.notifications.digestTime).toBe("08:00");
+    expect((await api("PATCH", "/api/settings", { nope: true })).status).toBe(
+      400,
+    );
+    const info = (
+      await api<{
+        token: string;
+        url: string;
+        setup: { claudeCode: string; codex: string; json: string };
+      }>("GET", "/api/mcp")
+    ).data;
+    expect(info.url).toBe(`http://127.0.0.1:${host.port}/mcp`);
+    expect(info.setup.claudeCode).toBe(
+      `claude mcp add --transport http --scope local taskbook ${info.url} --header "Authorization: Bearer ${info.token}"`,
+    );
+    expect(
+      JSON.parse(info.setup.json).mcpServers.taskbook.headers.Authorization,
+    ).toBe(`Bearer ${info.token}`);
+    expect(readFileSync(join(dir, "mcp-token"), "utf8").trim()).toBe(
+      info.token,
+    );
+    expect(statSync(join(dir, "mcp-token")).mode & 0o777).toBe(0o600);
+    const fresh = (await api<{ token: string }>("POST", "/api/mcp/token")).data
+      .token;
+    expect(fresh).not.toBe(info.token);
+    const backup = await fetch(`${host.url}/api/backup`);
+    expect(backup.headers.get("content-disposition")).toMatch(
+      /attachment; filename="taskbook-backup-2026-12-14.json"/,
+    );
+    const text = await backup.text();
+    expect(text).not.toContain(fresh);
+    expect(text).not.toContain(info.token);
+  });
+
+  it("imports markdown (dry run by default) and restores a backup", async () => {
+    await start();
+    const md = "# Alpha\n☐ one 📅 2026-12-15\n☑ two";
+    const dry = await api<{ dryRun: boolean; created: { tasks: number } }>(
+      "POST",
+      "/api/import/markdown",
+      { markdown: md },
+    );
+    expect(dry.data).toMatchObject({ dryRun: true, created: { tasks: 2 } });
+    const real = await api<{ created: { tasks: number } }>(
+      "POST",
+      "/api/import/markdown",
+      { markdown: md, dryRun: false },
+    );
+    expect(real.data.created.tasks).toBe(2);
+    const backup = await (await fetch(`${host.url}/api/backup`)).json();
+    await api("POST", "/api/tasks", { title: "after backup" });
+    const restored = await api<{ counts: { tasks: number } }>(
+      "POST",
+      "/api/backup/restore",
+      backup,
+    );
+    expect(restored.data.counts.tasks).toBe(2);
+    expect(
+      (await api<TaskView[]>("GET", "/api/tasks?includeDone=true")).data,
+    ).toHaveLength(2);
+    const snaps = await api<{ file: string }[]>("GET", "/api/backup/snapshots");
+    expect(snaps.data.map((s) => s.file)).toEqual(["taskbook-2026-12-14.json"]);
+    expect(
+      (await api("POST", "/api/backup/restore", { format: "x" })).status,
+    ).toBe(400);
+  });
+});
+
+describe("live events (SSE)", () => {
+  it("broadcasts REST and MCP changes, and open_task", async () => {
+    await start();
+    let taskId = "";
+    const seen = await events(
+      (s) => s.some((e) => e.type === "open_task"),
+      async () => {
+        taskId = (
+          await api<TaskView>("POST", "/api/tasks", { title: "from the UI" })
+        ).data.id;
+        await call("update_task", { task: taskId, title: "from a model" });
+        await api("POST", `/api/tasks/${taskId}/open`);
+      },
+    );
+    const changes = seen.filter(
+      (e): e is Extract<LiveEvent, { type: "change" }> => e.type === "change",
+    );
+    expect(seen[0]).toMatchObject({ type: "hello", version: "9.9.9" });
+    expect(changes.map((c) => c.actor)).toEqual(["user", "mcp"]);
+    expect(changes[0].entities).toEqual(
+      expect.arrayContaining(["tasks", "history", "projects"]),
+    );
+    expect(changes[1].taskIds).toEqual([taskId]);
+    expect(seen.at(-1)).toEqual({ type: "open_task", taskId });
+  });
+
+  it("sends settings with a settings change", async () => {
+    await start();
+    const seen = await events(
+      (s) => s.some((e) => e.type === "settings"),
+      () => api("PATCH", "/api/settings", { appearance: "dark" }),
+    );
+    expect(seen.find((e) => e.type === "settings")).toMatchObject({
+      settings: { appearance: "dark" },
+    });
+  });
+});
+
+describe("MCP endpoint", () => {
+  it("speaks the protocol with a valid token", async () => {
+    await start();
+    const init = await mcp({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18" },
+    });
+    expect(init.json.result).toMatchObject({
+      protocolVersion: "2025-06-18",
+      serverInfo: { name: "taskbook", version: "9.9.9" },
+    });
+    expect(
+      (await mcp({ jsonrpc: "2.0", method: "notifications/initialized" }))
+        .status,
+    ).toBe(202);
+    const created = await call("create_task", {
+      line: "Write brief @maya tomorrow",
+    });
+    const result = JSON.parse(created.json.result.content[0].text);
+    expect(result.created).toMatchObject({
+      title: "Write brief @maya",
+      due: "2026-12-15",
+      people: ["@maya"],
+    });
+    const detail = (
+      await api<TaskDetail>("GET", `/api/tasks/${result.created.id}`)
+    ).data;
+    expect(detail.history[0].actor).toBe("mcp");
+  });
+
+  it("refuses missing or wrong tokens, browsers, other methods and foreign hosts", async () => {
+    await start();
+    expect(
+      (await mcp({ jsonrpc: "2.0", id: 1, method: "ping" }, "wrong")).status,
+    ).toBe(401);
+    const noAuth = await raw("POST", "/mcp", { host: "127.0.0.1" }, "{}");
+    expect(noAuth.status).toBe(401);
+    expect(
+      (
+        await mcp({ jsonrpc: "2.0", id: 1, method: "ping" }, host.mcpToken(), {
+          origin: `http://127.0.0.1:${host.port}`,
+        })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await raw("GET", "/mcp", {
+          host: "127.0.0.1",
+          authorization: `Bearer ${host.mcpToken()}`,
+        })
+      ).status,
+    ).toBe(405);
+    expect(
+      (
+        await mcp({ jsonrpc: "2.0", id: 1, method: "ping" }, host.mcpToken(), {
+          host: "evil.example",
+        })
+      ).status,
+    ).toBe(403);
+    const notJson = await raw(
+      "POST",
+      "/mcp",
+      { host: "127.0.0.1", authorization: `Bearer ${host.mcpToken()}` },
+      "{",
+    );
+    expect(notJson.status).toBe(400);
+  });
+
+  it("hides and refuses writes when writes are off, and everything when off", async () => {
+    await start();
+    await api("PATCH", "/api/settings", { mcp: { allowWrites: false } });
+    const list = await mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const names = list.json.result.tools.map((t: { name: string }) => t.name);
+    expect(names).toContain("get_agenda");
+    expect(names).not.toContain("create_task");
+    const refused = await call("create_task", { title: "x" });
+    expect(refused.json.error.message).toMatch(/Unknown tool/);
+    expect((await api<TaskView[]>("GET", "/api/tasks")).data).toEqual([]);
+    const read = await call("list_projects");
+    expect(read.json.result.isError).toBeUndefined();
+
+    await api("PATCH", "/api/settings", { mcp: { enabled: false } });
+    const off = await mcp({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    expect(off.status).toBe(403);
+    expect(off.json.error.message).toMatch(/turned off/);
+  });
+
+  it("keeps working after the token is replaced, with the new token only", async () => {
+    await start();
+    const old = host.mcpToken();
+    await api("POST", "/api/mcp/token");
+    expect(
+      (await mcp({ jsonrpc: "2.0", id: 1, method: "ping" }, old)).status,
+    ).toBe(401);
+    expect((await mcp({ jsonrpc: "2.0", id: 1, method: "ping" })).status).toBe(
+      200,
+    );
+  });
+});
+
+describe("notification scheduler", () => {
+  function recorder(): Notifier & { got: Notification[] } {
+    const got: Notification[] = [];
+    return { got, notify: (n) => void got.push(n) };
+  }
+
+  it("fires due, reminder and digest once, and never again after a restart", async () => {
+    const notifier = recorder();
+    // 07:00 in Warsaw: create the tasks before they are due.
+    clock = new Date("2026-12-14T06:00:00.000Z");
+    await start({ notifier });
+    const { store } = host;
+    const due = store.createTask({
+      title: "Due at nine",
+      dueDate: "2026-12-14",
+    });
+    store.createTask({
+      title: "Due at three",
+      dueDate: "2026-12-14",
+      dueTime: "15:00",
+    });
+    store.createTask({ title: "Late", dueDate: "2026-12-10" });
+    const rem = store.createTask({
+      title: "Remind me",
+      reminderAt: "2026-12-14T09:30",
+    });
+
+    expect(await host.scheduler.tick()).toEqual([]);
+
+    clock = new Date("2026-12-14T08:45:00.000Z"); // 09:45 Warsaw
+    const fired = await host.scheduler.tick();
+    expect(fired.map((n) => [n.kind, n.taskId]).sort()).toEqual(
+      [
+        ["due", due.id],
+        ["overdue_digest", null],
+        ["reminder", rem.id],
+      ].sort(),
+    );
+    expect(fired.find((n) => n.kind === "overdue_digest")?.title).toBe(
+      "1 overdue, 2 due today",
+    );
+    expect(await host.scheduler.tick()).toEqual([]);
+    expect(
+      (await api<{ unread: number }>("GET", "/api/notifications")).data.unread,
+    ).toBe(3);
+    await host.close();
+
+    // Restart on the same data, a minute later.
+    clock = new Date("2026-12-14T08:46:00.000Z");
+    await start({ notifier });
+    expect(await host.scheduler.tick()).toEqual([]);
+    expect(notifier.got).toHaveLength(3);
+
+    // 15:00 comes.
+    clock = new Date("2026-12-14T14:00:30.000Z");
+    expect((await host.scheduler.tick()).map((n) => n.title)).toEqual([
+      "Due at three",
+    ]);
+    expect(notifier.got).toHaveLength(4);
+
+    const list = await api<{ notifications: Notification[]; unread: number }>(
+      "GET",
+      "/api/notifications?unread=true",
+    );
+    expect(list.data.unread).toBe(4);
+    expect(
+      (
+        await api(
+          "POST",
+          `/api/notifications/${list.data.notifications[0].id}/read`,
+        )
+      ).status,
+    ).toBe(204);
+    expect(
+      (await api<{ marked: number }>("POST", "/api/notifications/read-all"))
+        .data.marked,
+    ).toBe(3);
+    expect((await api("POST", "/api/notifications/nope/read")).status).toBe(
+      404,
+    );
+  });
+
+  it("respects settings, quiet weekends and edits after the due time", async () => {
+    const notifier = recorder();
+    clock = new Date("2026-12-18T06:00:00.000Z"); // Friday 07:00
+    await start({ notifier });
+    const { store } = host;
+    store.updateSettings({ notifications: { reminder: false, digest: false } });
+    store.createTask({ title: "Saturday", dueDate: "2026-12-19" });
+    store.createTask({ title: "Reminder off", reminderAt: "2026-12-18T08:00" });
+    clock = new Date("2026-12-18T09:00:00.000Z"); // Friday 10:00
+    // Re-dated to today after 09:00 had passed: no ping for 09:00.
+    store.createTask({ title: "Rescheduled late", dueDate: "2026-12-18" });
+    expect(await host.scheduler.tick()).toEqual([]);
+    clock = new Date("2026-12-19T09:00:00.000Z"); // Saturday 10:00
+    expect(await host.scheduler.tick()).toEqual([]);
+    store.updateSettings({ notifications: { quietWeekends: false } });
+    expect((await host.scheduler.tick()).map((n) => n.title)).toEqual([
+      "Saturday",
+    ]);
+  });
+
+  it("passes an open action that shows the task", async () => {
+    const opened: string[] = [];
+    const notifier: Notifier = { notify: (_n, actions) => actions.open() };
+    clock = new Date("2026-12-14T06:00:00.000Z");
+    await start({ notifier, onOpenTask: (id) => opened.push(id) });
+    const t = host.store.createTask({ title: "x", dueDate: "2026-12-14" });
+    clock = new Date("2026-12-14T08:01:00.000Z");
+    await host.scheduler.tick();
+    expect(opened).toEqual([t.id]);
+  });
+});
+
+describe("static files and snapshots", () => {
+  it("serves the web build with an SPA fallback", async () => {
+    const web = join(dir, "web");
+    mkdirSync(join(web, "assets"), { recursive: true });
+    writeFileSync(
+      join(web, "index.html"),
+      "<!doctype html><title>Taskbook</title>",
+    );
+    writeFileSync(join(web, "assets", "app.js"), "console.log(1)");
+    await start({ staticDir: web });
+    const index = await fetch(`${host.url}/project/abc`);
+    expect(await index.text()).toContain("<title>Taskbook</title>");
+    const js = await fetch(`${host.url}/assets/app.js`);
+    expect(js.headers.get("content-type")).toMatch(/javascript/);
+    expect(js.headers.get("cache-control")).toMatch(/immutable/);
+    expect((await fetch(`${host.url}/assets/missing.js`)).status).toBe(404);
+    expect((await fetch(`${host.url}/..%2f..%2fetc/passwd`)).status).toBe(400);
+  });
+
+  it("says how to get the web app when there is no build", async () => {
+    await start({ staticDir: join(dir, "nope") });
+    expect(await (await fetch(host.url)).text()).toMatch(/not built/);
+  });
+
+  it("takes one snapshot a day and keeps 14", async () => {
+    await start({ snapshots: true });
+    expect(host.snapshots.list().map((s) => s.date)).toEqual(["2026-12-14"]);
+    expect(host.snapshots.take()).toBeNull();
+    for (let d = 1; d <= 20; d++) {
+      clock = new Date(Date.UTC(2027, 0, d, 12));
+      host.snapshots.take();
+    }
+    const list = host.snapshots.list();
+    expect(list).toHaveLength(14);
+    expect(list[0].date).toBe("2027-01-20");
+    const parsed = JSON.parse(
+      readFileSync(join(dir, "backups", list[0].file), "utf8"),
+    );
+    expect(parsed.format).toBe("taskbook-backup");
+  });
+});
