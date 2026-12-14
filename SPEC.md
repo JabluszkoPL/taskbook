@@ -1,0 +1,231 @@
+# Taskbook - spec
+
+A personal, local-first to-do app for a game producer (Robert). It replaces a
+Google Doc to-do list (and Notion before it, which is now banned at work).
+One user, one Mac. English UI.
+
+Reference implementation for architecture, code style and design:
+**`~/Projects/planner-t3`** (Planner). Read its `AGENTS.md`,
+`docs/ARCHITECTURE.md`, `docs/MCP.md`, `apps/web/src/styles/tokens.css`,
+`global.css`, `components/layout/*`, `components/ui/*`, `packages/mcp/src/*`,
+`packages/db/src/driver.ts`, `node.ts`, `schema.ts` and
+`apps/desktop/electron/*` before writing the matching part here. Copy and adapt
+freely (it is the same author, MIT): the look (tokens, sidebar, cards, chips,
+modals, toasts, light/dark/system theme), the hand-written MCP protocol, the
+SqliteDriver abstraction over `node:sqlite`, the Electron main/preload/build
+setup and electron-builder config, and the conventions (strict TS, small
+packages, tests next to code, append-only migrations). Do not modify
+planner-t3.
+
+## Shape
+
+pnpm monorepo (pnpm 11, Node >= 22.5, TS strict, Vitest, ESLint 9, Prettier),
+scripts like Planner's (`dev`, `test`, `typecheck`, `lint`, `format`,
+`build:mac`).
+
+```
+packages/core       pure domain: types, dates, quick-add parser, mentions,
+                    link detection, templates, recurrence, history diffing,
+                    Google Doc markdown importer. No React, DOM or Node.
+packages/contracts  REST + SSE types shared by host and web.
+packages/store      SQLite via a SqliteDriver interface (node:sqlite),
+                    append-only migrations, repositories. Every mutation
+                    writes its history event(s) in the same transaction.
+packages/mcp        MCP JSON-RPC (adapted from Planner) + tool catalog over
+                    the store. No sockets.
+packages/host       Node http server: REST API, SSE live events, /mcp,
+                    static web files, notification scheduler (notifier
+                    injected), JSON backup export/import. Runs standalone
+                    (`pnpm dev:host`, data in ./.dev-data) and inside Electron.
+apps/web            React 18 + Vite UI. Talks to host over REST + SSE only.
+apps/desktop        Electron: starts host in the main process on
+                    127.0.0.1:5291, window loads it, menu-bar (tray) icon,
+                    keeps running when the window closes, native
+                    notifications, open-at-login toggle. `pnpm build:mac`
+                    -> unsigned .dmg like Planner.
+```
+
+Ports: host 5291 (API, built web, `/mcp`); Vite dev 5290 proxying `/api` and
+`/mcp` to 5291. Packaged data: `~/Library/Application Support/Taskbook/taskbook.sqlite`.
+
+Dependencies point downward only (core, contracts <- store <- mcp <- host <-
+desktop; web depends on core + contracts only).
+
+## Domain
+
+Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
+
+- **Project**: name, color, emoji/icon, description, status (active / paused /
+  archived), ordered **stages** (e.g. Pre-production, Beta, Release; a project
+  may have none), **links** (Confluence, Jira epic, Slack channel, any URL),
+  sort order. A built-in "Inbox" project for unsorted tasks.
+- **Task**: title, notes (plain text / light markdown), status (todo / doing /
+  waiting / done / cancelled), project, stage (optional), due date (optional),
+  due time (optional; absent = 09:00 for reminders), reminder (optional
+  explicit datetime), people (person ids), attachments, parent task (subtasks,
+  one level), sort order, recurrence (optional: daily / weekly on weekdays /
+  monthly on day N / every N days; completing a recurring task creates the
+  next occurrence), createdAt, updatedAt, completedAt.
+- **Person**: display name, handle (`@jess`, unique, from the name), optional
+  Slack handle, email, note. Created automatically from a new `@mention`;
+  mentions in a task's title or notes link the person to the task. No real
+  Slack/Google integration.
+- **Attachment** (on a task or a project): kind `slack_channel` (name like
+  `#hc-3ps-beta-test`, optional URL), `slack_message` (permalink, optional
+  channel, author, quoted text), `jira` (key -> 
+  `https://huuugegames.atlassian.net/browse/KEY`), `link` (url + title).
+  Pasting a URL auto-detects the kind: `*.slack.com/archives/<C...>/p<ts>` ->
+  slack_message, `*.slack.com/archives/<C...>` -> slack_channel, Jira browse
+  URL or bare `ABC-123` -> jira, else link. Shown as chips that open the URL.
+- **Comment**: text on a task, with time. Part of the task's history.
+- **History event**: append-only log of every change (task created, renamed,
+  status changed, completed, reopened, due date changed from X to Y, moved to
+  stage / project, person added / removed, attachment added / removed, comment,
+  deleted, template applied, project created / changed). Each event: entity,
+  project, actor (`user` or `mcp` or `import`), time, before/after summary.
+  Shown per task, per project and globally.
+- **Template**: name, description, kind `project` (several stages) or `stage`
+  (one list). Contains stages, each with task blueprints: title, notes,
+  offset in days from the anchor date (may be negative, weekend-aware option:
+  shift to Friday/Monday), optional time, people, attachments, subtasks.
+  Actions: create a project from a template with an anchor date; apply a stage
+  template into an existing project/stage with an anchor date; save an
+  existing project or stage as a template (offsets from a chosen anchor). Seed
+  one generic example template ("Feature release": Pre-production, Production,
+  Beta, Release) that can be deleted.
+- **Notification**: stored rows (id, task, kind `due` / `reminder` /
+  `overdue_digest` / `daily_digest`, title, body, fireAt, deliveredAt, readAt)
+  so restarts never duplicate and the app has an in-app notification centre.
+
+## Features
+
+- **Quick add** (button + global shortcut `N`, and in every list): one line,
+  parsed in core: `@name` -> people, `#project` (fuzzy) -> project,
+  `/stage` -> stage, dates `today`, `tomorrow`, `mon..sun`, `next week`,
+  `+3d`, `in 2 weeks`, `YYYY-MM-DD`, `DD.MM`, Polish `dziś`, `jutro`,
+  `pojutrze`; `📅 YYYY-MM-DD`; time `HH:MM` or `15:00`; URLs -> attachments.
+  Show a live preview of what was parsed before saving.
+- **Views** (Planner-style sidebar): Today (first "Overdue - status unknown"
+  with per-row Confirm done / Reschedule / Close, then Today, then the next 7
+  days), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
+  person, status, has due, text search; sort), Projects (cards with counts and
+  next deadline), Project page, People (person page = their open tasks),
+  Templates, History (global activity feed, filter by project / date),
+  Notifications, Settings.
+- **Project page**: header (emoji, name, status, links and Slack attachments
+  as chips, description), tabs **List** (grouped by stage, drag to reorder and
+  to move between stages, collapse stages, done items hidden behind "Show
+  done"), **Board** (columns = stages, or toggle columns = status; drag cards),
+  **Calendar** (month grid of due dates; drag a task to another day re-dates
+  it), **History** (project activity), **Settings** (stages CRUD + reorder,
+  save as template, archive).
+- **Task detail** (side panel like a Notion page peek): editable title, status,
+  due date + time picker, quick postpone buttons (+1 day, +1 week, next
+  Monday, pick date; weekend-aware), reminder, project + stage selectors,
+  people chips with `@` autocomplete (add / remove, create new person),
+  attachments (paste-to-add with auto-detect), notes with `@` autocomplete,
+  subtasks checklist, recurrence, comments, and the task's history timeline.
+- **Bulk**: multi-select rows (shift/cmd click) -> postpone, move, set status,
+  delete.
+- **Search / command palette** (`Cmd+K`): jump to task, project, person,
+  view; run actions.
+- **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
+  `Esc` close panel.
+- **Notifications**: the host's scheduler ticks every 30 s: fires `due` at the
+  due datetime (default 09:00), `reminder` at the reminder time, and a daily
+  digest at a configurable time (default 09:00, weekdays) listing overdue +
+  today counts. Delivered via the injected notifier (Electron `Notification`;
+  click opens the task in the window) plus the in-app bell with unread count.
+  Settings: on/off per kind, digest time, quiet weekends. Standalone
+  (no Electron) mode uses a console notifier and, when the page is open, the
+  browser Notification API via SSE.
+- **Live updates**: every mutation (UI or MCP) is broadcast over SSE, so the
+  window reflects MCP edits immediately.
+- **Import from the Google Doc** (Settings -> Import, and MCP
+  `import_markdown`): paste or load the doc's Markdown export, preview, then
+  apply. Format (see example below): `# Heading` -> project (same name
+  appearing twice merges; "History" is special: its `▸ <year>` groups hold
+  closed items whose project is unknown -> put them in an archived project
+  "History (imported)"); `## Heading` -> stage, a date on the heading becomes
+  the stage's note; `☐`/`☑` lines -> open/done tasks; the due marker is `📅`
+  but exports sometimes garble it to `ð` or other mojibake, so accept any
+  non-word marker followed by `YYYY-MM-DD( HH:MM)?`; text after the date stays
+  in the title; `[text](url)` and `<url>` -> attachments (auto-detect kind),
+  removed from the title, `\#channel` -> `#channel`; bold `▸ Title` toggle lines
+  and following paragraphs / `- ` / `• ` lines until the next task or heading
+  -> notes of the preceding task (or of the project if no task precedes);
+  done items without a date get completedAt = import time. Report counts and
+  anything skipped. Importing is idempotent per (project, title, due) so a
+  re-import does not duplicate. Tests must use a synthetic fixture, never real
+  doc content.
+- **Backup**: export / import full JSON; automatic daily JSON snapshot in the
+  data dir (keep 14).
+- **Settings**: appearance (system/light/dark), notifications, open at login,
+  MCP section (like Planner's: enable, allow writes toggle default ON, token,
+  New token, copy buttons for Claude Code `claude mcp add --transport http
+  --scope local taskbook http://127.0.0.1:5291/mcp --header "Authorization:
+  Bearer <token>"`, Codex, and JSON config), backup, import, about/version.
+
+## MCP (`http://127.0.0.1:5291/mcp`, Bearer token, Streamable HTTP POST JSON)
+
+Names or ids accepted wherever Planner accepts them (exact name,
+case-insensitive; ambiguous -> error listing candidates). Every write records
+history with actor `mcp`. Tools:
+
+Read: `get_agenda` (overdue, today, next N days, waiting), `list_projects`,
+`get_project` (stages, open tasks, links, recent history), `list_tasks`
+(filters: project, stage, status, person, due_before, due_after, overdue,
+text, include_done, limit), `get_task` (with comments, attachments, history),
+`list_people`, `list_templates`, `get_template`, `get_history` (scope task /
+project / all, since, limit), `list_notifications`.
+
+Write (refused when writes are off): `create_task` (also accepts a quick-add
+line), `update_task`, `complete_task`, `reopen_task`, `postpone_task` (days or
+to date), `move_task` (project / stage / order), `delete_task`,
+`add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
+`add_comment`, `create_project`, `update_project`, `apply_template`,
+`create_project_from_template`, `save_template_from_project`,
+`upsert_person`, `import_markdown` (`dry_run` default true).
+
+Tool descriptions are concise and say what is returned. Results are compact
+JSON with task ids, titles, due, status, project, people and links.
+
+## Quality bar
+
+- Tests: core (parser, dates, postpone, recurrence, templates, importer,
+  link detection, history diff) thoroughly; store (migrations, every mutation
+  writes history, idempotent import); host (REST, SSE broadcast, MCP auth,
+  scheduler no-duplicates across restart, writes-off refusal); web (key
+  flows with Testing Library). `pnpm test`, `typecheck`, `lint` all green.
+- Accessible: labels, focus states, keyboard reachable, like Planner.
+- README with run instructions, screenshots optional; AGENTS.md (short) for
+  future agents. Commit in logical steps on `master` with clear messages.
+
+## Google Doc example (synthetic)
+
+```
+# **Recurring**
+☐ Refresh features status [huuugegames.atlassian.net](https://example.atlassian.net/wiki/x) 📅 2026-12-11
+☐ Weekly sync prep 📅 2027-01-15
+# **Alpha**
+☑ Post on \#alpha-squad: first playable build 📅 2026-12-04
+☐ Vendor env setup - waiting for vendor 📅 2026-12-11 15:00
+☐ Meet art team - booked: "Alpha art" ð 2026-12-14 11:30
+## **Gate checklist** **📅 2026-12-08**
+Deck: [Gate deck](https://docs.google.com/presentation/d/abc/edit)
+☑ Get the build for the squad playtest 📅 2026-12-07
+**▸ Draft - Day 0 reminder**
+:alarm_clock: *Gate is today*
+• Links are pinned.
+☐ Send the retro form 📅 2026-12-09 [thread](https://acme.slack.com/archives/C0C1SBQSPC4/p1796813696961559)
+# **Ping**
+☐ abbreviations - waits for a talk with Product
+# **History**
+**▸ 2026**
+☑ Info for Hen 📅 2026-02-11
+- pass not supported during a season
+☑ skip tokens - task
+# **Alpha**
+**▸ Alpha closed tasks**
+☑ Ask Maya about the release date 📅 2026-05-19
+```
