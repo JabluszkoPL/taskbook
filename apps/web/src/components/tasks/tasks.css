@@ -913,3 +913,54 @@ textarea.title-input.closed {
     display: none;
   }
 }
+
+/* --- repeating tasks --- */
+.task-row.repeating {
+  box-shadow: inset 2px 0 0 var(--info-badge-text);
+}
+.task-row.repeating.closed {
+  box-shadow: inset 2px 0 0 var(--border-strong);
+}
+.task-check.repeating {
+  border-color: var(--info-badge-text);
+  color: var(--info-badge-text);
+}
+.task-check.repeating.status-done {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+.task-check.repeating.status-doing {
+  border-style: dashed;
+}
+.task-check.repeating.status-waiting {
+  border-style: dotted;
+}
+.task-check.repeating:hover:not(.status-done) {
+  background: var(--info-badge-bg);
+}
+.repeat-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--info-badge-bg);
+  color: var(--info-badge-text);
+  white-space: nowrap;
+}
+.task-row.closed .repeat-chip {
+  background: var(--hover-soft);
+  color: var(--muted);
+}
+.repeat-last {
+  opacity: 0.85;
+}
+.repeat-previous {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}

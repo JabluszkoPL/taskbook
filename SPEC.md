@@ -65,7 +65,11 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   explicit datetime), people (person ids), attachments, parent task (subtasks,
   one level), sort order, recurrence (optional: daily / weekly on weekdays /
   monthly on day N / every N days; completing a recurring task creates the
-  next occurrence), createdAt, updatedAt, completedAt.
+  next occurrence; one occurrence is open at a time, and when later dates of
+  the rule pass too (time away) the open one moves to the latest of them, so
+  only that one is shown and notifies, and marking it done covers the missed
+  ones; repeating tasks are marked in lists with their rule and when the
+  previous occurrence was done), createdAt, updatedAt, completedAt.
 - **Person**: display name, handle (`@jess`, unique, from the name), optional
   Slack handle, email, note. Created automatically from a new `@mention`;
   mentions in a task's title or notes link the person to the task. No real
@@ -82,7 +86,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   status changed, completed, reopened, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, comment,
   deleted, template applied, project created / changed). Each event: entity,
-  project, actor (`user` or `mcp` or `import`), time, before/after summary.
+  project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
+  catches up a repeating task), time, before/after summary.
   Shown per task, per project and globally.
 - **Template**: name, description, kind `project` (several stages) or `stage`
   (one list). Contains stages, each with task blueprints: title, notes,

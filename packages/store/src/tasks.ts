@@ -8,6 +8,8 @@
  *  - Moving a task to another project clears its stage unless one is given.
  *  - A due time needs a due date.
  *  - Completing a recurring task creates the next occurrence (once).
+ *  - An open recurring task whose later dates also passed moves to the latest
+ *    of them ({@link catchUpRecurring}), so only one reminder remains.
  *  - `@mentions` in title or notes link (and if new, create) people.
  */
 import type {
@@ -23,16 +25,17 @@ import {
   TASK_STATUSES,
   addDays,
   attachmentLabel,
+  catchUp,
   detectAttachment,
   diffDays,
   diffTask,
+  dueAfterCompletion,
   isClockTime,
   isClosed,
   isIsoDate,
   isAllowedUrl,
   isLocalDateTime,
   localDateTimeToInstant,
-  nextOccurrence,
   normalizeAttachment,
   normalizeRecurrence,
   postponeDate,
@@ -534,15 +537,12 @@ function spawnNextOccurrence(tx: Tx, task: Task): Task | null {
   if (already?.next_occurrence_id) return null;
   const rule = task.recurrence!;
   const from = task.dueDate ?? tx.today;
-  let next = nextOccurrence(rule, from);
-  while (next < tx.today) next = nextOccurrence(rule, next);
+  const next = dueAfterCompletion(rule, task.dueDate, tx.today);
   const shift = diffDays(from, next);
 
-  let reminderAt: string | null = null;
-  if (task.reminderAt) {
-    const { date, time } = splitLocalDateTime(task.reminderAt);
-    reminderAt = `${addDays(date, shift)}T${time}`;
-  }
+  const reminderAt = task.reminderAt
+    ? shiftLocal(task.reminderAt, shift)
+    : null;
   const copy = createTask(
     tx,
     {
@@ -598,6 +598,70 @@ function spawnNextOccurrence(tx: Tx, task: Task): Task | null {
     task.id,
   ]);
   return copy;
+}
+
+/**
+ * Move every open recurring task whose later dates have passed too to the
+ * latest of them (see core's `catchUp`): after a few weeks away you see one
+ * occurrence, due on its most recent date, not the oldest. Its reminder and
+ * subtasks move by the same number of days. The due change is not counted as
+ * "set now", so the moved occurrence still notifies at its due time today.
+ * Returns the tasks moved.
+ */
+export function catchUpRecurring(tx: Tx): Task[] {
+  const rows = tx.db.all<Record<string, SqlValue>>(
+    "SELECT id FROM tasks WHERE recurrence IS NOT NULL AND due_date < ? AND status IN ('todo','doing','waiting') ORDER BY parent_id IS NOT NULL, sort_order",
+    [tx.today],
+  );
+  const moved: Task[] = [];
+  for (const { id } of rows) {
+    const before = requireTask(tx.db, String(id));
+    if (!before.recurrence || !before.dueDate) continue;
+    const step = catchUp(before.recurrence, before.dueDate, tx.today);
+    if (!step) continue;
+    const shift = diffDays(before.dueDate, step.date);
+    const after: Task = {
+      ...before,
+      dueDate: step.date,
+      reminderAt: before.reminderAt
+        ? shiftLocal(before.reminderAt, shift)
+        : null,
+      updatedAt: tx.nowIso,
+    };
+    tx.db.run(TASK_UPDATE, taskUpdateParams(after));
+    for (const sub of subtasksOf(tx.db, after.id)) {
+      if (isClosed(sub.status) || !sub.dueDate) continue;
+      tx.db.run(
+        TASK_UPDATE,
+        taskUpdateParams({
+          ...sub,
+          dueDate: addDays(sub.dueDate, shift),
+          reminderAt: sub.reminderAt ? shiftLocal(sub.reminderAt, shift) : null,
+          updatedAt: tx.nowIso,
+        }),
+      );
+      touchTask(tx, sub);
+    }
+    const n = step.missed.length;
+    tx.record({
+      kind: "occurrences_missed",
+      entity: "task",
+      entityId: after.id,
+      taskId: after.id,
+      projectId: after.projectId,
+      summary: `Missed ${n === 1 ? "1 occurrence" : `${n} occurrences`} (${step.missed.join(", ")}); now due ${step.date}`,
+      before: { dueDate: before.dueDate },
+      after: { dueDate: step.date, missed: step.missed },
+    });
+    touchTask(tx, after);
+    moved.push(after);
+  }
+  return moved;
+}
+
+function shiftLocal(value: string, days: number): string {
+  const { date, time } = splitLocalDateTime(value);
+  return `${addDays(date, days)}T${time}`;
 }
 
 /* ---------------------------- status shortcuts ---------------------------- */

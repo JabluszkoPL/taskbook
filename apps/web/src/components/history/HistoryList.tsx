@@ -15,6 +15,7 @@ const ACTOR_LABEL: Record<Actor, string> = {
   user: "You",
   mcp: "AI (MCP)",
   import: "Import",
+  system: "Taskbook",
 };
 
 function kindIcon(kind: HistoryKind): IconName {
@@ -30,7 +31,8 @@ function kindIcon(kind: HistoryKind): IconName {
   if (kind.endsWith("deleted")) return "trash";
   if (kind === "import_applied") return "upload";
   if (kind === "backup_restored") return "history";
-  if (kind === "recurrence_changed") return "repeat";
+  if (kind === "recurrence_changed" || kind === "occurrences_missed")
+    return "repeat";
   return "edit";
 }
 

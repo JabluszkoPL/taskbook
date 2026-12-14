@@ -302,6 +302,8 @@ describe("write tools", () => {
     expect(done.nextOccurrence).toMatchObject({
       title: "Daily sync",
       due: "2026-12-15",
+      repeats: "Every day",
+      lastDone: "2026-12-14",
     });
     expect(run("reopen_task", { task: created.id }).reopened.status).toBe(
       "todo",

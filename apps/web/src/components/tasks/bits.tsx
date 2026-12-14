@@ -1,12 +1,15 @@
 /**
  * Small pieces every task surface shares: the done checkbox, the due label,
- * people avatars, attachment chips and the status badge.
+ * the repeat chip, people avatars, attachment chips and the status badge.
  */
 import type { MouseEvent } from "react";
+import type { PreviousOccurrence, TaskView } from "@taskbook/contracts";
 import {
   attachmentHref,
   attachmentLabel,
+  describeRecurrence,
   isClosed,
+  warsawToday,
   type AttachmentData,
   type AttachmentKind,
   type ClockTime,
@@ -15,7 +18,7 @@ import {
   type TaskStatus,
 } from "@taskbook/core";
 import { useAppData } from "../../lib/appData";
-import { dueText, dueTone, STATUS_LABEL } from "../../lib/format";
+import { dueText, dueTone, shortDate, STATUS_LABEL } from "../../lib/format";
 import { Avatar } from "../ui/IconTile";
 import { Icon, type IconName } from "../ui/Icon";
 
@@ -23,10 +26,13 @@ export function TaskCheck({
   status,
   title,
   onToggle,
+  repeating = false,
 }: {
   status: TaskStatus;
   title: string;
   onToggle: () => void;
+  /** A repeating task: marked with the repeat glyph while open. */
+  repeating?: boolean;
 }) {
   const closed = isClosed(status);
   return (
@@ -34,9 +40,19 @@ export function TaskCheck({
       type="button"
       role="checkbox"
       aria-checked={status === "done"}
-      aria-label={closed ? `Reopen "${title}"` : `Mark "${title}" done`}
-      title={closed ? "Reopen" : "Mark done (X)"}
-      className={`task-check status-${status}`}
+      aria-label={
+        closed
+          ? `Reopen "${title}"`
+          : `Mark "${title}" done${repeating ? " (repeats)" : ""}`
+      }
+      title={
+        closed
+          ? "Reopen"
+          : repeating
+            ? "Mark this occurrence done (X); the next one is created"
+            : "Mark done (X)"
+      }
+      className={`task-check status-${status}${repeating ? " repeating" : ""}`}
       onClick={(e) => {
         e.stopPropagation();
         onToggle();
@@ -44,7 +60,41 @@ export function TaskCheck({
     >
       {status === "done" && <Icon name="check" size={12} />}
       {status === "cancelled" && <Icon name="x" size={12} />}
+      {repeating && !closed && <Icon name="repeat" size={10} />}
     </button>
+  );
+}
+
+/** The day an earlier occurrence was due, or else the day it was done. */
+export function previousDate(p: PreviousOccurrence): IsoDate | null {
+  if (p.dueDate) return p.dueDate;
+  return p.completedAt ? warsawToday(new Date(p.completedAt)) : null;
+}
+
+/**
+ * "Weekly on Mon · done 7 Dec": a repeating task's rule and, once an earlier
+ * occurrence was done, when that was.
+ */
+export function RepeatChip({
+  task,
+}: {
+  task: Pick<TaskView, "recurrence" | "previous">;
+}) {
+  const { today } = useAppData();
+  if (!task.recurrence) return null;
+  const rule = describeRecurrence(task.recurrence);
+  const last = task.previous ? previousDate(task.previous) : null;
+  return (
+    <span
+      className="repeat-chip"
+      title={`Repeats: ${rule}${last ? `. Previous occurrence (${shortDate(last, today)}) is done.` : ""}`}
+    >
+      <Icon name="repeat" size={11} label="Repeats" />
+      {rule}
+      {last && (
+        <span className="repeat-last">· done {shortDate(last, today)}</span>
+      )}
+    </span>
   );
 }
 

@@ -19,6 +19,7 @@ import {
   AttachmentChip,
   DueBadge,
   PeopleAvatars,
+  RepeatChip,
   StatusBadge,
   STATUS_ICON,
   TaskCheck,
@@ -132,6 +133,7 @@ export function TaskRow({
       className={
         "task-row" +
         (closed ? " closed" : "") +
+        (task.recurrence ? " repeating" : "") +
         (selected ? " selected" : "") +
         (openId === task.id ? " open" : "") +
         (dropIndicator ? ` drop-${dropIndicator}` : "")
@@ -163,6 +165,7 @@ export function TaskRow({
       <TaskCheck
         status={task.status}
         title={task.title}
+        repeating={task.recurrence !== null}
         onToggle={() => void act.toggleDone(task)}
       />
       <div className="task-main">
@@ -214,11 +217,7 @@ export function TaskRow({
           {showStage && stage && (
             <span className="task-stage">{stage.name}</span>
           )}
-          {task.recurrence && (
-            <span className="task-icon" title="Repeats">
-              <Icon name="repeat" size={12} label="Repeats" />
-            </span>
-          )}
+          <RepeatChip task={task} />
           {task.subtaskCount > 0 && (
             <span className="task-count" title="Subtasks done">
               <Icon name="checkCircle" size={12} />

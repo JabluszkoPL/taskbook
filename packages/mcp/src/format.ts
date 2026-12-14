@@ -66,6 +66,9 @@ export function taskSummary(t: TaskView, l: Lookup) {
       : {}),
     ...(t.reminderAt ? { reminder: t.reminderAt.replace("T", " ") } : {}),
     ...(t.recurrence ? { repeats: describeRecurrence(t.recurrence) } : {}),
+    ...(t.recurrence && t.previous
+      ? { lastDone: t.previous.dueDate ?? t.previous.completedAt }
+      : {}),
     ...(t.commentCount ? { comments: t.commentCount } : {}),
   };
 }

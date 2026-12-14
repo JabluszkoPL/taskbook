@@ -1,6 +1,8 @@
 import { postponeBase, postponeDate } from "./postpone";
 import {
+  catchUp,
   describeRecurrence,
+  dueAfterCompletion,
   nextOccurrence,
   normalizeRecurrence,
   validateRecurrence,
@@ -113,6 +115,37 @@ describe("recurrence", () => {
     expect(nextOccurrence({ kind: "monthly", day: 30 }, "2027-02-10")).toBe(
       "2027-02-28",
     );
+  });
+
+  it("dates the next occurrence after completion, never before today", () => {
+    const weekly = { kind: "weekly" as const, weekdays: [1] };
+    expect(dueAfterCompletion(weekly, "2026-12-14", TODAY)).toBe("2026-12-21");
+    expect(dueAfterCompletion(weekly, "2026-11-23", TODAY)).toBe("2026-12-14");
+    expect(dueAfterCompletion({ kind: "daily" }, null, TODAY)).toBe(
+      "2026-12-15",
+    );
+  });
+
+  it("catches up on missed occurrences: only the latest stays", () => {
+    const weekly = { kind: "weekly" as const, weekdays: [1] };
+    // Away for three Mondays: the 23 Nov one moves to today (Monday 14 Dec).
+    expect(catchUp(weekly, "2026-11-23", TODAY)).toEqual({
+      date: "2026-12-14",
+      missed: ["2026-11-23", "2026-11-30", "2026-12-07"],
+    });
+    // One missed date is just overdue: nothing to fold yet.
+    expect(catchUp(weekly, "2026-12-07", "2026-12-13")).toBeNull();
+    expect(catchUp(weekly, "2026-12-14", TODAY)).toBeNull();
+    expect(catchUp(weekly, "2026-12-21", TODAY)).toBeNull();
+    // Off-rule dates (a postponed Wednesday) step to the rule's dates.
+    expect(catchUp(weekly, "2026-12-02", TODAY)).toEqual({
+      date: "2026-12-14",
+      missed: ["2026-12-02", "2026-12-07"],
+    });
+    expect(catchUp({ kind: "monthly", day: 31 }, "2026-10-31", TODAY)).toEqual({
+      date: "2026-11-30",
+      missed: ["2026-10-31"],
+    });
   });
 
   it("describes and normalizes rules", () => {

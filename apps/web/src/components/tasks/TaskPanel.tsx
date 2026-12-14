@@ -21,7 +21,12 @@ import {
 import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { isEditable } from "../../lib/dom";
-import { formatInstant, relativeTime, STATUS_LABEL } from "../../lib/format";
+import {
+  formatInstant,
+  relativeTime,
+  shortDate,
+  STATUS_LABEL,
+} from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
 import { useTaskActions, wasDeletedHere } from "../../lib/taskActions";
 import { useQuery } from "../../lib/useQuery";
@@ -38,7 +43,7 @@ import { useToast } from "../ui/Toast";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { AttachmentsField } from "./AttachmentsField";
-import { DueBadge, TaskCheck } from "./bits";
+import { DueBadge, previousDate, TaskCheck } from "./bits";
 import { DatePickModal } from "./DatePickModal";
 import { MentionTextarea } from "./MentionTextarea";
 import { PeopleField } from "./PeopleField";
@@ -314,6 +319,7 @@ function TaskDetailView({
           <TaskCheck
             status={task.status}
             title={task.title}
+            repeating={task.recurrence !== null}
             onToggle={() => void act.toggleDone(task)}
           />
           <textarea
@@ -510,6 +516,25 @@ function TaskDetailView({
               onChange={(recurrence) => void update({ recurrence })}
               onReject={(m) => toast(m, { isError: true })}
             />
+            {task.recurrence && task.previous && (
+              <p className="repeat-previous">
+                <Icon name="checkCircle" size={12} />
+                Previous occurrence
+                {previousDate(task.previous) &&
+                  ` (${shortDate(previousDate(task.previous)!, app.today)})`}{" "}
+                done
+                {task.previous.completedAt &&
+                  ` ${relativeTime(task.previous.completedAt)}`}
+                .{" "}
+                <button
+                  type="button"
+                  className="link-btn"
+                  onClick={() => openTask(task.previous!.id)}
+                >
+                  Open
+                </button>
+              </p>
+            )}
           </Prop>
 
           <Prop label="Links" icon="paperclip" htmlFor={`${id}-att`}>

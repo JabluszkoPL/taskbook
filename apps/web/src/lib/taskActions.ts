@@ -6,6 +6,7 @@
 import { useMemo } from "react";
 import type { TaskView } from "@taskbook/contracts";
 import {
+  dueAfterCompletion,
   isClosed,
   type ID,
   type IsoDate,
@@ -15,6 +16,7 @@ import {
 import { useConfirm } from "../components/ui/ConfirmDialog";
 import { useToast } from "../components/ui/Toast";
 import { api, errorMessage } from "./api";
+import { useAppData } from "./appData";
 import { shortDate } from "./format";
 
 export function postponeLabel(by: PostponeBy): string {
@@ -40,9 +42,23 @@ export function wasDeletedHere(id: ID): boolean {
   return at !== undefined && Date.now() - at < 10_000;
 }
 
+/**
+ * What completing says: for a repeating task, that this occurrence is done
+ * and when the next one is due (the date the host gives it, from core).
+ */
+export function doneMessage(
+  task: TaskView,
+  today: IsoDate,
+): string | undefined {
+  if (!task.recurrence || task.status !== "done") return undefined;
+  const next = dueAfterCompletion(task.recurrence, task.dueDate, today);
+  return `Done. Next one ${shortDate(next, today)}`;
+}
+
 export function useTaskActions() {
   const toast = useToast();
   const confirm = useConfirm();
+  const { today } = useAppData();
   return useMemo(() => {
     const run = async <T>(p: Promise<T>, ok?: string): Promise<T | null> => {
       try {
@@ -56,13 +72,18 @@ export function useTaskActions() {
     };
     return {
       run,
-      toggleDone: (task: Pick<TaskView, "id" | "status">) =>
-        run(
-          isClosed(task.status)
-            ? api.reopenTask(task.id)
-            : api.completeTask(task.id),
-        ),
-      complete: (id: ID) => run(api.completeTask(id), "Marked done"),
+      toggleDone: async (task: Pick<TaskView, "id" | "status">) => {
+        if (isClosed(task.status)) return run(api.reopenTask(task.id));
+        const done = await run(api.completeTask(task.id));
+        const message = done && doneMessage(done, today);
+        if (message) toast(message);
+        return done;
+      },
+      complete: async (id: ID) => {
+        const done = await run(api.completeTask(id));
+        if (done) toast(doneMessage(done, today) ?? "Marked done");
+        return done;
+      },
       setStatus: (id: ID, status: TaskStatus) =>
         run(api.updateTask(id, { status })),
       postpone: (id: ID, by: PostponeBy) =>
@@ -95,5 +116,5 @@ export function useTaskActions() {
         return (await run(api.deleteTask(task.id), "Task deleted")) !== null;
       },
     };
-  }, [toast, confirm]);
+  }, [toast, confirm, today]);
 }

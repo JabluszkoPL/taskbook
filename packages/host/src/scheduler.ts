@@ -17,6 +17,10 @@
  * passed when it was set does not fire (rescheduling an overdue task to
  * "today" does not ping you for 09:00 at 11:00); other edits don't matter.
  *
+ * Each tick first moves repeating tasks past missed dates to their latest
+ * one (the store's `catchUpRecurring`), so after time away only that
+ * occurrence notifies.
+ *
  * Settings: each kind can be turned off; "quiet weekends" silences due
  * notifications on Saturday and Sunday (explicit reminders still fire).
  */
@@ -159,6 +163,9 @@ export class NotificationScheduler {
     const now = store.now();
     const fresh: Notification[] = [];
     try {
+      const caughtUp = store.catchUpRecurring();
+      if (caughtUp.length)
+        log?.(`scheduler: caught up ${caughtUp.length} repeating task(s)`);
       for (const c of this.candidates(now)) {
         // One digest per Warsaw day: the store's dedupe key sees to that.
         const row = store.addNotification(c);

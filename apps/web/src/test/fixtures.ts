@@ -78,6 +78,7 @@ export function task(
     subtaskCount: 0,
     subtaskDoneCount: 0,
     commentCount: 0,
+    previous: null,
     ...over,
   };
 }

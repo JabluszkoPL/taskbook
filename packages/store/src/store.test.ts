@@ -7,7 +7,7 @@ import { openNodeDatabase } from "./node";
 import { MIGRATIONS, SCHEMA_VERSION, migrate } from "./schema";
 import { StoreError } from "./context";
 import { Store } from "./store";
-import { makeTestStore, type TestStore } from "./testing";
+import { makeTestStore, TEST_NOW, type TestStore } from "./testing";
 
 let t: TestStore;
 let store: Store;
@@ -615,6 +615,75 @@ describe("recurrence", () => {
     });
     store.completeTask(task.id);
     expect(store.listTasks()[0].dueDate).toBe("2026-12-14");
+  });
+
+  it("folds missed occurrences into the latest one", () => {
+    // A weekly Monday update, last due 23 Nov; away three weeks.
+    t.setNow("2026-11-20T09:00:00.000Z");
+    const task = store.createTask({
+      title: "Wiki update",
+      dueDate: "2026-11-23",
+      reminderAt: "2026-11-23T08:30",
+      recurrence: { kind: "weekly", weekdays: [1] },
+    });
+    const sub = store.createTask({
+      title: "Check links",
+      parentId: task.id,
+      dueDate: "2026-11-22",
+    });
+    const changes: ChangeEvent[] = [];
+    store.onChange((e) => changes.push(e));
+
+    // Late, but the next Monday has not come yet: just overdue.
+    t.setNow("2026-11-27T09:00:00.000Z");
+    expect(store.catchUpRecurring()).toEqual([]);
+    expect(changes).toEqual([]);
+
+    t.setNow(TEST_NOW); // Monday 14 Dec
+    expect(store.catchUpRecurring()).toEqual([task.id]);
+    expect(store.catchUpRecurring()).toEqual([]);
+    expect(store.listTasks({ parentId: null })).toHaveLength(1);
+    expect(store.getTask(task.id).task).toMatchObject({
+      dueDate: "2026-12-14",
+      reminderAt: "2026-12-14T08:30",
+      status: "todo",
+    });
+    expect(store.getTask(sub.id).task.dueDate).toBe("2026-12-13");
+    const event = store.getTask(task.id).history[0];
+    expect(event).toMatchObject({
+      kind: "occurrences_missed",
+      actor: "system",
+      summary:
+        "Missed 3 occurrences (2026-11-23, 2026-11-30, 2026-12-07); now due 2026-12-14",
+    });
+    expect(changes.map((c) => c.actor)).toEqual(["system"]);
+
+    // Marking it done covers them all: the next one is next Monday, and it
+    // knows the one before was done.
+    store.completeTask(task.id);
+    const [next] = store.listTasks({ parentId: null });
+    expect(next.dueDate).toBe("2026-12-21");
+    expect(next.previous).toEqual({
+      id: task.id,
+      dueDate: "2026-12-14",
+      completedAt: TEST_NOW,
+    });
+    expect(store.getTask(task.id).task.previous).toBeNull();
+  });
+
+  it("leaves closed, undated and non-repeating tasks alone", () => {
+    t.setNow("2026-11-20T09:00:00.000Z");
+    const rule = { kind: "daily" as const };
+    store.createTask({ title: "plain", dueDate: "2026-11-21" });
+    store.createTask({ title: "undated", recurrence: rule });
+    store.createTask({
+      title: "cancelled",
+      dueDate: "2026-11-21",
+      status: "cancelled",
+      recurrence: rule,
+    });
+    t.setNow(TEST_NOW);
+    expect(store.catchUpRecurring()).toEqual([]);
   });
 
   it("dates from today when the task had no due date", () => {

@@ -108,3 +108,46 @@ describe("Today", () => {
     );
   });
 });
+
+describe("repeating tasks on Today", () => {
+  const WIKI = task({
+    id: "t-wiki",
+    title: "Update the wiki page",
+    dueDate: TODAY,
+    recurrence: { kind: "weekly", weekdays: [1] },
+    previous: {
+      id: "t-wiki-0",
+      dueDate: "2026-12-07",
+      completedAt: "2026-12-07T10:00:00.000Z",
+    },
+  });
+
+  it("marks them, says when the last one was done and when the next is due", async () => {
+    const { user } = renderApp("/", {
+      "GET /api/agenda": () => ({
+        today: TODAY,
+        overdue: [],
+        dueToday: [WIKI],
+        upcoming: [],
+        waiting: [],
+        days: 7,
+      }),
+      "POST /api/tasks/:id/complete": () => ({ ...WIKI, status: "done" }),
+    });
+    const row = (await screen.findByText("Update the wiki page")).closest(
+      "li",
+    )!;
+    expect(row).toHaveClass("repeating");
+    expect(within(row).getByText(/Weekly on Mon/)).toBeInTheDocument();
+    expect(within(row).getByText("· done 7 Dec")).toBeInTheDocument();
+
+    await user.click(
+      within(row).getByRole("checkbox", {
+        name: 'Mark "Update the wiki page" done (repeats)',
+      }),
+    );
+    expect(
+      await screen.findByText("Done. Next one 21 Dec"),
+    ).toBeInTheDocument();
+  });
+});

@@ -20,8 +20,9 @@ export type LocalDateTime = string;
 export type Instant = string;
 
 /** Who made a change. Every history event carries one. */
-export type Actor = "user" | "mcp" | "import";
-export const ACTORS: readonly Actor[] = ["user", "mcp", "import"];
+/** Who made a change; `system` is Taskbook itself (catching up repeats). */
+export type Actor = "user" | "mcp" | "import" | "system";
+export const ACTORS: readonly Actor[] = ["user", "mcp", "import", "system"];
 
 /* -------------------------------- projects -------------------------------- */
 
@@ -75,7 +76,8 @@ export const isClosed = (s: TaskStatus): boolean =>
 
 /**
  * How a task repeats. Completing a recurring task creates the next
- * occurrence (see recurrence.ts).
+ * occurrence; an open one whose later dates passed too moves to the latest
+ * (see recurrence.ts).
  *  - `daily`: every day.
  *  - `weekly`: on the listed ISO weekdays (1 = Monday ... 7 = Sunday).
  *  - `monthly`: on day N of each month (clamped to the month's last day).
@@ -185,6 +187,7 @@ export type HistoryKind =
   | "due_changed"
   | "reminder_changed"
   | "recurrence_changed"
+  | "occurrences_missed"
   | "moved_stage"
   | "moved_project"
   | "parent_changed"

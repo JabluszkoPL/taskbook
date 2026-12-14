@@ -1,7 +1,9 @@
 /**
- * Recurring tasks. Completing one creates the next occurrence, dated by
- * {@link nextOccurrence} from the completed task's due date (or from the day
- * it was completed when it had none).
+ * Recurring tasks. Only one occurrence of a series is open at a time.
+ * Completing it creates the next, dated by {@link dueAfterCompletion}. An
+ * open occurrence whose later dates have also passed (you were away) is moved
+ * to the latest of them by {@link catchUp}: the missed ones are not listed,
+ * and marking the latest done covers them all.
  */
 import {
   addDays,
@@ -92,6 +94,49 @@ export function nextOccurrence(rule: Recurrence, from: IsoDate): IsoDate {
       );
     }
   }
+}
+
+/**
+ * When the occurrence after one due `due` (or, undated, completed `today`)
+ * falls: the rule's next date, but never before today.
+ */
+export function dueAfterCompletion(
+  rule: Recurrence,
+  due: IsoDate | null,
+  today: IsoDate,
+): IsoDate {
+  let next = nextOccurrence(rule, due ?? today);
+  while (next < today) next = nextOccurrence(rule, next);
+  return next;
+}
+
+/** An open occurrence moved past dates that went by without it being done. */
+export interface CatchUp {
+  /** The latest date the rule falls on, on or before today. */
+  date: IsoDate;
+  /** The dates folded into it, oldest first: the old due date and any between. */
+  missed: IsoDate[];
+}
+
+/**
+ * Null while the next date after `due` is still to come (an occurrence is
+ * simply overdue); else the latest date on or before `today`, with the
+ * missed dates it replaces.
+ */
+export function catchUp(
+  rule: Recurrence,
+  due: IsoDate,
+  today: IsoDate,
+): CatchUp | null {
+  const missed: IsoDate[] = [];
+  let date = due;
+  for (;;) {
+    const next = nextOccurrence(rule, date);
+    if (next > today) break;
+    missed.push(date);
+    date = next;
+  }
+  return missed.length ? { date, missed } : null;
 }
 
 /** "Every day", "Weekly on Mon, Thu", "Monthly on day 15", "Every 3 days". */

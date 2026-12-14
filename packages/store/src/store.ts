@@ -98,6 +98,7 @@ import {
   addPeople,
   addTaskAttachment,
   bulk,
+  catchUpRecurring,
   completeTask,
   createTask,
   deleteTask,
@@ -484,6 +485,15 @@ export class Store {
   completeTask(id: ID, actor: Actor = "user"): TaskView {
     this.mutate(actor, (tx) => completeTask(tx, id));
     return this.taskView(id);
+  }
+
+  /**
+   * Move open recurring tasks past missed dates to their latest one (actor
+   * `system`). The scheduler runs this every tick; it writes nothing when
+   * there is nothing to catch up. Returns the ids moved.
+   */
+  catchUpRecurring(): ID[] {
+    return this.mutate("system", (tx) => catchUpRecurring(tx)).map((t) => t.id);
   }
 
   reopenTask(id: ID, actor: Actor = "user"): TaskView {

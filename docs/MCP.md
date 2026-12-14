@@ -93,7 +93,7 @@ actor `mcp` and shows in the window at once)
 | ------------------------------ | ------------------------------------------------------------------------------------------------ |
 | `create_task`                  | in one transaction (all or nothing), from `title` and fields (`project`, `stage`, `parent`, `notes`, `status`, `due`, `time`, `reminder`, `people`, `links`, `repeat`) or from a quick-add `line` (`@person #project /stage tomorrow 15:00 URLs`) |
 | `update_task`                  | title, notes, status, due, time, reminder, repeat; `clear` removes fields                        |
-| `complete_task`                | marks done; a repeating task's next occurrence is returned too                                   |
+| `complete_task`                | marks done; a repeating task's next occurrence is returned too. Repeating tasks carry `repeats` and, once an earlier occurrence is done, `lastDone` |
 | `reopen_task`                  | back to todo                                                                                     |
 | `postpone_task`                | `days`, `weeks`, `next_monday` or `to`; weekend-aware by default                                 |
 | `move_task`                    | `project`, `stage` / `no_stage`, `position`                                                      |

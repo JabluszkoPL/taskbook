@@ -20,7 +20,7 @@ export function HistoryPage() {
     <Page>
       <PageHeader
         title="History"
-        subtitle="Every change, by you, by AI assistants (MCP) and by imports."
+        subtitle="Every change: by you, by AI assistants (MCP), by imports and by Taskbook itself."
       />
       <div className="filter-bar" role="search" aria-label="Filter history">
         <select

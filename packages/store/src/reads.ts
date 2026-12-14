@@ -8,6 +8,7 @@ import type {
   HistoryPage,
   PersonDetail,
   PersonView,
+  PreviousOccurrence,
   ProjectView,
   SearchResults,
   TaskDetail,
@@ -243,6 +244,17 @@ export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
   )) {
     comments.set(String(r.task_id), Number(r.n));
   }
+  const previous = new Map<string, PreviousOccurrence>();
+  for (const r of db.all<Row>(
+    "SELECT id, next_occurrence_id, due_date, completed_at FROM tasks WHERE status = 'done' AND next_occurrence_id IN (SELECT value FROM json_each(?))",
+    [ids],
+  )) {
+    previous.set(String(r.next_occurrence_id), {
+      id: String(r.id),
+      dueDate: r.due_date === null ? null : String(r.due_date),
+      completedAt: r.completed_at === null ? null : String(r.completed_at),
+    });
+  }
   return tasks.map((t) => ({
     ...t,
     personIds: people.get(t.id) ?? [],
@@ -250,6 +262,7 @@ export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
     subtaskCount: subs.get(t.id)?.total ?? 0,
     subtaskDoneCount: subs.get(t.id)?.done ?? 0,
     commentCount: comments.get(t.id) ?? 0,
+    previous: previous.get(t.id) ?? null,
   }));
 }
 

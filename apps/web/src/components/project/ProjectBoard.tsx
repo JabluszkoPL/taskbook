@@ -17,6 +17,7 @@ import {
   AttachmentChip,
   DueBadge,
   PeopleAvatars,
+  RepeatChip,
   TaskCheck,
 } from "../tasks/bits";
 import { QuickAdd } from "../tasks/QuickAdd";
@@ -275,6 +276,7 @@ function BoardCard({
         <TaskCheck
           status={task.status}
           title={task.title}
+          repeating={task.recurrence !== null}
           onToggle={() => void act.toggleDone(task)}
         />
         <span className="board-card-title">{task.title}</span>
@@ -289,6 +291,7 @@ function BoardCard({
             {STATUS_LABEL[task.status]}
           </span>
         )}
+        <RepeatChip task={task} />
         {task.attachments.slice(0, 2).map((a) => (
           <AttachmentChip key={a.id} attachment={a} />
         ))}

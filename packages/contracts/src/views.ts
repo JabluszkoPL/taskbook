@@ -27,6 +27,20 @@ export interface TaskView extends Task {
   subtaskCount: number;
   subtaskDoneCount: number;
   commentCount: number;
+  /**
+   * For a repeating task: the occurrence whose completion created this one
+   * (when it was done), else null.
+   */
+  previous: PreviousOccurrence | null;
+}
+
+/** The occurrence before this one of a repeating task. */
+export interface PreviousOccurrence {
+  id: ID;
+  /** The date it was due, or null when it had none. */
+  dueDate: IsoDate | null;
+  /** When it was marked done (an ISO instant). */
+  completedAt: string | null;
 }
 
 /** Everything the task detail panel shows. */

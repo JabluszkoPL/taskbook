@@ -677,6 +677,28 @@ describe("notification scheduler", () => {
   });
 });
 
+describe("repeating tasks", () => {
+  it("catches up missed occurrences on a tick and notifies only the latest", async () => {
+    const got: Notification[] = [];
+    clock = new Date("2026-11-20T09:00:00.000Z");
+    await start({ notifier: { notify: (n) => void got.push(n) } });
+    const { store } = host;
+    const task = store.createTask({
+      title: "Wiki update",
+      dueDate: "2026-11-23",
+      recurrence: { kind: "weekly", weekdays: [1] },
+    });
+    // Back on Monday 14 Dec at 11:00 Warsaw, after three missed Mondays.
+    clock = new Date("2026-12-14T10:00:00.000Z");
+    const fired = await host.scheduler.tick();
+    expect(store.getTask(task.id).task.dueDate).toBe("2026-12-14");
+    expect(fired.filter((n) => n.kind === "due").map((n) => n.taskId)).toEqual([
+      task.id,
+    ]);
+    expect(store.listTasks({ parentId: null })).toHaveLength(1);
+  });
+});
+
 describe("startup", () => {
   it("fails cleanly when the port is taken", async () => {
     await start();
