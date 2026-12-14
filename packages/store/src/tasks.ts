@@ -1,0 +1,811 @@
+/**
+ * Task mutations. Each writes its history in the caller's transaction (see
+ * ./context): created, every field change (via core's diffTask), people,
+ * attachments, comments, deletion.
+ *
+ * Rules kept here:
+ *  - Subtasks are one level deep and live in their parent's project and stage.
+ *  - Moving a task to another project clears its stage unless one is given.
+ *  - A due time needs a due date.
+ *  - Completing a recurring task creates the next occurrence (once).
+ *  - `@mentions` in title or notes link (and if new, create) people.
+ */
+import type {
+  AddPeopleRequest,
+  AttachmentInput,
+  BulkRequest,
+  CreateTaskRequest,
+  MoveTaskRequest,
+  PostponeRequest,
+  UpdateTaskRequest,
+} from "@taskbook/contracts";
+import {
+  TASK_STATUSES,
+  addDays,
+  attachmentLabel,
+  detectAttachment,
+  diffDays,
+  diffTask,
+  isClockTime,
+  isClosed,
+  isIsoDate,
+  isLocalDateTime,
+  localDateTimeToInstant,
+  nextOccurrence,
+  normalizeAttachment,
+  normalizeRecurrence,
+  postponeDate,
+  splitLocalDateTime,
+  validateRecurrence,
+  warsawParts,
+  type Attachment,
+  type AttachmentData,
+  type Comment,
+  type DiffNames,
+  type ID,
+  type Recurrence,
+  type Task,
+  type TaskStatus,
+} from "@taskbook/core";
+import { badRequest, notFound, type Tx } from "./context";
+import type { SqlValue } from "./driver";
+import { ensurePerson, linkMentions, linkPerson, unlinkPerson } from "./people";
+import {
+  getProject,
+  getStage,
+  getTask,
+  inboxProject,
+  personIdsOf,
+  requirePerson,
+  requireProject,
+  requireStage,
+  requireTask,
+  subtasksOf,
+} from "./reads";
+import {
+  ATTACHMENT_INSERT,
+  TASK_INSERT,
+  TASK_UPDATE,
+  attachmentFromRow,
+  attachmentParams,
+  taskParams,
+  taskUpdateParams,
+} from "./rows";
+
+const MAX_TITLE = 1000;
+const MAX_NOTES = 100_000;
+
+/* ------------------------------- validation ------------------------------- */
+
+export function cleanTitle(value: unknown): string {
+  if (typeof value !== "string") throw badRequest("title must be text.");
+  const title = value.replace(/\s+/g, " ").trim();
+  if (!title) throw badRequest("A task needs a title.");
+  if (title.length > MAX_TITLE)
+    throw badRequest(`title is too long (max ${MAX_TITLE} characters).`);
+  return title;
+}
+
+function cleanNotes(value: unknown): string {
+  if (typeof value !== "string") throw badRequest("notes must be text.");
+  if (value.length > MAX_NOTES) throw badRequest("notes are too long.");
+  return value;
+}
+
+function checkStatus(value: unknown): TaskStatus {
+  if (!TASK_STATUSES.includes(value as TaskStatus)) {
+    throw badRequest(`status must be one of: ${TASK_STATUSES.join(", ")}.`);
+  }
+  return value as TaskStatus;
+}
+
+function checkDate(value: unknown, field: string): string | null {
+  if (value === null) return null;
+  if (!isIsoDate(value))
+    throw badRequest(
+      `${field} must be a date as YYYY-MM-DD, not "${String(value)}".`,
+    );
+  return value;
+}
+
+function checkTime(value: unknown, field: string): string | null {
+  if (value === null) return null;
+  if (!isClockTime(value))
+    throw badRequest(
+      `${field} must be a time as HH:MM, not "${String(value)}".`,
+    );
+  return value;
+}
+
+function checkReminder(value: unknown): string | null {
+  if (value === null) return null;
+  if (!isLocalDateTime(value)) {
+    throw badRequest(
+      `reminderAt must be YYYY-MM-DDTHH:MM (Warsaw time), not "${String(value)}".`,
+    );
+  }
+  return value;
+}
+
+function checkRecurrence(value: unknown): Recurrence | null {
+  if (value === null) return null;
+  const problem = validateRecurrence(value);
+  if (problem) throw badRequest(problem);
+  return normalizeRecurrence(value as Recurrence);
+}
+
+/** A pasted string or attachment fields, as attachment data. */
+export function resolveAttachment(input: AttachmentInput): AttachmentData {
+  if (typeof input !== "object" || input === null)
+    throw badRequest("An attachment must be an object.");
+  if (typeof input.text === "string" && input.text.trim()) {
+    const detected = detectAttachment(input.text.trim());
+    if (!detected) {
+      throw badRequest(
+        `"${input.text}" is not a URL, a Jira key (ABC-123) or a #channel.`,
+      );
+    }
+    const { text: _text, ...rest } = input;
+    const merged = normalizeAttachment({ ...detected, ...stripEmpty(rest) });
+    if (!merged) throw badRequest("That attachment has nothing to point at.");
+    return merged;
+  }
+  const att = normalizeAttachment(input);
+  if (!att)
+    throw badRequest("An attachment needs a url, a Jira key or a #channel.");
+  return att;
+}
+
+function stripEmpty<T extends object>(o: T): Partial<T> {
+  return Object.fromEntries(
+    Object.entries(o).filter(
+      ([, v]) => v !== undefined && v !== null && v !== "",
+    ),
+  ) as Partial<T>;
+}
+
+/* --------------------------------- helpers -------------------------------- */
+
+export function diffNames(tx: Tx): DiffNames {
+  return {
+    projectName: (id) => getProject(tx.db, id)?.name ?? id,
+    stageName: (id) => getStage(tx.db, id)?.name ?? id,
+    taskTitle: (id) => getTask(tx.db, id)?.title ?? id,
+  };
+}
+
+/** One past the last sort order among a task's siblings. */
+export function nextSortOrder(
+  tx: Tx,
+  projectId: ID,
+  stageId: ID | null,
+  parentId: ID | null,
+): number {
+  const r = tx.db.get<{ n: SqlValue }>(
+    "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM tasks WHERE project_id = ? AND stage_id IS ? AND parent_id IS ?",
+    [projectId, stageId, parentId],
+  );
+  return Number(r?.n ?? 0);
+}
+
+function touchTask(tx: Tx, task: Task, extraProjects: ID[] = []): void {
+  tx.touch("tasks", {
+    taskIds: [task.id],
+    projectIds: [task.projectId, ...extraProjects],
+  });
+  tx.touch("projects", { projectIds: [task.projectId, ...extraProjects] });
+}
+
+export function insertAttachment(
+  tx: Tx,
+  owner: { taskId: ID } | { projectId: ID },
+  data: AttachmentData,
+): Attachment {
+  const taskId = "taskId" in owner ? owner.taskId : null;
+  const projectId = "projectId" in owner ? owner.projectId : null;
+  const pos = tx.db.get<{ n: SqlValue }>(
+    "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM attachments WHERE task_id IS ? AND project_id IS ?",
+    [taskId, projectId],
+  );
+  const att: Attachment = {
+    ...data,
+    id: tx.newId(),
+    taskId,
+    projectId,
+    sortOrder: Number(pos?.n ?? 0),
+    createdAt: tx.nowIso,
+  };
+  tx.db.run(ATTACHMENT_INSERT, attachmentParams(att));
+  return att;
+}
+
+/* --------------------------------- create --------------------------------- */
+
+export interface CreateOptions {
+  /** History summary; default `Created "<title>"`. */
+  summary?: string;
+  /** Override completedAt for a task created closed (import). */
+  completedAt?: string | null;
+  /** Skip `@mention` linking (the caller links people itself). */
+  skipMentions?: boolean;
+}
+
+export function createTask(
+  tx: Tx,
+  req: CreateTaskRequest,
+  options: CreateOptions = {},
+): Task {
+  if (typeof req !== "object" || req === null)
+    throw badRequest("Body must be an object.");
+  const title = cleanTitle(req.title);
+  const notes = req.notes === undefined ? "" : cleanNotes(req.notes);
+
+  let parent: Task | null = null;
+  if (req.parentId) {
+    parent = getTask(tx.db, req.parentId);
+    if (!parent) throw notFound("parent task", req.parentId);
+    if (parent.parentId)
+      throw badRequest(
+        "Subtasks are one level deep: that task is already a subtask.",
+      );
+  }
+
+  const projectId =
+    parent?.projectId ??
+    (req.projectId
+      ? requireProject(tx.db, req.projectId).id
+      : inboxProject(tx.db).id);
+  if (parent && req.projectId && req.projectId !== parent.projectId) {
+    throw badRequest("A subtask lives in its parent's project.");
+  }
+  let stageId: ID | null = parent ? parent.stageId : null;
+  if (!parent && req.stageId) {
+    const stage = requireStage(tx.db, req.stageId);
+    if (stage.projectId !== projectId)
+      throw badRequest(`Stage "${stage.name}" belongs to another project.`);
+    stageId = stage.id;
+  }
+
+  const status = req.status === undefined ? "todo" : checkStatus(req.status);
+  const dueDate =
+    req.dueDate === undefined ? null : checkDate(req.dueDate, "dueDate");
+  const dueTime =
+    req.dueTime === undefined ? null : checkTime(req.dueTime, "dueTime");
+  if (dueTime && !dueDate) throw badRequest("A due time needs a due date.");
+  const reminderAt =
+    req.reminderAt === undefined ? null : checkReminder(req.reminderAt);
+  const recurrence =
+    req.recurrence === undefined ? null : checkRecurrence(req.recurrence);
+
+  const people = [
+    ...(req.personIds ?? []).map((id) => requirePerson(tx.db, id)),
+    ...(req.handles ?? []).map((h) => ensurePerson(tx, String(h))),
+  ];
+  const attachments = (req.attachments ?? []).map(resolveAttachment);
+
+  const task: Task = {
+    id: tx.newId(),
+    projectId,
+    stageId,
+    parentId: parent?.id ?? null,
+    title,
+    notes,
+    status,
+    dueDate,
+    dueTime: dueDate ? dueTime : null,
+    reminderAt,
+    recurrence,
+    sortOrder: nextSortOrder(tx, projectId, stageId, parent?.id ?? null),
+    createdAt: tx.nowIso,
+    updatedAt: tx.nowIso,
+    completedAt: isClosed(status)
+      ? options.completedAt === undefined
+        ? tx.nowIso
+        : options.completedAt
+      : null,
+  };
+  tx.db.run(TASK_INSERT, taskParams(task));
+  tx.record({
+    kind: "task_created",
+    entity: "task",
+    entityId: task.id,
+    taskId: task.id,
+    projectId,
+    summary: options.summary ?? `Created "${title}"`,
+    after: task,
+  });
+  for (const p of people) linkPerson(tx, task, p, false);
+  if (!options.skipMentions) linkMentions(tx, task, false);
+  for (const a of attachments) insertAttachment(tx, { taskId: task.id }, a);
+  touchTask(tx, task);
+  return task;
+}
+
+/* --------------------------------- update --------------------------------- */
+
+/** Write `after` over `before` and record what changed. False when nothing did. */
+function writeTask(tx: Tx, before: Task, after: Task): boolean {
+  const changes = diffTask(before, after, diffNames(tx));
+  const reordered = before.sortOrder !== after.sortOrder;
+  if (changes.length === 0 && !reordered) return false;
+  if (changes.length > 0) after.updatedAt = tx.nowIso;
+  tx.db.run(TASK_UPDATE, taskUpdateParams(after));
+  for (const c of changes) {
+    tx.record({
+      ...c,
+      entity: "task",
+      entityId: after.id,
+      taskId: after.id,
+      projectId: after.projectId,
+    });
+  }
+  touchTask(
+    tx,
+    after,
+    before.projectId !== after.projectId ? [before.projectId] : [],
+  );
+  return true;
+}
+
+export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
+  if (typeof patch !== "object" || patch === null)
+    throw badRequest("Body must be an object.");
+  const before = requireTask(tx.db, id);
+  const after: Task = { ...before };
+
+  if (patch.title !== undefined) after.title = cleanTitle(patch.title);
+  if (patch.notes !== undefined) after.notes = cleanNotes(patch.notes);
+
+  if (patch.parentId !== undefined && patch.parentId !== before.parentId) {
+    if (patch.parentId === null) {
+      after.parentId = null;
+    } else {
+      if (patch.parentId === id)
+        throw badRequest("A task can't be its own subtask.");
+      const parent = requireTask(tx.db, patch.parentId);
+      if (parent.parentId)
+        throw badRequest(
+          "Subtasks are one level deep: that task is already a subtask.",
+        );
+      if (subtasksOf(tx.db, id).length)
+        throw badRequest("A task with subtasks can't become a subtask.");
+      after.parentId = parent.id;
+      after.projectId = parent.projectId;
+      after.stageId = parent.stageId;
+    }
+  }
+
+  if (patch.projectId !== undefined && patch.projectId !== after.projectId) {
+    requireProject(tx.db, patch.projectId);
+    if (after.parentId) {
+      throw badRequest(
+        "A subtask lives in its parent's project: move the parent, or set parentId to null.",
+      );
+    }
+    after.projectId = patch.projectId;
+    after.stageId = null;
+  }
+
+  if (patch.stageId !== undefined) {
+    if (patch.stageId === null) {
+      after.stageId = null;
+    } else {
+      const stage = requireStage(tx.db, patch.stageId);
+      if (stage.projectId !== after.projectId) {
+        throw badRequest(`Stage "${stage.name}" belongs to another project.`);
+      }
+      after.stageId = stage.id;
+    }
+  }
+
+  if (patch.dueDate !== undefined)
+    after.dueDate = checkDate(patch.dueDate, "dueDate");
+  if (patch.dueTime !== undefined)
+    after.dueTime = checkTime(patch.dueTime, "dueTime");
+  if (!after.dueDate) {
+    if (patch.dueTime) throw badRequest("A due time needs a due date.");
+    after.dueTime = null;
+  }
+  if (patch.reminderAt !== undefined)
+    after.reminderAt = checkReminder(patch.reminderAt);
+  if (patch.recurrence !== undefined)
+    after.recurrence = checkRecurrence(patch.recurrence);
+
+  if (patch.status !== undefined) {
+    after.status = checkStatus(patch.status);
+    if (isClosed(after.status) && !isClosed(before.status))
+      after.completedAt = tx.nowIso;
+    if (!isClosed(after.status)) after.completedAt = null;
+  }
+
+  const moved =
+    after.projectId !== before.projectId ||
+    after.stageId !== before.stageId ||
+    after.parentId !== before.parentId;
+  if (moved)
+    after.sortOrder = nextSortOrder(
+      tx,
+      after.projectId,
+      after.stageId,
+      after.parentId,
+    );
+
+  if (!writeTask(tx, before, after)) return before;
+
+  // Subtasks follow their parent's project and stage.
+  if (
+    after.projectId !== before.projectId ||
+    after.stageId !== before.stageId
+  ) {
+    for (const sub of subtasksOf(tx.db, id)) {
+      writeTask(tx, sub, {
+        ...sub,
+        projectId: after.projectId,
+        stageId: after.stageId,
+      });
+    }
+  }
+
+  if (after.title !== before.title || after.notes !== before.notes)
+    linkMentions(tx, after);
+
+  if (after.status === "done" && before.status !== "done" && after.recurrence) {
+    spawnNextOccurrence(tx, after);
+  }
+  return requireTask(tx.db, id);
+}
+
+/**
+ * The next occurrence of a completed recurring task: a copy (people,
+ * attachments, subtasks reset to todo) dated by the rule from the old due
+ * date, rolled forward to today at the earliest. Done once per task.
+ */
+function spawnNextOccurrence(tx: Tx, task: Task): Task | null {
+  const already = tx.db.get<{ next_occurrence_id: SqlValue }>(
+    "SELECT next_occurrence_id FROM tasks WHERE id = ?",
+    [task.id],
+  );
+  if (already?.next_occurrence_id) return null;
+  const rule = task.recurrence!;
+  const from = task.dueDate ?? tx.today;
+  let next = nextOccurrence(rule, from);
+  while (next < tx.today) next = nextOccurrence(rule, next);
+  const shift = diffDays(from, next);
+
+  let reminderAt: string | null = null;
+  if (task.reminderAt) {
+    const { date, time } = splitLocalDateTime(task.reminderAt);
+    reminderAt = `${addDays(date, shift)}T${time}`;
+  }
+  const copy = createTask(
+    tx,
+    {
+      title: task.title,
+      notes: task.notes,
+      projectId: task.parentId ? undefined : task.projectId,
+      stageId: task.parentId ? undefined : task.stageId,
+      parentId: task.parentId,
+      dueDate: next,
+      dueTime: task.dueTime,
+      reminderAt,
+      recurrence: rule,
+      personIds: personIdsOf(tx.db, task.id),
+    },
+    {
+      summary: `Next occurrence of a repeating task, due ${next}`,
+      skipMentions: true,
+    },
+  );
+  for (const a of tx.db.all<Record<string, SqlValue>>(
+    "SELECT * FROM attachments WHERE task_id = ? ORDER BY sort_order",
+    [task.id],
+  )) {
+    const {
+      id: _id,
+      taskId: _t,
+      projectId: _p,
+      sortOrder: _s,
+      createdAt: _c,
+      ...data
+    } = attachmentFromRow(a);
+    insertAttachment(tx, { taskId: copy.id }, data);
+  }
+  for (const sub of subtasksOf(tx.db, task.id)) {
+    createTask(
+      tx,
+      {
+        title: sub.title,
+        notes: sub.notes,
+        parentId: copy.id,
+        dueDate: sub.dueDate ? addDays(sub.dueDate, shift) : null,
+        dueTime: sub.dueDate ? sub.dueTime : null,
+        personIds: personIdsOf(tx.db, sub.id),
+      },
+      {
+        summary: `Created with the next occurrence of "${task.title}"`,
+        skipMentions: true,
+      },
+    );
+  }
+  tx.db.run("UPDATE tasks SET next_occurrence_id = ? WHERE id = ?", [
+    copy.id,
+    task.id,
+  ]);
+  return copy;
+}
+
+/* ---------------------------- status shortcuts ---------------------------- */
+
+export function completeTask(tx: Tx, id: ID): Task {
+  return updateTask(tx, id, { status: "done" });
+}
+
+export function reopenTask(tx: Tx, id: ID): Task {
+  const task = requireTask(tx.db, id);
+  if (!isClosed(task.status)) return task;
+  return updateTask(tx, id, { status: "todo" });
+}
+
+export function postponeTask(tx: Tx, id: ID, req: PostponeRequest): Task {
+  const task = requireTask(tx.db, id);
+  let by: Parameters<typeof postponeDate>[1];
+  if (typeof req !== "object" || req === null)
+    throw badRequest("Body must be an object.");
+  if ("to" in req && req.to !== undefined) {
+    if (!isIsoDate(req.to))
+      throw badRequest(
+        `to must be a date as YYYY-MM-DD, not "${String(req.to)}".`,
+      );
+    by = { to: req.to };
+  } else if ("nextMonday" in req && req.nextMonday) {
+    by = { nextMonday: true };
+  } else if ("weeks" in req && req.weeks !== undefined) {
+    if (!Number.isInteger(req.weeks) || req.weeks < 1 || req.weeks > 520) {
+      throw badRequest("weeks must be a whole number from 1.");
+    }
+    by = { weeks: req.weeks };
+  } else if ("days" in req && req.days !== undefined) {
+    if (!Number.isInteger(req.days) || req.days < 1 || req.days > 3650) {
+      throw badRequest("days must be a whole number from 1.");
+    }
+    by = { days: req.days };
+  } else {
+    throw badRequest("Postpone needs one of: days, weeks, nextMonday, to.");
+  }
+  const dueDate = postponeDate(task.dueDate, by, {
+    today: tx.today,
+    weekendAware: req.weekendAware ?? true,
+  });
+  return updateTask(tx, id, { dueDate });
+}
+
+/* ---------------------------------- move ---------------------------------- */
+
+export function moveTask(tx: Tx, id: ID, req: MoveTaskRequest): Task {
+  if (typeof req !== "object" || req === null)
+    throw badRequest("Body must be an object.");
+  const patch: UpdateTaskRequest = {};
+  if (req.projectId !== undefined) patch.projectId = req.projectId;
+  if (req.stageId !== undefined) patch.stageId = req.stageId;
+  let task = updateTask(tx, id, patch);
+  if (req.index === undefined) return task;
+  if (!Number.isInteger(req.index) || req.index < 0)
+    throw badRequest("index must be a whole number from 0.");
+
+  const siblings = tx.db
+    .all<{ id: string; sort_order: number }>(
+      "SELECT id, sort_order FROM tasks WHERE project_id = ? AND stage_id IS ? AND parent_id IS ? AND id <> ? ORDER BY sort_order, created_at",
+      [task.projectId, task.stageId, task.parentId, id],
+    )
+    .map((r) => r.id);
+  siblings.splice(Math.min(req.index, siblings.length), 0, id);
+  let changed = false;
+  siblings.forEach((sid, i) => {
+    const row = tx.db.get<{ sort_order: number }>(
+      "SELECT sort_order FROM tasks WHERE id = ?",
+      [sid],
+    );
+    if (Number(row?.sort_order) !== i) {
+      tx.db.run("UPDATE tasks SET sort_order = ? WHERE id = ?", [i, sid]);
+      changed = true;
+    }
+  });
+  if (changed) {
+    const stage = task.stageId ? getStage(tx.db, task.stageId)?.name : null;
+    tx.record({
+      kind: "reordered",
+      entity: "task",
+      entityId: id,
+      taskId: id,
+      projectId: task.projectId,
+      summary: `Moved to position ${siblings.indexOf(id) + 1}${stage ? ` in stage "${stage}"` : ""}`,
+      after: siblings.indexOf(id),
+    });
+    touchTask(tx, task);
+    task = requireTask(tx.db, id);
+  }
+  return task;
+}
+
+/* --------------------------------- delete --------------------------------- */
+
+export function deleteTask(tx: Tx, id: ID): void {
+  const task = requireTask(tx.db, id);
+  for (const t of [...subtasksOf(tx.db, id), task]) {
+    tx.record({
+      kind: "task_deleted",
+      entity: "task",
+      entityId: t.id,
+      taskId: t.id,
+      projectId: t.projectId,
+      summary: `Deleted "${t.title}"`,
+      before: t,
+    });
+    tx.touch("tasks", { taskIds: [t.id] });
+  }
+  tx.db.run("DELETE FROM tasks WHERE id = ?", [id]);
+  tx.touch("projects", { projectIds: [task.projectId] });
+  tx.touch("people");
+}
+
+/* ------------------------------ people, links ----------------------------- */
+
+export function addPeople(tx: Tx, id: ID, req: AddPeopleRequest): Task {
+  const task = requireTask(tx.db, id);
+  const people = [
+    ...(req.personIds ?? []).map((pid) => requirePerson(tx.db, pid)),
+    ...(req.handles ?? []).map((h) => ensurePerson(tx, String(h))),
+  ];
+  if (people.length === 0)
+    throw badRequest("Give personIds or handles to add.");
+  for (const p of people) linkPerson(tx, task, p);
+  return task;
+}
+
+export function removePerson(tx: Tx, taskId: ID, personId: ID): void {
+  unlinkPerson(tx, taskId, personId);
+}
+
+export function addTaskAttachment(
+  tx: Tx,
+  taskId: ID,
+  input: AttachmentInput,
+): Attachment {
+  const task = requireTask(tx.db, taskId);
+  const att = insertAttachment(tx, { taskId }, resolveAttachment(input));
+  tx.record({
+    kind: "attachment_added",
+    entity: "task",
+    entityId: taskId,
+    taskId,
+    projectId: task.projectId,
+    summary: `Attached ${attachmentLabel(att)}`,
+    after: att,
+  });
+  touchTask(tx, task);
+  return att;
+}
+
+/** Remove an attachment from a task or a project. */
+export function removeAttachment(tx: Tx, attachmentId: ID): void {
+  const row = tx.db.get<Record<string, SqlValue>>(
+    "SELECT * FROM attachments WHERE id = ?",
+    [attachmentId],
+  );
+  if (!row) throw notFound("attachment", attachmentId);
+  const att = attachmentFromRow(row);
+  tx.db.run("DELETE FROM attachments WHERE id = ?", [attachmentId]);
+  if (att.taskId) {
+    const task = requireTask(tx.db, att.taskId);
+    tx.record({
+      kind: "attachment_removed",
+      entity: "task",
+      entityId: task.id,
+      taskId: task.id,
+      projectId: task.projectId,
+      summary: `Removed ${attachmentLabel(att)}`,
+      before: att,
+    });
+    touchTask(tx, task);
+  } else if (att.projectId) {
+    tx.record({
+      kind: "attachment_removed",
+      entity: "project",
+      entityId: att.projectId,
+      projectId: att.projectId,
+      summary: `Removed link ${attachmentLabel(att)}`,
+      before: att,
+    });
+    tx.touch("projects", { projectIds: [att.projectId] });
+  }
+}
+
+export function addComment(tx: Tx, taskId: ID, text: unknown): Comment {
+  const task = requireTask(tx.db, taskId);
+  if (typeof text !== "string" || !text.trim())
+    throw badRequest("A comment needs text.");
+  if (text.length > 20_000) throw badRequest("That comment is too long.");
+  const comment: Comment = {
+    id: tx.newId(),
+    taskId,
+    text: text.trim(),
+    actor: tx.actor,
+    createdAt: tx.nowIso,
+  };
+  tx.db.run(
+    "INSERT INTO comments (id, task_id, text, actor, created_at) VALUES (?, ?, ?, ?, ?)",
+    [comment.id, taskId, comment.text, comment.actor, comment.createdAt],
+  );
+  const short =
+    comment.text.length > 140 ? `${comment.text.slice(0, 139)}…` : comment.text;
+  tx.record({
+    kind: "comment_added",
+    entity: "task",
+    entityId: taskId,
+    taskId,
+    projectId: task.projectId,
+    summary: `Comment: ${short}`,
+    after: comment.text,
+  });
+  touchTask(tx, task);
+  return comment;
+}
+
+/* ---------------------------------- bulk ---------------------------------- */
+
+export function bulk(tx: Tx, req: BulkRequest): ID[] {
+  if (typeof req !== "object" || req === null || !Array.isArray(req.ids)) {
+    throw badRequest("Bulk needs ids (a list) and an action.");
+  }
+  const ids = [...new Set(req.ids.map(String))];
+  for (const id of ids) requireTask(tx.db, id);
+  switch (req.action) {
+    case "postpone":
+      for (const id of ids)
+        postponeTask(tx, id, { ...req.by, weekendAware: req.weekendAware });
+      return ids;
+    case "move":
+      for (const id of ids) {
+        const t = requireTask(tx.db, id);
+        // A subtask whose parent is moved along follows it.
+        if (t.parentId && ids.includes(t.parentId)) continue;
+        updateTask(tx, id, {
+          ...(t.parentId ? { parentId: null } : {}),
+          projectId: req.projectId,
+          ...(req.stageId !== undefined ? { stageId: req.stageId } : {}),
+        });
+      }
+      return ids;
+    case "status":
+      for (const id of ids) updateTask(tx, id, { status: req.status });
+      return ids;
+    case "delete": {
+      const deleted: ID[] = [];
+      for (const id of ids) {
+        if (!getTask(tx.db, id)) continue; // went with its parent
+        deleteTask(tx, id);
+        deleted.push(id);
+      }
+      return deleted;
+    }
+    default:
+      throw badRequest("action must be postpone, move, status or delete.");
+  }
+}
+
+/** The instant a task's due notification fires: due date at due time or 09:00. */
+export function dueInstant(
+  task: Pick<Task, "dueDate" | "dueTime">,
+  defaultTime = "09:00",
+): Date | null {
+  if (!task.dueDate) return null;
+  return localDateTimeToInstant(
+    `${task.dueDate}T${task.dueTime ?? defaultTime}`,
+  );
+}
+
+/** Warsaw `YYYY-MM-DDTHH:MM` of an instant (for reminder pickers). */
+export function toLocalDateTime(instant: Date): string {
+  const { date, time } = warsawParts(instant);
+  return `${date}T${time}`;
+}

@@ -1,0 +1,236 @@
+/**
+ * Full JSON backup: export every table as domain records, and restore one by
+ * replacing everything (in one transaction, so a bad file changes nothing).
+ */
+import {
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
+  checkBackup,
+  type BackupData,
+  type BackupFile,
+} from "@taskbook/contracts";
+import { badRequest, type Tx } from "./context";
+import type { SqliteDriver, SqlValue } from "./driver";
+import {
+  ATTACHMENT_INSERT,
+  PROJECT_INSERT,
+  TASK_INSERT,
+  attachmentFromRow,
+  attachmentParams,
+  commentFromRow,
+  historyFromRow,
+  notificationFromRow,
+  personFromRow,
+  projectFromRow,
+  projectParams,
+  stageFromRow,
+  taskFromRow,
+  taskParams,
+  templateFromRow,
+  toJson,
+} from "./rows";
+import { SCHEMA_VERSION } from "./schema";
+import { readSettings, writeSettings } from "./settings";
+
+type Row = Record<string, SqlValue>;
+
+export function exportBackup(
+  db: SqliteDriver,
+  appVersion: string,
+  nowIso: string,
+): BackupFile {
+  const all = (sql: string) => db.all<Row>(sql);
+  const data: BackupData = {
+    projects: all("SELECT * FROM projects ORDER BY sort_order, created_at").map(
+      projectFromRow,
+    ),
+    stages: all("SELECT * FROM stages ORDER BY project_id, sort_order").map(
+      stageFromRow,
+    ),
+    // Parents before subtasks, so a restore never inserts a dangling parent_id.
+    tasks: all(
+      "SELECT * FROM tasks ORDER BY parent_id IS NOT NULL, created_at, id",
+    ).map(taskFromRow),
+    people: all("SELECT * FROM people ORDER BY created_at, id").map(
+      personFromRow,
+    ),
+    taskPeople: all(
+      "SELECT task_id, person_id FROM task_people ORDER BY task_id, position",
+    ).map((r) => ({
+      taskId: String(r.task_id),
+      personId: String(r.person_id),
+    })),
+    attachments: all("SELECT * FROM attachments ORDER BY created_at, id").map(
+      attachmentFromRow,
+    ),
+    comments: all("SELECT * FROM comments ORDER BY created_at, id").map(
+      commentFromRow,
+    ),
+    history: all("SELECT * FROM history ORDER BY seq").map(historyFromRow),
+    templates: all("SELECT * FROM templates ORDER BY created_at, id").map(
+      templateFromRow,
+    ),
+    notifications: all("SELECT * FROM notifications ORDER BY fire_at, id").map(
+      notificationFromRow,
+    ),
+    settings: readSettings(db),
+  };
+  return {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: nowIso,
+    appVersion,
+    schemaVersion: SCHEMA_VERSION,
+    data,
+  };
+}
+
+const TABLES = [
+  "history",
+  "notifications",
+  "comments",
+  "attachments",
+  "task_people",
+  "tasks",
+  "stages",
+  "people",
+  "templates",
+  "projects",
+  "settings",
+];
+
+/** Replace all data with the backup's. Returns row counts per table. */
+export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
+  const problem = checkBackup(file);
+  if (problem) throw badRequest(problem);
+  const d = (file as BackupFile).data;
+  if (d.projects.filter((p) => p.isInbox).length !== 1) {
+    throw badRequest("Backup must contain exactly one Inbox project.");
+  }
+  const db = tx.db;
+  for (const t of TABLES) db.run(`DELETE FROM ${t}`);
+  db.run("DELETE FROM sqlite_sequence WHERE name = 'history'");
+
+  try {
+    for (const p of d.projects) db.run(PROJECT_INSERT, projectParams(p));
+    for (const s of d.stages) {
+      db.run(
+        "INSERT INTO stages (id, project_id, name, note, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+        [s.id, s.projectId, s.name, s.note, s.sortOrder, tx.nowIso],
+      );
+    }
+    for (const p of d.people) {
+      db.run(
+        "INSERT INTO people (id, name, handle, slack_handle, email, note, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          p.id,
+          p.name,
+          p.handle,
+          p.slackHandle,
+          p.email,
+          p.note,
+          p.createdAt,
+          p.updatedAt,
+        ],
+      );
+    }
+    const tasks = [...d.tasks].sort(
+      (a, b) => Number(!!a.parentId) - Number(!!b.parentId),
+    );
+    for (const t of tasks) db.run(TASK_INSERT, taskParams(t));
+    d.taskPeople.forEach((tp, i) => {
+      db.run(
+        "INSERT INTO task_people (task_id, person_id, position) VALUES (?, ?, ?)",
+        [tp.taskId, tp.personId, i],
+      );
+    });
+    for (const a of d.attachments)
+      db.run(ATTACHMENT_INSERT, attachmentParams(a));
+    for (const c of d.comments) {
+      db.run(
+        "INSERT INTO comments (id, task_id, text, actor, created_at) VALUES (?, ?, ?, ?, ?)",
+        [c.id, c.taskId, c.text, c.actor, c.createdAt],
+      );
+    }
+    for (const t of d.templates) {
+      db.run(
+        "INSERT INTO templates (id, name, description, kind, stages_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+          t.id,
+          t.name,
+          t.description,
+          t.kind,
+          JSON.stringify(t.stages),
+          t.createdAt,
+          t.updatedAt,
+        ],
+      );
+    }
+    for (const n of d.notifications) {
+      db.run(
+        "INSERT INTO notifications (id, task_id, kind, title, body, fire_at, delivered_at, read_at, created_at, dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          n.id,
+          n.taskId,
+          n.kind,
+          n.title,
+          n.body,
+          n.fireAt,
+          n.deliveredAt,
+          n.readAt,
+          n.createdAt,
+          `${n.kind}:${n.taskId ?? ""}:${n.fireAt}`,
+        ],
+      );
+    }
+    for (const h of [...d.history].sort((a, b) => a.seq - b.seq)) {
+      db.run(
+        "INSERT INTO history (id, at, actor, kind, entity, entity_id, project_id, task_id, summary, before_json, after_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [
+          h.id,
+          h.at,
+          h.actor,
+          h.kind,
+          h.entity,
+          h.entityId,
+          h.projectId,
+          h.taskId,
+          h.summary,
+          toJson(h.before),
+          toJson(h.after),
+        ],
+      );
+    }
+    if (d.settings) writeSettings(db, { ...readSettings(db), ...d.settings });
+  } catch (err) {
+    throw badRequest(`Backup could not be restored: ${(err as Error).message}`);
+  }
+
+  const counts: Record<string, number> = {
+    projects: d.projects.length,
+    stages: d.stages.length,
+    tasks: d.tasks.length,
+    people: d.people.length,
+    attachments: d.attachments.length,
+    comments: d.comments.length,
+    templates: d.templates.length,
+    history: d.history.length,
+    notifications: d.notifications.length,
+  };
+  tx.record({
+    kind: "backup_restored",
+    entity: "system",
+    summary: `Backup from ${(file as BackupFile).exportedAt} restored: ${d.tasks.length} tasks in ${d.projects.length} projects`,
+    after: counts,
+  });
+  for (const e of [
+    "projects",
+    "tasks",
+    "people",
+    "templates",
+    "notifications",
+    "settings",
+  ] as const)
+    tx.touch(e);
+  return counts;
+}

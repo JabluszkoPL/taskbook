@@ -1,0 +1,1084 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { ChangeEvent } from "@taskbook/contracts";
+import { GOOGLE_DOC_FIXTURE } from "@taskbook/core/fixtures";
+import { openNodeDatabase } from "./node";
+import { MIGRATIONS, SCHEMA_VERSION, migrate } from "./schema";
+import { StoreError } from "./context";
+import { Store } from "./store";
+import { makeTestStore, type TestStore } from "./testing";
+
+let t: TestStore;
+let store: Store;
+
+beforeEach(() => {
+  t = makeTestStore();
+  store = t.store;
+});
+
+const historyCount = () =>
+  Number(store.db.get<{ n: number }>("SELECT COUNT(*) AS n FROM history")?.n);
+const lastEvents = (n = 1) => store.history({ limit: n }).events;
+
+describe("migrations", () => {
+  it("brings a new database to the latest version and is idempotent", () => {
+    const db = openNodeDatabase(":memory:");
+    expect(migrate(db)).toBe(SCHEMA_VERSION);
+    expect(migrate(db)).toBe(SCHEMA_VERSION);
+    expect(
+      db.get<{ user_version: number }>("PRAGMA user_version")?.user_version,
+    ).toBe(SCHEMA_VERSION);
+    const tables = db
+      .all<{ name: string }>(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      )
+      .map((r) => r.name);
+    for (const name of [
+      "projects",
+      "stages",
+      "tasks",
+      "people",
+      "task_people",
+      "attachments",
+      "comments",
+      "history",
+      "templates",
+      "notifications",
+      "settings",
+      "meta",
+    ]) {
+      expect(tables).toContain(name);
+    }
+  });
+
+  it("applies only the migrations a database has not seen", () => {
+    const db = openNodeDatabase(":memory:");
+    migrate(db);
+    const next = [
+      ...MIGRATIONS,
+      {
+        version: SCHEMA_VERSION + 1,
+        name: "extra",
+        up: "CREATE TABLE extra (x INTEGER);",
+      },
+    ];
+    expect(migrate(db, next)).toBe(SCHEMA_VERSION + 1);
+    expect(migrate(db, next)).toBe(SCHEMA_VERSION + 1);
+    expect(() => migrate(db)).toThrow(/newer Taskbook/);
+  });
+
+  it("rolls back a failing migration", () => {
+    const db = openNodeDatabase(":memory:");
+    migrate(db);
+    const bad = [
+      ...MIGRATIONS,
+      {
+        version: SCHEMA_VERSION + 1,
+        name: "bad",
+        up: "CREATE TABLE ok (x); NOT SQL;",
+      },
+    ];
+    expect(() => migrate(db, bad)).toThrow();
+    expect(
+      db.get<{ user_version: number }>("PRAGMA user_version")?.user_version,
+    ).toBe(SCHEMA_VERSION);
+    expect(
+      db.get("SELECT name FROM sqlite_master WHERE name = 'ok'"),
+    ).toBeUndefined();
+  });
+});
+
+describe("seeding", () => {
+  it("creates one Inbox and the example template, once", () => {
+    const dir = mkdtempSync(join(tmpdir(), "taskbook-store-"));
+    try {
+      const file = join(dir, "t.sqlite");
+      const a = makeTestStore(undefined, file).store;
+      expect(a.listProjects().filter((p) => p.isInbox)).toHaveLength(1);
+      const templates = a.listTemplates();
+      expect(templates.map((x) => x.name)).toEqual(["Feature release"]);
+      a.deleteTemplate(templates[0].id);
+      a.close();
+      const b = makeTestStore(undefined, file).store;
+      expect(b.listProjects().filter((p) => p.isInbox)).toHaveLength(1);
+      expect(b.listTemplates()).toEqual([]);
+      b.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("every mutation writes history in the same transaction", () => {
+  it.each<[string, (s: Store) => unknown, string]>([
+    [
+      "createProject",
+      (s) => s.createProject({ name: "Alpha" }),
+      "project_created",
+    ],
+    [
+      "updateProject",
+      (s) => s.updateProject(s.createProject({ name: "A" }).id, { name: "B" }),
+      "project_changed",
+    ],
+    [
+      "deleteProject",
+      (s) => s.deleteProject(s.createProject({ name: "A" }).id),
+      "project_deleted",
+    ],
+    [
+      "createStage",
+      (s) => s.createStage(s.inbox().id, { name: "Beta" }),
+      "stage_created",
+    ],
+    [
+      "updateStage",
+      (s) =>
+        s.updateStage(s.createStage(s.inbox().id, { name: "B" }).id, {
+          name: "C",
+        }),
+      "stage_changed",
+    ],
+    [
+      "deleteStage",
+      (s) => s.deleteStage(s.createStage(s.inbox().id, { name: "B" }).id),
+      "stage_deleted",
+    ],
+    [
+      "addProjectLink",
+      (s) => s.addProjectLink(s.inbox().id, { text: "HC-1" }),
+      "attachment_added",
+    ],
+    ["createTask", (s) => s.createTask({ title: "x" }), "task_created"],
+    [
+      "updateTask",
+      (s) => s.updateTask(s.createTask({ title: "x" }).id, { title: "y" }),
+      "task_renamed",
+    ],
+    [
+      "completeTask",
+      (s) => s.completeTask(s.createTask({ title: "x" }).id),
+      "task_completed",
+    ],
+    [
+      "reopenTask",
+      (s) => s.reopenTask(s.createTask({ title: "x", status: "done" }).id),
+      "task_reopened",
+    ],
+    [
+      "postponeTask",
+      (s) => s.postponeTask(s.createTask({ title: "x" }).id, { days: 1 }),
+      "due_changed",
+    ],
+    [
+      "deleteTask",
+      (s) => s.deleteTask(s.createTask({ title: "x" }).id),
+      "task_deleted",
+    ],
+    [
+      "addPeople",
+      (s) =>
+        s.addPeople(s.createTask({ title: "x" }).id, { handles: ["jess"] }),
+      "person_added",
+    ],
+    [
+      "removePerson",
+      (s) => {
+        const task = s.createTask({ title: "x", handles: ["jess"] });
+        return s.removePerson(task.id, task.personIds[0]);
+      },
+      "person_removed",
+    ],
+    [
+      "addTaskAttachment",
+      (s) =>
+        s.addTaskAttachment(s.createTask({ title: "x" }).id, { text: "#beta" }),
+      "attachment_added",
+    ],
+    [
+      "removeAttachment",
+      (s) =>
+        s.removeAttachment(
+          s.createTask({ title: "x", attachments: [{ text: "HC-1" }] })
+            .attachments[0].id,
+        ),
+      "attachment_removed",
+    ],
+    [
+      "addComment",
+      (s) => s.addComment(s.createTask({ title: "x" }).id, "hello"),
+      "comment_added",
+    ],
+    ["createPerson", (s) => s.createPerson({ name: "Maya" }), "person_created"],
+    [
+      "updatePerson",
+      (s) =>
+        s.updatePerson(s.createPerson({ name: "Maya" }).id, {
+          email: "m@example.com",
+        }),
+      "person_changed",
+    ],
+    [
+      "deletePerson",
+      (s) => s.deletePerson(s.createPerson({ name: "Maya" }).id),
+      "person_deleted",
+    ],
+    [
+      "applyTemplate",
+      (s) =>
+        s.applyTemplate(s.listTemplates()[0].id, {
+          projectId: s.inbox().id,
+          anchorDate: "2027-03-03",
+        }),
+      "template_applied",
+    ],
+    [
+      "createTemplate",
+      (s) => s.createTemplate({ name: "T", kind: "stage", stages: [] }),
+      "template_saved",
+    ],
+    [
+      "updateTemplate",
+      (s) => s.updateTemplate(s.listTemplates()[0].id, { name: "T2" }),
+      "template_changed",
+    ],
+    [
+      "deleteTemplate",
+      (s) => s.deleteTemplate(s.listTemplates()[0].id),
+      "template_deleted",
+    ],
+    [
+      "saveTemplateFromProject",
+      (s) =>
+        s.saveTemplateFromProject(s.inbox().id, {
+          name: "Copy",
+          anchorDate: "2026-12-14",
+        }),
+      "template_saved",
+    ],
+    [
+      "importMarkdown",
+      (s) => s.importMarkdown("# P\n☐ a", { dryRun: false }),
+      "import_applied",
+    ],
+    [
+      "bulk",
+      (s) =>
+        s.bulk({
+          ids: [s.createTask({ title: "x" }).id],
+          action: "status",
+          status: "waiting",
+        }),
+      "status_changed",
+    ],
+  ])("%s", (_name, run, kind) => {
+    const before = historyCount();
+    let event: ChangeEvent | null = null;
+    store.onChange((e) => (event = e));
+    run(store);
+    expect(historyCount()).toBeGreaterThan(before);
+    expect(lastEvents()[0].kind).toBe(kind);
+    expect(lastEvents()[0].actor).toBe(
+      kind === "import_applied" ? "import" : "user",
+    );
+    expect(event).not.toBeNull();
+  });
+
+  it("records the actor", () => {
+    const task = store.createTask({ title: "from a model" }, "mcp");
+    expect(store.getTask(task.id).history[0]).toMatchObject({
+      actor: "mcp",
+      kind: "task_created",
+    });
+  });
+
+  it("writes nothing, history included, when a mutation fails", () => {
+    const before = historyCount();
+    const tasks = store.listTasks({ includeDone: true }).length;
+    const events: ChangeEvent[] = [];
+    store.onChange((e) => events.push(e));
+    // The person is created first, then the bad date fails the whole thing.
+    expect(() =>
+      store.createTask({
+        title: "x",
+        handles: ["newbie"],
+        dueDate: "2026-02-30",
+      }),
+    ).toThrow(StoreError);
+    expect(historyCount()).toBe(before);
+    expect(store.listTasks({ includeDone: true })).toHaveLength(tasks);
+    expect(store.listPeople()).toEqual([]);
+    expect(events).toEqual([]);
+  });
+});
+
+describe("tasks", () => {
+  it("defaults to the Inbox and appends in order", () => {
+    const a = store.createTask({ title: "  a   b " });
+    const b = store.createTask({ title: "c" });
+    expect(a).toMatchObject({
+      title: "a b",
+      projectId: store.inbox().id,
+      status: "todo",
+      sortOrder: 0,
+    });
+    expect(b.sortOrder).toBe(1);
+  });
+
+  it("validates fields", () => {
+    expect(() => store.createTask({ title: " " })).toThrow(/title/);
+    expect(() => store.createTask({ title: "x", dueTime: "10:00" })).toThrow(
+      /due date/,
+    );
+    expect(() =>
+      store.createTask({ title: "x", status: "nope" as never }),
+    ).toThrow(/status/);
+    expect(() =>
+      store.createTask({ title: "x", reminderAt: "2026-12-14 10:00" }),
+    ).toThrow(/reminderAt/);
+    expect(() =>
+      store.createTask({
+        title: "x",
+        recurrence: { kind: "weekly", weekdays: [] },
+      }),
+    ).toThrow(/weekdays/);
+    expect(() => store.createTask({ title: "x", projectId: "nope" })).toThrow(
+      /No project/,
+    );
+  });
+
+  it("links @mentions in title and notes, creating people once", () => {
+    const task = store.createTask({ title: "Ask @jess", notes: "cc @maya.k" });
+    const people = store.listPeople();
+    expect(people.map((p) => [p.handle, p.name])).toEqual([
+      ["jess", "Jess"],
+      ["maya.k", "Maya K"],
+    ]);
+    expect(task.personIds).toHaveLength(2);
+    store.updateTask(task.id, { title: "Ask @jess and @bob" });
+    expect(store.listPeople()).toHaveLength(3);
+    expect(store.getTask(task.id).history.map((h) => h.kind)).toContain(
+      "person_added",
+    );
+    expect(
+      store.listPeople().find((p) => p.handle === "jess")?.openTaskCount,
+    ).toBe(1);
+  });
+
+  it("logs due date changes from X to Y", () => {
+    const task = store.createTask({ title: "x", dueDate: "2026-12-14" });
+    store.updateTask(task.id, { dueDate: "2026-12-18", dueTime: "15:00" });
+    expect(store.getTask(task.id).history[0].summary).toBe(
+      "Due date changed from 2026-12-14 to 2026-12-18 15:00",
+    );
+  });
+
+  it("does not write when nothing changed", () => {
+    const task = store.createTask({ title: "x" });
+    const before = historyCount();
+    store.updateTask(task.id, { title: "x" });
+    expect(historyCount()).toBe(before);
+  });
+
+  it("sets and clears completedAt", () => {
+    const task = store.createTask({ title: "x" });
+    expect(store.completeTask(task.id).completedAt).toBe(
+      "2026-12-14T09:00:00.000Z",
+    );
+    expect(store.reopenTask(task.id).completedAt).toBeNull();
+  });
+
+  it("moving to another project clears the stage; subtasks follow", () => {
+    const alpha = store.createProject({
+      name: "Alpha",
+      stages: ["Pre", "Beta"],
+    });
+    const beta = store.createProject({ name: "Beta", stages: ["Only"] });
+    const parent = store.createTask({
+      title: "p",
+      projectId: alpha.id,
+      stageId: alpha.stages[1].id,
+    });
+    const sub = store.createTask({ title: "s", parentId: parent.id });
+    expect(sub).toMatchObject({
+      projectId: alpha.id,
+      stageId: alpha.stages[1].id,
+    });
+    store.updateTask(parent.id, { projectId: beta.id });
+    expect(store.taskView(parent.id)).toMatchObject({
+      projectId: beta.id,
+      stageId: null,
+    });
+    expect(store.taskView(sub.id)).toMatchObject({
+      projectId: beta.id,
+      stageId: null,
+    });
+    expect(() =>
+      store.updateTask(parent.id, { stageId: alpha.stages[0].id }),
+    ).toThrow(/another project/);
+    store.moveTask(parent.id, { stageId: beta.stages[0].id });
+    expect(store.taskView(sub.id).stageId).toBe(beta.stages[0].id);
+  });
+
+  it("keeps subtasks one level deep", () => {
+    const a = store.createTask({ title: "a" });
+    const b = store.createTask({ title: "b", parentId: a.id });
+    expect(() => store.createTask({ title: "c", parentId: b.id })).toThrow(
+      /one level/,
+    );
+    expect(() => store.updateTask(a.id, { parentId: b.id })).toThrow(
+      /one level/,
+    );
+    const c = store.createTask({ title: "c" });
+    expect(() => store.updateTask(a.id, { parentId: c.id })).toThrow(
+      /with subtasks/,
+    );
+    expect(() => store.updateTask(c.id, { parentId: c.id })).toThrow(
+      /own subtask/,
+    );
+    expect(store.taskView(a.id)).toMatchObject({
+      subtaskCount: 1,
+      subtaskDoneCount: 0,
+    });
+  });
+
+  it("postpones weekend-aware from today when overdue", () => {
+    const late = store.createTask({ title: "x", dueDate: "2026-12-01" });
+    expect(store.postponeTask(late.id, { days: 1 }).dueDate).toBe("2026-12-15");
+    const fri = store.createTask({ title: "y", dueDate: "2026-12-18" });
+    expect(store.postponeTask(fri.id, { days: 1 }).dueDate).toBe("2026-12-21");
+    expect(store.postponeTask(fri.id, { to: "2026-12-26" }).dueDate).toBe(
+      "2026-12-26",
+    );
+    expect(store.postponeTask(fri.id, { nextMonday: true }).dueDate).toBe(
+      "2026-12-28",
+    );
+    expect(() => store.postponeTask(fri.id, {} as never)).toThrow(
+      /days, weeks/,
+    );
+  });
+
+  it("reorders within a list", () => {
+    const [a, b, c] = ["a", "b", "c"].map((title) =>
+      store.createTask({ title }),
+    );
+    store.moveTask(c.id, { index: 0 });
+    expect(store.listTasks({}, "manual").map((x) => x.title)).toEqual([
+      "c",
+      "a",
+      "b",
+    ]);
+    store.moveTask(c.id, { index: 99 });
+    expect(store.listTasks({}, "manual").map((x) => x.title)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(lastEvents()[0].kind).toBe("reordered");
+    void a;
+    void b;
+  });
+
+  it("deletes a task with its subtasks, logging each", () => {
+    const a = store.createTask({ title: "a" });
+    store.createTask({ title: "b", parentId: a.id });
+    store.deleteTask(a.id);
+    expect(store.listTasks({ includeDone: true })).toEqual([]);
+    expect(lastEvents(2).map((e) => e.kind)).toEqual([
+      "task_deleted",
+      "task_deleted",
+    ]);
+  });
+
+  it("detects attachment kinds from pasted text", () => {
+    const task = store.createTask({
+      title: "x",
+      attachments: [
+        {
+          text: "https://acme.slack.com/archives/C0C1SBQSPC4/p1796813696961559",
+        },
+        { text: "HCBC-1" },
+        { kind: "link", url: "https://example.com", title: "Ex" },
+      ],
+    });
+    expect(task.attachments.map((a) => a.kind)).toEqual([
+      "slack_message",
+      "jira",
+      "link",
+    ]);
+    expect(() =>
+      store.addTaskAttachment(task.id, { text: "not a link" }),
+    ).toThrow(/not a URL/);
+  });
+
+  it("runs bulk actions", () => {
+    const ids = ["a", "b"].map(
+      (title) => store.createTask({ title, dueDate: "2026-12-14" }).id,
+    );
+    const p = store.createProject({ name: "P" });
+    store.bulk({ ids, action: "postpone", by: { days: 1 } });
+    expect(store.listTasks().map((x) => x.dueDate)).toEqual([
+      "2026-12-15",
+      "2026-12-15",
+    ]);
+    store.bulk({ ids, action: "move", projectId: p.id });
+    expect(store.getProject(p.id).counts.open).toBe(2);
+    store.bulk({ ids, action: "status", status: "done" });
+    expect(store.getProject(p.id).counts.done).toBe(2);
+    expect(store.bulk({ ids, action: "delete" })).toEqual(ids);
+    expect(() => store.bulk({ ids: ["nope"], action: "delete" })).toThrow(
+      /No task/,
+    );
+  });
+
+  it("adds comments with time and actor", () => {
+    const task = store.createTask({ title: "x" });
+    store.addComment(task.id, "first", "mcp");
+    const detail = store.getTask(task.id);
+    expect(detail.comments).toMatchObject([
+      { text: "first", actor: "mcp", createdAt: "2026-12-14T09:00:00.000Z" },
+    ]);
+    expect(detail.task.commentCount).toBe(1);
+    expect(() => store.addComment(task.id, "  ")).toThrow(/text/);
+  });
+});
+
+describe("recurrence", () => {
+  it("creates the next occurrence once, with people, links and subtasks", () => {
+    const task = store.createTask({
+      title: "Weekly sync @jess",
+      dueDate: "2026-12-14",
+      dueTime: "10:00",
+      reminderAt: "2026-12-14T09:30",
+      recurrence: { kind: "weekly", weekdays: [1] },
+      attachments: [{ text: "#sync" }],
+    });
+    store.createTask({
+      title: "Agenda",
+      parentId: task.id,
+      dueDate: "2026-12-13",
+    });
+    store.completeTask(task.id);
+    const open = store.listTasks({ parentId: null });
+    expect(open).toHaveLength(1);
+    const next = open[0];
+    expect(next).toMatchObject({
+      title: "Weekly sync @jess",
+      dueDate: "2026-12-21",
+      dueTime: "10:00",
+      reminderAt: "2026-12-21T09:30",
+      status: "todo",
+      recurrence: { kind: "weekly", weekdays: [1] },
+      subtaskCount: 1,
+    });
+    expect(next.personIds).toEqual(task.personIds);
+    expect(next.attachments.map((a) => a.channel)).toEqual(["#sync"]);
+    expect(store.listTasks({ parentId: next.id })[0].dueDate).toBe(
+      "2026-12-20",
+    );
+
+    // Reopen and complete again: no second copy.
+    store.reopenTask(task.id);
+    store.completeTask(task.id);
+    expect(store.listTasks({ parentId: null })).toHaveLength(1);
+    expect(store.listTasks({ parentId: null, includeDone: true })).toHaveLength(
+      2,
+    );
+  });
+
+  it("rolls a long-overdue occurrence forward to today", () => {
+    const task = store.createTask({
+      title: "daily",
+      dueDate: "2026-12-01",
+      recurrence: { kind: "daily" },
+    });
+    store.completeTask(task.id);
+    expect(store.listTasks()[0].dueDate).toBe("2026-12-14");
+  });
+
+  it("dates from today when the task had no due date", () => {
+    const task = store.createTask({
+      title: "x",
+      recurrence: { kind: "every_n_days", n: 3 },
+    });
+    store.completeTask(task.id);
+    expect(store.listTasks()[0].dueDate).toBe("2026-12-17");
+  });
+});
+
+describe("projects and stages", () => {
+  it("protects the Inbox", () => {
+    const inbox = store.inbox();
+    expect(() => store.updateProject(inbox.id, { status: "archived" })).toThrow(
+      /Inbox/,
+    );
+    expect(() => store.deleteProject(inbox.id)).toThrow(/Inbox/);
+  });
+
+  it("counts tasks and finds the next deadline", () => {
+    const p = store.createProject({ name: "P" });
+    store.createTask({ title: "late", projectId: p.id, dueDate: "2026-12-01" });
+    store.createTask({
+      title: "today",
+      projectId: p.id,
+      dueDate: "2026-12-14",
+    });
+    store.createTask({
+      title: "later",
+      projectId: p.id,
+      dueDate: "2026-12-20",
+      dueTime: "10:00",
+    });
+    store.createTask({ title: "done", projectId: p.id, status: "done" });
+    const view = store.getProject(p.id);
+    expect(view.counts).toEqual({
+      total: 4,
+      open: 3,
+      overdue: 1,
+      dueToday: 1,
+      done: 1,
+    });
+    expect(view.nextDue).toMatchObject({
+      title: "today",
+      dueDate: "2026-12-14",
+    });
+  });
+
+  it("orders, reorders and deletes stages; tasks keep their project", () => {
+    const p = store.createProject({ name: "P", stages: ["A", "B"] });
+    const c = store.createStage(p.id, { name: "C", index: 0 });
+    expect(store.getProject(p.id).stages.map((s) => s.name)).toEqual([
+      "C",
+      "A",
+      "B",
+    ]);
+    store.reorderStages(p.id, [p.stages[1].id]);
+    expect(store.getProject(p.id).stages.map((s) => s.name)).toEqual([
+      "B",
+      "C",
+      "A",
+    ]);
+    const task = store.createTask({
+      title: "x",
+      projectId: p.id,
+      stageId: c.id,
+    });
+    store.deleteStage(c.id);
+    expect(store.taskView(task.id)).toMatchObject({
+      projectId: p.id,
+      stageId: null,
+    });
+    expect(store.getTask(task.id).history[0].summary).toBe(
+      'Removed from stage "C" (stage deleted)',
+    );
+  });
+
+  it("reorders projects with the Inbox always first", () => {
+    const a = store.createProject({ name: "A" });
+    const b = store.createProject({ name: "B" });
+    store.reorderProjects([b.id, a.id]);
+    expect(store.listProjects().map((p) => p.name)).toEqual([
+      "Inbox",
+      "B",
+      "A",
+    ]);
+  });
+
+  it("hides archived projects unless asked", () => {
+    store.createProject({ name: "Old", status: "archived" });
+    expect(store.listProjects().map((p) => p.name)).toEqual(["Inbox"]);
+    expect(store.listProjects({ includeArchived: true })).toHaveLength(2);
+  });
+});
+
+describe("people", () => {
+  it("makes unique handles and refuses taken ones", () => {
+    expect(store.createPerson({ name: "Jess Smith" }).handle).toBe("jess");
+    expect(store.createPerson({ name: "Jess Brown" }).handle).toBe("jessb");
+    expect(() => store.createPerson({ name: "X", handle: "@jess" })).toThrow(
+      /taken/,
+    );
+    expect(() => store.createPerson({ name: "" })).toThrow(/name/);
+  });
+
+  it("resolves a full name given as a handle to the existing person", () => {
+    const jess = store.createPerson({ name: "Jess Smith", handle: "jsmith" });
+    const task = store.createTask({ title: "x", handles: ["Jess Smith"] });
+    expect(task.personIds).toEqual([jess.id]);
+  });
+
+  it("lists a person's open tasks", () => {
+    const task = store.createTask({ title: "Ask @jess" });
+    store.createTask({ title: "Done @jess", status: "done" });
+    const jess = store.listPeople()[0];
+    expect(store.getPerson(jess.id).openTasks.map((x) => x.id)).toEqual([
+      task.id,
+    ]);
+  });
+});
+
+describe("templates", () => {
+  it("creates a project from the example template", () => {
+    const tpl = store.listTemplates()[0];
+    const res = store.createProjectFromTemplate(tpl.id, {
+      anchorDate: "2027-03-03",
+      name: "Launch",
+    });
+    const project = store.getProject(res.projectId);
+    expect(project.name).toBe("Launch");
+    expect(project.stages.map((s) => s.name)).toEqual([
+      "Pre-production",
+      "Production",
+      "Beta",
+      "Release",
+    ]);
+    expect(res.taskIds).toHaveLength(tpl.taskCount);
+    const release = store
+      .listTasks({ projectId: project.id, text: "Release" })
+      .find((x) => x.title === "Release");
+    expect(release?.dueDate).toBe("2027-03-03");
+    expect(store.getTask(release!.id).history[0].summary).toBe(
+      'Created from template "Feature release"',
+    );
+  });
+
+  it("applies a stage template into an existing stage, and reuses stages by name", () => {
+    const p = store.createProject({ name: "P", stages: ["beta"] });
+    const tpl = store.createTemplate({
+      name: "Beta checklist",
+      kind: "stage",
+      stages: [
+        {
+          name: "Beta",
+          tasks: [
+            { title: "Build", offsetDays: 1, people: ["qa"] },
+            { title: "Undated" },
+          ],
+        },
+      ],
+    });
+    const a = store.applyTemplate(tpl.id, {
+      projectId: p.id,
+      anchorDate: "2026-12-18",
+    });
+    expect(a.stageIds).toEqual([p.stages[0].id]);
+    const build = store.taskView(a.taskIds[0]);
+    // Friday + 1 = Saturday with weekend "keep" (default).
+    expect(build).toMatchObject({
+      dueDate: "2026-12-19",
+      stageId: p.stages[0].id,
+    });
+    expect(store.listPeople().map((x) => x.handle)).toEqual(["qa"]);
+    const other = store.createStage(p.id, { name: "Other" });
+    const b = store.applyTemplate(tpl.id, {
+      projectId: p.id,
+      anchorDate: "2026-12-18",
+      stageId: other.id,
+    });
+    expect(store.taskView(b.taskIds[0]).stageId).toBe(other.id);
+    expect(() =>
+      store.applyTemplate(tpl.id, { projectId: p.id, anchorDate: "soon" }),
+    ).toThrow(/anchorDate/);
+  });
+
+  it("saves a project as a template that recreates it", () => {
+    const p = store.createProject({ name: "Src", stages: ["One"] });
+    const parent = store.createTask({
+      title: "Parent @jess",
+      projectId: p.id,
+      stageId: p.stages[0].id,
+      dueDate: "2026-12-16",
+      dueTime: "11:00",
+      attachments: [{ text: "HC-9" }],
+    });
+    store.createTask({ title: "Sub", parentId: parent.id });
+    store.createTask({
+      title: "Loose",
+      projectId: p.id,
+      dueDate: "2026-12-13",
+    });
+    store.createTask({
+      title: "Dropped",
+      projectId: p.id,
+      status: "cancelled",
+    });
+    const tpl = store.saveTemplateFromProject(p.id, {
+      name: "Copy",
+      anchorDate: "2026-12-14",
+    });
+    expect(tpl.kind).toBe("project");
+    expect(tpl.stages.map((s) => s.name)).toEqual(["", "One"]);
+    expect(tpl.stages[1].tasks[0]).toMatchObject({
+      title: "Parent @jess",
+      offsetDays: 2,
+      time: "11:00",
+      people: ["jess"],
+    });
+    const res = store.createProjectFromTemplate(tpl.id, {
+      anchorDate: "2027-01-04",
+      name: "Dest",
+    });
+    const tasks = store.listTasks({ projectId: res.projectId });
+    expect(tasks.map((x) => [x.title, x.dueDate])).toEqual([
+      ["Loose", "2027-01-03"],
+      ["Parent @jess", "2027-01-06"],
+      ["Sub", null],
+    ]);
+    expect(
+      tasks.find((x) => x.title.startsWith("Parent"))?.attachments[0].key,
+    ).toBe("HC-9");
+
+    const stageTpl = store.saveTemplateFromProject(p.id, {
+      name: "One only",
+      anchorDate: "2026-12-14",
+      stageId: p.stages[0].id,
+    });
+    expect(stageTpl).toMatchObject({
+      kind: "stage",
+      stages: [{ name: "One" }],
+    });
+  });
+});
+
+describe("Google Doc import", () => {
+  it("previews without writing", () => {
+    const before = historyCount();
+    const events: ChangeEvent[] = [];
+    store.onChange((e) => events.push(e));
+    const report = store.importMarkdown(GOOGLE_DOC_FIXTURE);
+    expect(report.dryRun).toBe(true);
+    expect(report.created).toMatchObject({
+      projects: 4,
+      stages: 1,
+      tasks: 11,
+      attachments: 2,
+    });
+    expect(historyCount()).toBe(before);
+    expect(store.listProjects({ includeArchived: true })).toHaveLength(1);
+    expect(events).toEqual([]);
+  });
+
+  it("applies, and a second import creates nothing", () => {
+    const first = store.importMarkdown(GOOGLE_DOC_FIXTURE, { dryRun: false });
+    expect(first.created.tasks).toBe(11);
+    expect(first.existingTasks).toBe(0);
+    const projects = store.listProjects({ includeArchived: true });
+    expect(projects.map((p) => p.name).sort()).toEqual([
+      "Alpha",
+      "History (imported)",
+      "Inbox",
+      "Ping",
+      "Recurring",
+    ]);
+    expect(projects.find((p) => p.name === "History (imported)")?.status).toBe(
+      "archived",
+    );
+
+    const alpha = projects.find((p) => p.name === "Alpha")!;
+    const done = store.listTasks({ projectId: alpha.id, status: ["done"] });
+    expect(done.map((x) => x.title).sort()).toEqual([
+      "Ask Maya about the release date",
+      "Get the build for the squad playtest",
+      "Post on #alpha-squad: first playable build",
+    ]);
+    expect(store.getTask(done[0].id).history[0]).toMatchObject({
+      actor: "import",
+      summary: "Imported from the Google Doc",
+    });
+
+    const second = store.importMarkdown(GOOGLE_DOC_FIXTURE, { dryRun: false });
+    expect(second.created).toEqual({
+      projects: 0,
+      stages: 0,
+      tasks: 0,
+      attachments: 0,
+      people: 0,
+    });
+    expect(second.existingTasks).toBe(11);
+    expect(store.listTasks({ includeDone: true })).toHaveLength(11);
+  });
+
+  it("merges into an existing project by name", () => {
+    store.createProject({ name: "alpha" });
+    const report = store.importMarkdown("# Alpha\n☐ one", { dryRun: false });
+    expect(report.projects[0]).toMatchObject({
+      name: "alpha",
+      created: false,
+      newTasks: 1,
+    });
+  });
+});
+
+describe("backup", () => {
+  it("round-trips everything into a fresh store", () => {
+    store.importMarkdown(GOOGLE_DOC_FIXTURE, { dryRun: false });
+    const task = store.createTask({
+      title: "With @jess",
+      attachments: [{ text: "HC-1" }],
+    });
+    store.addComment(task.id, "hi");
+    store.updateSettings({ appearance: "dark" });
+    store.addNotification({
+      taskId: task.id,
+      kind: "due",
+      title: "x",
+      body: "",
+      fireAt: "2026-12-14T08:00:00.000Z",
+    });
+    const backup = store.exportBackup("1.0.0");
+    expect(Object.keys(backup.data.settings.mcp).sort()).toEqual([
+      "allowWrites",
+      "enabled",
+    ]);
+
+    const other = makeTestStore().store;
+    other.createTask({ title: "will be replaced" });
+    const counts = other.restoreBackup(JSON.parse(JSON.stringify(backup)));
+    expect(counts.tasks).toBe(12);
+    expect(
+      other
+        .listTasks({ includeDone: true })
+        .map((x) => x.id)
+        .sort(),
+    ).toEqual(
+      store
+        .listTasks({ includeDone: true })
+        .map((x) => x.id)
+        .sort(),
+    );
+    expect(other.settings().appearance).toBe("dark");
+    expect(other.getTask(task.id).comments[0].text).toBe("hi");
+    expect(other.listProjects().filter((p) => p.isInbox)).toHaveLength(1);
+    expect(other.history({ limit: 1 }).events[0].kind).toBe("backup_restored");
+  });
+
+  it("refuses a bad file and changes nothing", () => {
+    store.createTask({ title: "keep me" });
+    expect(() => store.restoreBackup({ format: "nope" })).toThrow(/format/);
+    const backup = store.exportBackup("1");
+    backup.data.tasks.push({
+      ...backup.data.tasks[0],
+      id: "orphan",
+      projectId: "missing",
+    });
+    expect(() => store.restoreBackup(backup)).toThrow(/could not be restored/);
+    expect(store.listTasks().map((x) => x.title)).toEqual(["keep me"]);
+  });
+});
+
+describe("settings and notifications", () => {
+  it("reads defaults and validates patches", () => {
+    expect(store.settings().notifications.digestTime).toBe("09:00");
+    expect(store.settings().mcp).toEqual({ enabled: true, allowWrites: true });
+    store.updateSettings({
+      notifications: { digestTime: "08:30" },
+      mcp: { allowWrites: false },
+    });
+    expect(store.settings()).toMatchObject({
+      notifications: { digestTime: "08:30", due: true },
+      mcp: { allowWrites: false },
+    });
+    expect(() =>
+      store.updateSettings({ notifications: { digestTime: "8" } }),
+    ).toThrow(/HH:MM/);
+    expect(() => store.updateSettings({ nope: 1 } as never)).toThrow(
+      /not a setting/,
+    );
+    expect(() =>
+      store.updateSettings({ mcp: { token: "x" } } as never),
+    ).toThrow(/token/);
+  });
+
+  it("never stores the same notification twice", () => {
+    const n = {
+      taskId: "t1",
+      kind: "due" as const,
+      title: "x",
+      body: "",
+      fireAt: "2026-12-14T08:00:00.000Z",
+    };
+    const first = store.addNotification(n);
+    expect(first).not.toBeNull();
+    expect(store.addNotification(n)).toBeNull();
+    expect(store.undeliveredNotifications()).toHaveLength(1);
+    store.markNotificationDelivered(first!.id);
+    expect(store.notifications().unread).toBe(1);
+    expect(store.markNotificationRead(first!.id)).toBe(true);
+    expect(store.notifications().unread).toBe(0);
+    expect(store.markNotificationRead("nope")).toBe(false);
+  });
+});
+
+describe("history queries", () => {
+  it("pages and filters by project, task and date", () => {
+    const p = store.createProject({ name: "P" });
+    for (let i = 0; i < 5; i++)
+      store.createTask({ title: `t${i}`, projectId: p.id });
+    const page = store.history({ projectId: p.id, limit: 3 });
+    expect(page.events).toHaveLength(3);
+    expect(page.nextBefore).not.toBeNull();
+    const rest = store.history({
+      projectId: p.id,
+      before: page.nextBefore!,
+      limit: 10,
+    });
+    expect(rest.events).toHaveLength(3); // 2 tasks + project_created
+    expect(rest.nextBefore).toBeNull();
+    expect(store.history({ since: "2026-12-15" }).events).toEqual([]);
+    expect(
+      store.history({ since: "2026-12-14", until: "2026-12-14" }).events.length,
+    ).toBeGreaterThan(5);
+  });
+});
+
+describe("search and agenda", () => {
+  it("finds tasks, projects and people", () => {
+    store.createProject({ name: "Beta launch" });
+    store.createTask({ title: "Prepare beta notes @bea" });
+    const r = store.search("bE");
+    expect(r.tasks.map((x) => x.title)).toEqual(["Prepare beta notes @bea"]);
+    expect(r.projects.map((x) => x.name)).toEqual(["Beta launch"]);
+    expect(r.people.map((x) => x.handle)).toEqual(["bea"]);
+  });
+
+  it("builds the agenda", () => {
+    store.createTask({ title: "late", dueDate: "2026-12-10" });
+    store.createTask({ title: "today", dueDate: "2026-12-14" });
+    store.createTask({ title: "soon", dueDate: "2026-12-16" });
+    store.createTask({ title: "wait", status: "waiting" });
+    const a = store.agenda(7);
+    expect(a.overdue.map((x) => x.title)).toEqual(["late"]);
+    expect(a.dueToday.map((x) => x.title)).toEqual(["today"]);
+    expect(a.upcoming.map((d) => d.date)).toEqual(["2026-12-16"]);
+    expect(a.waiting.map((x) => x.title)).toEqual(["wait"]);
+  });
+
+  it("quick-adds a line", () => {
+    const p = store.createProject({ name: "Alpha", stages: ["Beta"] });
+    const res = store.quickAdd({
+      line: "Send deck @jess #alpha /beta tomorrow 15:00 HCBC https://example.com/x",
+    });
+    expect(res.task).toMatchObject({
+      title: "Send deck @jess HCBC",
+      projectId: p.id,
+      stageId: p.stages[0].id,
+      dueDate: "2026-12-15",
+      dueTime: "15:00",
+    });
+    expect(res.task!.attachments.map((a) => a.kind)).toEqual(["link"]);
+    expect(
+      store.quickAdd({ line: "only #alpha", dryRun: true }).task,
+    ).toBeUndefined();
+    expect(() => store.quickAdd({ line: "#alpha tomorrow" })).toThrow(/title/);
+    const inList = store.quickAdd({
+      line: "in list",
+      projectId: p.id,
+      stageId: p.stages[0].id,
+    });
+    expect(inList.task).toMatchObject({
+      projectId: p.id,
+      stageId: p.stages[0].id,
+    });
+  });
+});

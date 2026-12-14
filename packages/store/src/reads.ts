@@ -1,0 +1,497 @@
+/**
+ * Reads: plain functions of the database. The store and the mutations share
+ * them (a mutation reads through the same connection, inside its
+ * transaction).
+ */
+import type {
+  AgendaView,
+  HistoryPage,
+  PersonDetail,
+  PersonView,
+  ProjectView,
+  SearchResults,
+  TaskDetail,
+  TaskView,
+  TemplateSummary,
+} from "@taskbook/contracts";
+import {
+  buildAgenda,
+  compareByDue,
+  countBlueprints,
+  isIsoDate,
+  matchesFilter,
+  normName,
+  sortTasks,
+  warsawToInstant,
+  type ID,
+  type IsoDate,
+  type Person,
+  type Project,
+  type Stage,
+  type Task,
+  type TaskFilter,
+  type TaskSort,
+  type Template,
+} from "@taskbook/core";
+import { notFound } from "./context";
+import type { SqliteDriver, SqlValue } from "./driver";
+import {
+  attachmentFromRow,
+  commentFromRow,
+  historyFromRow,
+  personFromRow,
+  projectFromRow,
+  stageFromRow,
+  taskFromRow,
+  templateFromRow,
+} from "./rows";
+
+type Row = Record<string, SqlValue>;
+
+const OPEN = "('todo','doing','waiting')";
+
+/* -------------------------------- projects -------------------------------- */
+
+export function getProject(db: SqliteDriver, id: ID): Project | null {
+  const r = db.get<Row>("SELECT * FROM projects WHERE id = ?", [id]);
+  return r ? projectFromRow(r) : null;
+}
+
+export function requireProject(db: SqliteDriver, id: ID): Project {
+  const p = getProject(db, id);
+  if (!p) throw notFound("project", id);
+  return p;
+}
+
+export function allProjects(db: SqliteDriver): Project[] {
+  return db
+    .all<Row>(
+      "SELECT * FROM projects ORDER BY is_inbox DESC, sort_order, created_at",
+    )
+    .map(projectFromRow);
+}
+
+export function inboxProject(db: SqliteDriver): Project {
+  const r = db.get<Row>("SELECT * FROM projects WHERE is_inbox = 1");
+  if (!r) throw new Error("The Inbox project is missing.");
+  return projectFromRow(r);
+}
+
+export function stagesOf(db: SqliteDriver, projectId: ID): Stage[] {
+  return db
+    .all<Row>(
+      "SELECT * FROM stages WHERE project_id = ? ORDER BY sort_order, created_at",
+      [projectId],
+    )
+    .map(stageFromRow);
+}
+
+export function getStage(db: SqliteDriver, id: ID): Stage | null {
+  const r = db.get<Row>("SELECT * FROM stages WHERE id = ?", [id]);
+  return r ? stageFromRow(r) : null;
+}
+
+export function requireStage(db: SqliteDriver, id: ID): Stage {
+  const s = getStage(db, id);
+  if (!s) throw notFound("stage", id);
+  return s;
+}
+
+export function projectViews(
+  db: SqliteDriver,
+  projects: Project[],
+  today: IsoDate,
+): ProjectView[] {
+  if (projects.length === 0) return [];
+  const ids = JSON.stringify(projects.map((p) => p.id));
+  const counts = new Map<string, Row>();
+  for (const r of db.all<Row>(
+    `SELECT project_id,
+            COUNT(*) AS total,
+            SUM(status IN ${OPEN}) AS open,
+            SUM(status IN ${OPEN} AND due_date < ?) AS overdue,
+            SUM(status IN ${OPEN} AND due_date = ?) AS due_today,
+            SUM(status = 'done') AS done
+       FROM tasks WHERE project_id IN (SELECT value FROM json_each(?))
+      GROUP BY project_id`,
+    [today, today, ids],
+  )) {
+    counts.set(String(r.project_id), r);
+  }
+  const next = new Map<string, Row>();
+  for (const r of db.all<Row>(
+    `SELECT id, project_id, title, due_date, due_time FROM tasks
+      WHERE status IN ${OPEN} AND due_date >= ? AND project_id IN (SELECT value FROM json_each(?))
+      ORDER BY due_date, COALESCE(due_time, '99:99'), sort_order`,
+    [today, ids],
+  )) {
+    const key = String(r.project_id);
+    if (!next.has(key)) next.set(key, r);
+  }
+  const stages = new Map<string, Stage[]>();
+  for (const r of db.all<Row>(
+    "SELECT * FROM stages WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
+    [ids],
+  )) {
+    const s = stageFromRow(r);
+    stages.set(s.projectId, [...(stages.get(s.projectId) ?? []), s]);
+  }
+  const links = new Map<string, ReturnType<typeof attachmentFromRow>[]>();
+  for (const r of db.all<Row>(
+    "SELECT * FROM attachments WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
+    [ids],
+  )) {
+    const a = attachmentFromRow(r);
+    links.set(a.projectId!, [...(links.get(a.projectId!) ?? []), a]);
+  }
+  return projects.map((p) => {
+    const c = counts.get(p.id);
+    const nd = next.get(p.id);
+    return {
+      ...p,
+      stages: stages.get(p.id) ?? [],
+      links: links.get(p.id) ?? [],
+      counts: {
+        total: Number(c?.total ?? 0),
+        open: Number(c?.open ?? 0),
+        overdue: Number(c?.overdue ?? 0),
+        dueToday: Number(c?.due_today ?? 0),
+        done: Number(c?.done ?? 0),
+      },
+      nextDue: nd
+        ? {
+            taskId: String(nd.id),
+            title: String(nd.title),
+            dueDate: String(nd.due_date),
+            dueTime: nd.due_time === null ? null : String(nd.due_time),
+          }
+        : null,
+    };
+  });
+}
+
+/* --------------------------------- tasks ---------------------------------- */
+
+export function getTask(db: SqliteDriver, id: ID): Task | null {
+  const r = db.get<Row>("SELECT * FROM tasks WHERE id = ?", [id]);
+  return r ? taskFromRow(r) : null;
+}
+
+export function requireTask(db: SqliteDriver, id: ID): Task {
+  const t = getTask(db, id);
+  if (!t) throw notFound("task", id);
+  return t;
+}
+
+export function allTasks(db: SqliteDriver): Task[] {
+  return db.all<Row>("SELECT * FROM tasks").map(taskFromRow);
+}
+
+export function subtasksOf(db: SqliteDriver, parentId: ID): Task[] {
+  return db
+    .all<Row>(
+      "SELECT * FROM tasks WHERE parent_id = ? ORDER BY sort_order, created_at",
+      [parentId],
+    )
+    .map(taskFromRow);
+}
+
+export function personIdsOf(db: SqliteDriver, taskId: ID): ID[] {
+  return db
+    .all<Row>(
+      "SELECT person_id FROM task_people WHERE task_id = ? ORDER BY position, rowid",
+      [taskId],
+    )
+    .map((r) => String(r.person_id));
+}
+
+/** Tasks with their people, attachments and counts. */
+export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
+  if (tasks.length === 0) return [];
+  const ids = JSON.stringify(tasks.map((t) => t.id));
+  const people = new Map<string, ID[]>();
+  for (const r of db.all<Row>(
+    "SELECT task_id, person_id FROM task_people WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY position, rowid",
+    [ids],
+  )) {
+    const k = String(r.task_id);
+    people.set(k, [...(people.get(k) ?? []), String(r.person_id)]);
+  }
+  const atts = new Map<string, ReturnType<typeof attachmentFromRow>[]>();
+  for (const r of db.all<Row>(
+    "SELECT * FROM attachments WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
+    [ids],
+  )) {
+    const a = attachmentFromRow(r);
+    atts.set(a.taskId!, [...(atts.get(a.taskId!) ?? []), a]);
+  }
+  const subs = new Map<string, { total: number; done: number }>();
+  for (const r of db.all<Row>(
+    "SELECT parent_id, COUNT(*) AS total, SUM(status = 'done') AS done FROM tasks WHERE parent_id IN (SELECT value FROM json_each(?)) GROUP BY parent_id",
+    [ids],
+  )) {
+    subs.set(String(r.parent_id), {
+      total: Number(r.total),
+      done: Number(r.done ?? 0),
+    });
+  }
+  const comments = new Map<string, number>();
+  for (const r of db.all<Row>(
+    "SELECT task_id, COUNT(*) AS n FROM comments WHERE task_id IN (SELECT value FROM json_each(?)) GROUP BY task_id",
+    [ids],
+  )) {
+    comments.set(String(r.task_id), Number(r.n));
+  }
+  return tasks.map((t) => ({
+    ...t,
+    personIds: people.get(t.id) ?? [],
+    attachments: atts.get(t.id) ?? [],
+    subtaskCount: subs.get(t.id)?.total ?? 0,
+    subtaskDoneCount: subs.get(t.id)?.done ?? 0,
+    commentCount: comments.get(t.id) ?? 0,
+  }));
+}
+
+export function listTasks(
+  db: SqliteDriver,
+  today: IsoDate,
+  filter: TaskFilter = {},
+  sort: TaskSort = "due",
+  limit?: number,
+): TaskView[] {
+  const people = new Map<string, ID[]>();
+  if (filter.personId !== undefined) {
+    for (const r of db.all<Row>(
+      "SELECT task_id, person_id FROM task_people WHERE person_id = ?",
+      [filter.personId],
+    )) {
+      people.set(String(r.task_id), [String(r.person_id)]);
+    }
+  }
+  let tasks = allTasks(db).filter((t) =>
+    matchesFilter(t, people.get(t.id) ?? [], filter, today),
+  );
+  tasks = sortTasks(tasks, sort);
+  if (limit !== undefined && limit >= 0) tasks = tasks.slice(0, limit);
+  return taskViews(db, tasks);
+}
+
+export function taskDetail(
+  db: SqliteDriver,
+  id: ID,
+  today: IsoDate,
+): TaskDetail {
+  const task = requireTask(db, id);
+  const [view] = taskViews(db, [task]);
+  const parent = task.parentId ? getTask(db, task.parentId) : null;
+  const project = requireProject(db, task.projectId);
+  return {
+    task: view,
+    project,
+    stage: task.stageId ? getStage(db, task.stageId) : null,
+    parent: parent ? taskViews(db, [parent])[0] : null,
+    subtasks: taskViews(db, subtasksOf(db, id)),
+    people: view.personIds
+      .map((pid) => getPerson(db, pid))
+      .filter((p): p is Person => p !== null),
+    comments: db
+      .all<Row>(
+        "SELECT * FROM comments WHERE task_id = ? ORDER BY created_at, rowid",
+        [id],
+      )
+      .map(commentFromRow),
+    history: queryHistory(db, { taskId: id, limit: 200 }, today).events,
+  };
+}
+
+export function agenda(db: SqliteDriver, today: IsoDate, days = 7): AgendaView {
+  const tasks = db
+    .all<Row>(`SELECT * FROM tasks WHERE status IN ${OPEN}`)
+    .map(taskFromRow);
+  const a = buildAgenda(taskViews(db, tasks), today, days);
+  return { ...a, days };
+}
+
+/* --------------------------------- people --------------------------------- */
+
+export function getPerson(db: SqliteDriver, id: ID): Person | null {
+  const r = db.get<Row>("SELECT * FROM people WHERE id = ?", [id]);
+  return r ? personFromRow(r) : null;
+}
+
+export function requirePerson(db: SqliteDriver, id: ID): Person {
+  const p = getPerson(db, id);
+  if (!p) throw notFound("person", id);
+  return p;
+}
+
+export function personByHandle(
+  db: SqliteDriver,
+  handle: string,
+): Person | null {
+  const r = db.get<Row>("SELECT * FROM people WHERE handle = ?", [handle]);
+  return r ? personFromRow(r) : null;
+}
+
+export function allPeople(db: SqliteDriver): Person[] {
+  return db
+    .all<Row>("SELECT * FROM people ORDER BY name COLLATE NOCASE")
+    .map(personFromRow);
+}
+
+export function peopleViews(db: SqliteDriver, people: Person[]): PersonView[] {
+  const counts = new Map<string, number>();
+  for (const r of db.all<Row>(
+    `SELECT tp.person_id, COUNT(*) AS n FROM task_people tp JOIN tasks t ON t.id = tp.task_id
+      WHERE t.status IN ${OPEN} GROUP BY tp.person_id`,
+  )) {
+    counts.set(String(r.person_id), Number(r.n));
+  }
+  return people.map((p) => ({ ...p, openTaskCount: counts.get(p.id) ?? 0 }));
+}
+
+export function personDetail(
+  db: SqliteDriver,
+  id: ID,
+  today: IsoDate,
+): PersonDetail {
+  const person = requirePerson(db, id);
+  return {
+    person: peopleViews(db, [person])[0],
+    openTasks: listTasks(db, today, { personId: id }, "due"),
+  };
+}
+
+/* -------------------------------- templates ------------------------------- */
+
+export function getTemplate(db: SqliteDriver, id: ID): Template | null {
+  const r = db.get<Row>("SELECT * FROM templates WHERE id = ?", [id]);
+  return r ? templateFromRow(r) : null;
+}
+
+export function requireTemplate(db: SqliteDriver, id: ID): Template {
+  const t = getTemplate(db, id);
+  if (!t) throw notFound("template", id);
+  return t;
+}
+
+export function allTemplates(db: SqliteDriver): Template[] {
+  return db
+    .all<Row>("SELECT * FROM templates ORDER BY name COLLATE NOCASE")
+    .map(templateFromRow);
+}
+
+export function templateSummary(t: Template): TemplateSummary {
+  return {
+    id: t.id,
+    name: t.name,
+    description: t.description,
+    kind: t.kind,
+    stageCount: t.stages.length,
+    taskCount: countBlueprints(t.stages),
+    updatedAt: t.updatedAt,
+  };
+}
+
+/* --------------------------------- history -------------------------------- */
+
+export interface HistoryFilter {
+  projectId?: ID;
+  taskId?: ID;
+  /** ISO instant or a Warsaw date (from its start). */
+  since?: string;
+  /** ISO instant or a Warsaw date (to its end). */
+  until?: string;
+  /** Events with seq lower than this. */
+  before?: number;
+  limit?: number;
+}
+
+function boundary(value: string, endOfDay: boolean): string {
+  if (isIsoDate(value)) {
+    const start = warsawToInstant(value, "00:00");
+    return endOfDay
+      ? new Date(start.getTime() + 86_400_000).toISOString()
+      : start.toISOString();
+  }
+  return new Date(value).toISOString();
+}
+
+export function queryHistory(
+  db: SqliteDriver,
+  f: HistoryFilter,
+  _today?: IsoDate,
+): HistoryPage {
+  const where: string[] = [];
+  const params: SqlValue[] = [];
+  if (f.projectId) {
+    where.push("project_id = ?");
+    params.push(f.projectId);
+  }
+  if (f.taskId) {
+    where.push("task_id = ?");
+    params.push(f.taskId);
+  }
+  if (f.since) {
+    where.push("at >= ?");
+    params.push(boundary(f.since, false));
+  }
+  if (f.until) {
+    where.push(isIsoDate(f.until) ? "at < ?" : "at <= ?");
+    params.push(boundary(f.until, true));
+  }
+  if (f.before !== undefined) {
+    where.push("seq < ?");
+    params.push(f.before);
+  }
+  const limit = Math.max(1, Math.min(f.limit ?? 100, 1000));
+  const rows = db.all<Row>(
+    `SELECT * FROM history ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY seq DESC LIMIT ?`,
+    [...params, limit + 1],
+  );
+  const events = rows.slice(0, limit).map(historyFromRow);
+  return {
+    events,
+    nextBefore: rows.length > limit ? events[events.length - 1].seq : null,
+  };
+}
+
+/* --------------------------------- search --------------------------------- */
+
+export function search(
+  db: SqliteDriver,
+  query: string,
+  today: IsoDate,
+  limit = 20,
+): SearchResults {
+  const q = normName(query);
+  if (!q) return { tasks: [], projects: [], people: [] };
+  const tasks = allTasks(db)
+    .filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q),
+    )
+    .sort((a, b) => {
+      // Open before closed, title hits before notes hits, then by due.
+      const ao = a.status === "done" || a.status === "cancelled" ? 1 : 0;
+      const bo = b.status === "done" || b.status === "cancelled" ? 1 : 0;
+      if (ao !== bo) return ao - bo;
+      const at = a.title.toLowerCase().includes(q) ? 0 : 1;
+      const bt = b.title.toLowerCase().includes(q) ? 0 : 1;
+      return at - bt || compareByDue(a, b);
+    })
+    .slice(0, limit);
+  const projects = allProjects(db).filter((p) =>
+    p.name.toLowerCase().includes(q),
+  );
+  const people = allPeople(db).filter(
+    (p) =>
+      p.name.toLowerCase().includes(q) ||
+      p.handle.includes(q.replace(/^@/, "")),
+  );
+  return {
+    tasks: taskViews(db, tasks),
+    projects: projectViews(db, projects.slice(0, limit), today),
+    people: peopleViews(db, people.slice(0, limit)),
+  };
+}

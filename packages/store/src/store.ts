@@ -1,0 +1,640 @@
+/**
+ * The store: one object the host and the MCP tools talk to.
+ *
+ * Reads are plain queries. Every write goes through {@link Store.mutate}: one
+ * transaction holding the change and its history events, then - only after
+ * commit - one {@link ChangeEvent} to the listeners (the host's SSE hub).
+ * The clock and id factory are injectable so tests can pin "today".
+ */
+import type {
+  AddPeopleRequest,
+  ApplyTemplateRequest,
+  ApplyTemplateResponse,
+  AttachmentInput,
+  Bootstrap,
+  BulkRequest,
+  ChangeEvent,
+  CreatePersonRequest,
+  CreateProjectFromTemplateRequest,
+  CreateProjectRequest,
+  CreateStageRequest,
+  CreateTaskRequest,
+  CreateTemplateRequest,
+  HistoryPage,
+  ImportReport,
+  MoveTaskRequest,
+  NotificationList,
+  PersonDetail,
+  PersonView,
+  PostponeRequest,
+  ProjectView,
+  QuickAddRequest,
+  QuickAddResponse,
+  SaveTemplateRequest,
+  SearchResults,
+  SettingsPatch,
+  TaskDetail,
+  TaskView,
+  TemplateSummary,
+  UpdatePersonRequest,
+  UpdateProjectRequest,
+  UpdateStageRequest,
+  UpdateTaskRequest,
+  UpdateTemplateRequest,
+  AgendaView,
+  BackupFile,
+} from "@taskbook/contracts";
+import {
+  parseGoogleDocMarkdown,
+  parseQuickAdd,
+  warsawToday,
+  type Actor,
+  type Attachment,
+  type Comment,
+  type ID,
+  type IsoDate,
+  type Notification,
+  type Person,
+  type Project,
+  type Settings,
+  type Stage,
+  type Task,
+  type TaskFilter,
+  type TaskSort,
+  type Template,
+} from "@taskbook/core";
+import { exportBackup, restoreBackup } from "./backup";
+import { badRequest, createTx, type ChangeSet, type Tx } from "./context";
+import type { SqliteDriver } from "./driver";
+import { applyImportPlan } from "./importApply";
+import {
+  insertNotification,
+  listNotifications,
+  markAllRead,
+  markDelivered,
+  markRead,
+  unreadCount,
+  type NewNotification,
+} from "./notifications";
+import { createPerson, deletePerson, updatePerson } from "./people";
+import {
+  addProjectLink,
+  createProject,
+  createStage,
+  deleteProject,
+  deleteStage,
+  ensureInbox,
+  reorderProjects,
+  reorderStages,
+  updateProject,
+  updateStage,
+} from "./projects";
+import * as reads from "./reads";
+import { getMeta, migrate, setMeta } from "./schema";
+import { applySettingsPatch, readSettings, writeSettings } from "./settings";
+import {
+  addComment,
+  addPeople,
+  addTaskAttachment,
+  bulk,
+  completeTask,
+  createTask,
+  deleteTask,
+  moveTask,
+  postponeTask,
+  removeAttachment,
+  removePerson,
+  reopenTask,
+  updateTask,
+} from "./tasks";
+import {
+  applyTemplate,
+  createProjectFromTemplate,
+  createTemplate,
+  deleteTemplate,
+  saveTemplateFromProject,
+  seedExampleTemplate,
+  updateTemplate,
+} from "./templates";
+
+export interface StoreOptions {
+  now?: () => Date;
+  newId?: () => string;
+}
+
+export type ChangeListener = (event: ChangeEvent) => void;
+
+class DryRunRollback extends Error {}
+
+export class Store {
+  readonly db: SqliteDriver;
+  readonly schemaVersion: number;
+  private readonly clock: () => Date;
+  private readonly makeId: () => string;
+  private readonly listeners = new Set<ChangeListener>();
+
+  /** Migrate, then seed the Inbox and (once) the example template. */
+  constructor(db: SqliteDriver, options: StoreOptions = {}) {
+    this.db = db;
+    this.clock = options.now ?? (() => new Date());
+    this.makeId = options.newId ?? (() => globalThis.crypto.randomUUID());
+    this.schemaVersion = migrate(db);
+    this.seed();
+  }
+
+  private seed(): void {
+    this.db.transaction(() => {
+      const { tx } = this.tx("user");
+      ensureInbox(tx);
+      if (getMeta(this.db, "seeded_example_template") === null) {
+        seedExampleTemplate(tx);
+        setMeta(this.db, "seeded_example_template", tx.nowIso);
+      }
+    });
+  }
+
+  now(): Date {
+    return this.clock();
+  }
+
+  today(): IsoDate {
+    return warsawToday(this.clock());
+  }
+
+  newId(): string {
+    return this.makeId();
+  }
+
+  /* ------------------------------ plumbing ------------------------------ */
+
+  onChange(listener: ChangeListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  private tx(actor: Actor): { tx: Tx; changes: ChangeSet } {
+    const now = this.clock();
+    return createTx(this.db, actor, now, warsawToday(now), this.makeId);
+  }
+
+  /** Run a write in one transaction; tell listeners after it commits. */
+  mutate<T>(actor: Actor, fn: (tx: Tx) => T): T {
+    const { tx, changes } = this.tx(actor);
+    const result = this.db.transaction(() => fn(tx));
+    this.emit(changes, tx.nowIso);
+    return result;
+  }
+
+  /** Run a write and roll it back: what it would return, nothing written. */
+  dryRun<T>(actor: Actor, fn: (tx: Tx) => T): T {
+    const { tx } = this.tx(actor);
+    let result: T | undefined;
+    try {
+      this.db.transaction(() => {
+        result = fn(tx);
+        throw new DryRunRollback();
+      });
+    } catch (err) {
+      if (!(err instanceof DryRunRollback)) throw err;
+    }
+    return result as T;
+  }
+
+  private emit(changes: ChangeSet, at: string): void {
+    if (changes.entities.size === 0) return;
+    const event: ChangeEvent = {
+      type: "change",
+      actor: changes.actor,
+      entities: [...changes.entities].sort(),
+      taskIds: [...changes.taskIds],
+      projectIds: [...changes.projectIds],
+      at,
+    };
+    for (const l of this.listeners) {
+      try {
+        l(event);
+      } catch {
+        // A listener's failure must not undo or block a committed change.
+      }
+    }
+  }
+
+  /* -------------------------------- reads ------------------------------- */
+
+  bootstrap(version: string): Bootstrap {
+    return {
+      version,
+      today: this.today(),
+      projects: this.listProjects({ includeArchived: true }),
+      people: this.listPeople(),
+      templates: this.listTemplates(),
+      settings: this.settings(),
+      unreadNotifications: unreadCount(this.db),
+    };
+  }
+
+  inbox(): Project {
+    return reads.inboxProject(this.db);
+  }
+
+  listProjects(options: { includeArchived?: boolean } = {}): ProjectView[] {
+    const projects = reads
+      .allProjects(this.db)
+      .filter((p) => options.includeArchived || p.status !== "archived");
+    return reads.projectViews(this.db, projects, this.today());
+  }
+
+  getProject(id: ID): ProjectView {
+    return reads.projectViews(
+      this.db,
+      [reads.requireProject(this.db, id)],
+      this.today(),
+    )[0];
+  }
+
+  listTasks(
+    filter: TaskFilter = {},
+    sort: TaskSort = "due",
+    limit?: number,
+  ): TaskView[] {
+    return reads.listTasks(this.db, this.today(), filter, sort, limit);
+  }
+
+  getTask(id: ID): TaskDetail {
+    return reads.taskDetail(this.db, id, this.today());
+  }
+
+  taskView(id: ID): TaskView {
+    return reads.taskViews(this.db, [reads.requireTask(this.db, id)])[0];
+  }
+
+  agenda(days = 7): AgendaView {
+    return reads.agenda(this.db, this.today(), days);
+  }
+
+  listPeople(): PersonView[] {
+    return reads.peopleViews(this.db, reads.allPeople(this.db));
+  }
+
+  getPerson(id: ID): PersonDetail {
+    return reads.personDetail(this.db, id, this.today());
+  }
+
+  listTemplates(): TemplateSummary[] {
+    return reads.allTemplates(this.db).map(reads.templateSummary);
+  }
+
+  getTemplate(id: ID): Template {
+    return reads.requireTemplate(this.db, id);
+  }
+
+  allTemplates(): Template[] {
+    return reads.allTemplates(this.db);
+  }
+
+  history(filter: reads.HistoryFilter = {}): HistoryPage {
+    return reads.queryHistory(this.db, filter);
+  }
+
+  search(query: string, limit?: number): SearchResults {
+    return reads.search(this.db, query, this.today(), limit);
+  }
+
+  settings(): Settings {
+    return readSettings(this.db);
+  }
+
+  notifications(
+    options: { unreadOnly?: boolean; limit?: number } = {},
+  ): NotificationList {
+    return {
+      notifications: listNotifications(this.db, options),
+      unread: unreadCount(this.db),
+    };
+  }
+
+  exportBackup(appVersion: string): BackupFile {
+    return exportBackup(this.db, appVersion, this.clock().toISOString());
+  }
+
+  /** Raw tasks, for the notification scheduler. */
+  openTasks(): Task[] {
+    return reads
+      .allTasks(this.db)
+      .filter((t) => t.status !== "done" && t.status !== "cancelled");
+  }
+
+  /* ------------------------------ projects ------------------------------ */
+
+  createProject(req: CreateProjectRequest, actor: Actor = "user"): ProjectView {
+    const p = this.mutate(actor, (tx) => createProject(tx, req));
+    return this.getProject(p.id);
+  }
+
+  updateProject(
+    id: ID,
+    patch: UpdateProjectRequest,
+    actor: Actor = "user",
+  ): ProjectView {
+    this.mutate(actor, (tx) => updateProject(tx, id, patch));
+    return this.getProject(id);
+  }
+
+  deleteProject(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => deleteProject(tx, id));
+  }
+
+  reorderProjects(ids: ID[], actor: Actor = "user"): ProjectView[] {
+    this.mutate(actor, (tx) => reorderProjects(tx, ids));
+    return this.listProjects({ includeArchived: true });
+  }
+
+  createStage(
+    projectId: ID,
+    req: CreateStageRequest,
+    actor: Actor = "user",
+  ): Stage {
+    return this.mutate(actor, (tx) => createStage(tx, projectId, req));
+  }
+
+  updateStage(id: ID, patch: UpdateStageRequest, actor: Actor = "user"): Stage {
+    return this.mutate(actor, (tx) => updateStage(tx, id, patch));
+  }
+
+  deleteStage(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => deleteStage(tx, id));
+  }
+
+  reorderStages(projectId: ID, ids: ID[], actor: Actor = "user"): Stage[] {
+    this.mutate(actor, (tx) => reorderStages(tx, projectId, ids));
+    return reads.stagesOf(this.db, projectId);
+  }
+
+  addProjectLink(
+    projectId: ID,
+    input: AttachmentInput,
+    actor: Actor = "user",
+  ): Attachment {
+    return this.mutate(actor, (tx) => addProjectLink(tx, projectId, input));
+  }
+
+  /* -------------------------------- tasks ------------------------------- */
+
+  createTask(req: CreateTaskRequest, actor: Actor = "user"): TaskView {
+    const t = this.mutate(actor, (tx) => createTask(tx, req));
+    return this.taskView(t.id);
+  }
+
+  /**
+   * Parse a quick-add line and (unless dryRun) create the task. The list's
+   * project and stage apply when the line names none.
+   */
+  quickAdd(req: QuickAddRequest, actor: Actor = "user"): QuickAddResponse {
+    if (
+      typeof req !== "object" ||
+      req === null ||
+      typeof req.line !== "string"
+    ) {
+      throw badRequest("Quick add needs a line.");
+    }
+    const parsed = parseQuickAdd(req.line, {
+      today: this.today(),
+      projects: reads.allProjects(this.db),
+      stages: this.db
+        .all<Record<string, string>>(
+          "SELECT id, project_id, name FROM stages ORDER BY sort_order",
+        )
+        .map((r) => ({ id: r.id, projectId: r.project_id, name: r.name })),
+      people: reads.allPeople(this.db),
+      defaultProjectId: req.projectId ?? null,
+    });
+    if (req.dryRun) return { parsed };
+    if (!parsed.title)
+      throw badRequest("Nothing left for a title after reading the line.");
+    const projectId = parsed.projectId ?? req.projectId;
+    const stageId =
+      parsed.stageId ??
+      (parsed.projectId && parsed.projectId !== req.projectId
+        ? null
+        : req.stageId);
+    const task = this.createTask(
+      {
+        title: parsed.title,
+        projectId,
+        stageId: stageId ?? null,
+        parentId: req.parentId ?? null,
+        dueDate: parsed.dueDate,
+        dueTime: parsed.dueTime,
+        handles: parsed.people.map((p) => p.handle),
+        attachments: parsed.attachments,
+      },
+      actor,
+    );
+    return { parsed, task };
+  }
+
+  updateTask(
+    id: ID,
+    patch: UpdateTaskRequest,
+    actor: Actor = "user",
+  ): TaskView {
+    this.mutate(actor, (tx) => updateTask(tx, id, patch));
+    return this.taskView(id);
+  }
+
+  completeTask(id: ID, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => completeTask(tx, id));
+    return this.taskView(id);
+  }
+
+  reopenTask(id: ID, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => reopenTask(tx, id));
+    return this.taskView(id);
+  }
+
+  postponeTask(id: ID, req: PostponeRequest, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => postponeTask(tx, id, req));
+    return this.taskView(id);
+  }
+
+  moveTask(id: ID, req: MoveTaskRequest, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => moveTask(tx, id, req));
+    return this.taskView(id);
+  }
+
+  deleteTask(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => deleteTask(tx, id));
+  }
+
+  addPeople(id: ID, req: AddPeopleRequest, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => addPeople(tx, id, req));
+    return this.taskView(id);
+  }
+
+  removePerson(taskId: ID, personId: ID, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => removePerson(tx, taskId, personId));
+    return this.taskView(taskId);
+  }
+
+  addTaskAttachment(
+    taskId: ID,
+    input: AttachmentInput,
+    actor: Actor = "user",
+  ): Attachment {
+    return this.mutate(actor, (tx) => addTaskAttachment(tx, taskId, input));
+  }
+
+  removeAttachment(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => removeAttachment(tx, id));
+  }
+
+  addComment(taskId: ID, text: unknown, actor: Actor = "user"): Comment {
+    return this.mutate(actor, (tx) => addComment(tx, taskId, text));
+  }
+
+  bulk(req: BulkRequest, actor: Actor = "user"): ID[] {
+    return this.mutate(actor, (tx) => bulk(tx, req));
+  }
+
+  /* -------------------------------- people ------------------------------ */
+
+  createPerson(req: CreatePersonRequest, actor: Actor = "user"): Person {
+    return this.mutate(actor, (tx) => createPerson(tx, req));
+  }
+
+  updatePerson(
+    id: ID,
+    patch: UpdatePersonRequest,
+    actor: Actor = "user",
+  ): Person {
+    return this.mutate(actor, (tx) => updatePerson(tx, id, patch));
+  }
+
+  deletePerson(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => deletePerson(tx, id));
+  }
+
+  /* ------------------------------ templates ----------------------------- */
+
+  createTemplate(req: CreateTemplateRequest, actor: Actor = "user"): Template {
+    return this.mutate(actor, (tx) => createTemplate(tx, req));
+  }
+
+  updateTemplate(
+    id: ID,
+    patch: UpdateTemplateRequest,
+    actor: Actor = "user",
+  ): Template {
+    return this.mutate(actor, (tx) => updateTemplate(tx, id, patch));
+  }
+
+  deleteTemplate(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => deleteTemplate(tx, id));
+  }
+
+  applyTemplate(
+    templateId: ID,
+    req: ApplyTemplateRequest,
+    actor: Actor = "user",
+  ): ApplyTemplateResponse {
+    return this.mutate(actor, (tx) => applyTemplate(tx, templateId, req));
+  }
+
+  createProjectFromTemplate(
+    templateId: ID,
+    req: CreateProjectFromTemplateRequest,
+    actor: Actor = "user",
+  ): ApplyTemplateResponse {
+    return this.mutate(actor, (tx) =>
+      createProjectFromTemplate(tx, templateId, req),
+    );
+  }
+
+  saveTemplateFromProject(
+    projectId: ID,
+    req: SaveTemplateRequest,
+    actor: Actor = "user",
+  ): Template {
+    return this.mutate(actor, (tx) =>
+      saveTemplateFromProject(tx, projectId, req),
+    );
+  }
+
+  /* --------------------------- import, backup --------------------------- */
+
+  /** Import the Google Doc's Markdown. Dry run (the default) writes nothing. */
+  importMarkdown(
+    markdown: unknown,
+    options: { dryRun?: boolean; actor?: Actor } = {},
+  ): ImportReport {
+    if (typeof markdown !== "string" || !markdown.trim())
+      throw badRequest("markdown must be non-empty text.");
+    if (markdown.length > 5_000_000)
+      throw badRequest("That document is too large (max 5 MB).");
+    const dryRun = options.dryRun ?? true;
+    const actor = options.actor ?? "import";
+    const plan = parseGoogleDocMarkdown(markdown, { now: this.clock() });
+    return dryRun
+      ? this.dryRun(actor, (tx) => applyImportPlan(tx, plan, true))
+      : this.mutate(actor, (tx) => applyImportPlan(tx, plan, false));
+  }
+
+  restoreBackup(file: unknown, actor: Actor = "user"): Record<string, number> {
+    const counts = this.mutate(actor, (tx) => restoreBackup(tx, file));
+    this.seed();
+    return counts;
+  }
+
+  /* ------------------------------- settings ----------------------------- */
+
+  updateSettings(patch: SettingsPatch, actor: Actor = "user"): Settings {
+    return this.mutate(actor, (tx) => {
+      const next = applySettingsPatch(readSettings(tx.db), patch);
+      writeSettings(tx.db, next);
+      tx.touch("settings");
+      return next;
+    });
+  }
+
+  /* ---------------------------- notifications --------------------------- */
+
+  /** Store a notification unless it exists already. Returns it, or null. */
+  addNotification(n: NewNotification): Notification | null {
+    return this.mutate("user", (tx) => {
+      const row = insertNotification(tx.db, n, tx.newId(), tx.nowIso);
+      if (row) tx.touch("notifications");
+      return row;
+    });
+  }
+
+  undeliveredNotifications(): Notification[] {
+    return listNotifications(this.db, { undelivered: true, limit: 1000 });
+  }
+
+  markNotificationDelivered(id: ID): void {
+    this.mutate("user", (tx) => {
+      markDelivered(tx.db, id, tx.nowIso);
+      tx.touch("notifications");
+    });
+  }
+
+  markNotificationRead(id: ID): boolean {
+    return this.mutate("user", (tx) => {
+      const ok = markRead(tx.db, id, tx.nowIso);
+      if (ok) tx.touch("notifications");
+      return ok;
+    });
+  }
+
+  markAllNotificationsRead(): number {
+    return this.mutate("user", (tx) => {
+      const n = markAllRead(tx.db, tx.nowIso);
+      if (n) tx.touch("notifications");
+      return n;
+    });
+  }
+
+  close(): void {
+    this.db.close();
+  }
+}

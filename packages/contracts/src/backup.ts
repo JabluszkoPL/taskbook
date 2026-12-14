@@ -1,0 +1,76 @@
+/**
+ * The JSON backup format: every table as domain records. The MCP token is
+ * never part of it. `GET /api/backup` returns one; `POST /api/backup/restore`
+ * replaces all data with one; the host writes one a day into
+ * `<dataDir>/backups/` (14 kept).
+ */
+import type {
+  Attachment,
+  Comment,
+  HistoryEvent,
+  ID,
+  Notification,
+  Person,
+  Project,
+  Settings,
+  Stage,
+  Task,
+  Template,
+} from "@taskbook/core";
+
+export const BACKUP_FORMAT = "taskbook-backup";
+export const BACKUP_VERSION = 1;
+
+export interface TaskPersonLink {
+  taskId: ID;
+  personId: ID;
+}
+
+export interface BackupData {
+  projects: Project[];
+  stages: Stage[];
+  tasks: Task[];
+  people: Person[];
+  taskPeople: TaskPersonLink[];
+  attachments: Attachment[];
+  comments: Comment[];
+  history: HistoryEvent[];
+  templates: Template[];
+  notifications: Notification[];
+  settings: Settings;
+}
+
+export interface BackupFile {
+  format: typeof BACKUP_FORMAT;
+  version: typeof BACKUP_VERSION;
+  exportedAt: string;
+  appVersion: string;
+  schemaVersion: number;
+  data: BackupData;
+}
+
+/** Null when `value` looks like a backup this version can restore. */
+export function checkBackup(value: unknown): string | null {
+  if (typeof value !== "object" || value === null) return "Not a backup file.";
+  const v = value as Record<string, unknown>;
+  if (v.format !== BACKUP_FORMAT) return "Not a Taskbook backup (format).";
+  if (v.version !== BACKUP_VERSION)
+    return `Unsupported backup version ${String(v.version)}.`;
+  const d = v.data as Record<string, unknown> | undefined;
+  if (typeof d !== "object" || d === null) return "Backup has no data.";
+  for (const key of [
+    "projects",
+    "stages",
+    "tasks",
+    "people",
+    "taskPeople",
+    "attachments",
+    "comments",
+    "history",
+    "templates",
+    "notifications",
+  ]) {
+    if (!Array.isArray(d[key])) return `Backup data.${key} must be a list.`;
+  }
+  return null;
+}

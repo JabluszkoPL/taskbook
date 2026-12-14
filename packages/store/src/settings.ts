@@ -1,0 +1,121 @@
+/**
+ * Settings, one row per top-level key, JSON values merged over the defaults
+ * so a key added in a later version reads its default from an older
+ * database. The MCP token is not a setting: the host keeps it in its own
+ * file (see packages/host/src/mcpToken.ts).
+ */
+import type { SettingsPatch } from "@taskbook/contracts";
+import {
+  DEFAULT_SETTINGS,
+  isClockTime,
+  type Appearance,
+  type Settings,
+} from "@taskbook/core";
+import { badRequest } from "./context";
+import type { SqliteDriver } from "./driver";
+
+const KEYS = Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[];
+
+export function readSettings(db: SqliteDriver): Settings {
+  const stored = new Map<string, unknown>();
+  for (const r of db.all<{ key: string; value: string }>(
+    "SELECT key, value FROM settings",
+  )) {
+    try {
+      stored.set(r.key, JSON.parse(r.value));
+    } catch {
+      // A mangled value reads as its default.
+    }
+  }
+  const out = structuredClone(DEFAULT_SETTINGS) as unknown as Record<
+    string,
+    unknown
+  >;
+  for (const key of KEYS) {
+    const v = stored.get(key);
+    if (v === undefined) continue;
+    const def = DEFAULT_SETTINGS[key];
+    if (typeof def === "object" && def !== null) {
+      if (typeof v === "object" && v !== null)
+        out[key] = { ...def, ...(v as object) };
+    } else if (typeof v === typeof def) {
+      out[key] = v;
+    }
+  }
+  return out as unknown as Settings;
+}
+
+function bool(v: unknown, field: string): boolean {
+  if (typeof v !== "boolean")
+    throw badRequest(`${field} must be true or false.`);
+  return v;
+}
+
+/** The settings after `patch`, validated. Unknown keys are refused. */
+export function applySettingsPatch(
+  current: Settings,
+  patch: SettingsPatch,
+): Settings {
+  if (typeof patch !== "object" || patch === null)
+    throw badRequest("Body must be an object.");
+  const next = structuredClone(current);
+  for (const [key, value] of Object.entries(patch)) {
+    switch (key) {
+      case "appearance":
+        if (!["system", "light", "dark"].includes(value as string)) {
+          throw badRequest("appearance must be system, light or dark.");
+        }
+        next.appearance = value as Appearance;
+        break;
+      case "openAtLogin":
+        next.openAtLogin = bool(value, "openAtLogin");
+        break;
+      case "notifications": {
+        if (typeof value !== "object" || value === null)
+          throw badRequest("notifications must be an object.");
+        for (const [k, v] of Object.entries(value)) {
+          if (k === "digestTime") {
+            if (!isClockTime(v))
+              throw badRequest("notifications.digestTime must be HH:MM.");
+            next.notifications.digestTime = v;
+          } else if (
+            k === "due" ||
+            k === "reminder" ||
+            k === "digest" ||
+            k === "quietWeekends"
+          ) {
+            next.notifications[k] = bool(v, `notifications.${k}`);
+          } else {
+            throw badRequest(`notifications.${k} is not a setting.`);
+          }
+        }
+        break;
+      }
+      case "mcp": {
+        if (typeof value !== "object" || value === null)
+          throw badRequest("mcp must be an object.");
+        for (const [k, v] of Object.entries(value)) {
+          if (k === "enabled" || k === "allowWrites")
+            next.mcp[k] = bool(v, `mcp.${k}`);
+          else
+            throw badRequest(
+              `mcp.${k} is not a setting (the token has its own endpoint).`,
+            );
+        }
+        break;
+      }
+      default:
+        throw badRequest(`${key} is not a setting.`);
+    }
+  }
+  return next;
+}
+
+export function writeSettings(db: SqliteDriver, settings: Settings): void {
+  for (const key of KEYS) {
+    db.run(
+      "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      [key, JSON.stringify(settings[key])],
+    );
+  }
+}

@@ -1,0 +1,65 @@
+/**
+ * Live events, sent over Server-Sent Events at `GET /api/events`.
+ *
+ * Wire format: one `event: <type>` line and one `data: <json>` line per
+ * event, a blank line after. A comment line (`: ping`) is sent every 25 s to
+ * keep the connection open. EventSource reconnects on its own; after a
+ * reconnect the client should refetch what it shows (events are not
+ * replayed).
+ */
+import type { Actor, ID, Notification, Settings } from "@taskbook/core";
+
+/** What kind of data a change touched; the client refetches those. */
+export type ChangeEntity =
+  | "projects"
+  | "tasks"
+  | "people"
+  | "templates"
+  | "history"
+  | "notifications"
+  | "settings";
+
+/** A committed change (from the UI, MCP, an import or a restore). */
+export interface ChangeEvent {
+  type: "change";
+  actor: Actor;
+  entities: ChangeEntity[];
+  /** Tasks created, changed or deleted. */
+  taskIds: ID[];
+  /** Projects whose content or header changed. */
+  projectIds: ID[];
+  at: string;
+}
+
+export interface HelloEvent {
+  type: "hello";
+  version: string;
+  at: string;
+}
+
+/** A notification just fired; the page may show it with the Notification API. */
+export interface NotificationEvent {
+  type: "notification";
+  notification: Notification;
+}
+
+/** Open this task in the window (a notification was clicked, or MCP asked). */
+export interface OpenTaskEvent {
+  type: "open_task";
+  taskId: ID;
+}
+
+export interface SettingsEvent {
+  type: "settings";
+  settings: Settings;
+}
+
+export type LiveEvent =
+  HelloEvent | ChangeEvent | NotificationEvent | OpenTaskEvent | SettingsEvent;
+
+export type LiveEventType = LiveEvent["type"];
+
+/** Frame one event for the wire. */
+export function encodeSse(event: LiveEvent): string {
+  return `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`;
+}

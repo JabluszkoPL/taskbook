@@ -1,0 +1,120 @@
+/**
+ * What the API returns: domain records from @taskbook/core plus the derived
+ * fields a screen needs (people, attachments, counts), so the web app never
+ * has to join anything itself.
+ */
+import type {
+  Agenda,
+  Attachment,
+  ClockTime,
+  Comment,
+  HistoryEvent,
+  ID,
+  IsoDate,
+  Person,
+  Project,
+  Settings,
+  Stage,
+  Task,
+  TemplateKind,
+} from "@taskbook/core";
+
+/** A task with what a row or card shows. */
+export interface TaskView extends Task {
+  /** People linked to the task, in the order they were added. */
+  personIds: ID[];
+  attachments: Attachment[];
+  subtaskCount: number;
+  subtaskDoneCount: number;
+  commentCount: number;
+}
+
+/** Everything the task detail panel shows. */
+export interface TaskDetail {
+  task: TaskView;
+  project: Project;
+  stage: Stage | null;
+  /** The parent when this is a subtask. */
+  parent: TaskView | null;
+  subtasks: TaskView[];
+  people: Person[];
+  /** Oldest first. */
+  comments: Comment[];
+  /** Newest first. */
+  history: HistoryEvent[];
+}
+
+export interface ProjectCounts {
+  /** Every task, subtasks included. */
+  total: number;
+  /** todo + doing + waiting. */
+  open: number;
+  overdue: number;
+  dueToday: number;
+  done: number;
+}
+
+export interface NextDue {
+  taskId: ID;
+  title: string;
+  dueDate: IsoDate;
+  dueTime: ClockTime | null;
+}
+
+/** A project card / header: the project, its stages and links, and counts. */
+export interface ProjectView extends Project {
+  /** Ordered. */
+  stages: Stage[];
+  /** Attachments on the project itself (Confluence, Jira epic, Slack...). */
+  links: Attachment[];
+  counts: ProjectCounts;
+  /** The earliest open dated task, or null. */
+  nextDue: NextDue | null;
+}
+
+export interface PersonView extends Person {
+  openTaskCount: number;
+}
+
+export interface PersonDetail {
+  person: PersonView;
+  /** Open tasks, by due date. */
+  openTasks: TaskView[];
+}
+
+export interface TemplateSummary {
+  id: ID;
+  name: string;
+  description: string;
+  kind: TemplateKind;
+  stageCount: number;
+  /** Tasks the template creates, subtasks included. */
+  taskCount: number;
+  updatedAt: string;
+}
+
+export type AgendaView = Agenda<TaskView> & { days: number };
+
+export interface SearchResults {
+  tasks: TaskView[];
+  projects: ProjectView[];
+  people: PersonView[];
+}
+
+/** The first call the web app makes. */
+export interface Bootstrap {
+  version: string;
+  today: IsoDate;
+  projects: ProjectView[];
+  people: PersonView[];
+  templates: TemplateSummary[];
+  settings: Settings;
+  unreadNotifications: number;
+}
+
+export interface HistoryPage {
+  /** Newest first. */
+  events: HistoryEvent[];
+  /** Pass as `before` for the next (older) page; null when there is none. */
+  nextBefore: number | null;
+}

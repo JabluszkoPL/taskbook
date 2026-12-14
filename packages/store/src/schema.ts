@@ -1,0 +1,213 @@
+/**
+ * Schema and migrations.
+ *
+ * Migrations are append-only and driven by SQLite's `user_version`. Never
+ * edit a shipped migration: a database created by an older build replays
+ * exactly these statements in order. Add a new entry instead.
+ *
+ * Conventions: ids are TEXT, calendar dates `YYYY-MM-DD` TEXT, instants ISO
+ * TEXT, booleans INTEGER 0/1, nested values (recurrence, template stages,
+ * history before/after) JSON TEXT.
+ */
+import type { SqliteDriver } from "./driver";
+
+export interface Migration {
+  version: number;
+  name: string;
+  up: string;
+}
+
+const V1 = `
+CREATE TABLE meta (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
+);
+
+CREATE TABLE projects (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  color       TEXT NOT NULL DEFAULT '',
+  emoji       TEXT NOT NULL DEFAULT '',
+  description TEXT NOT NULL DEFAULT '',
+  status      TEXT NOT NULL DEFAULT 'active',
+  is_inbox    INTEGER NOT NULL DEFAULT 0,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE UNIQUE INDEX idx_projects_one_inbox ON projects(is_inbox) WHERE is_inbox = 1;
+
+CREATE TABLE stages (
+  id         TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  name       TEXT NOT NULL,
+  note       TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_stages_project ON stages(project_id);
+
+CREATE TABLE tasks (
+  id                 TEXT PRIMARY KEY,
+  project_id         TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  stage_id           TEXT REFERENCES stages(id) ON DELETE SET NULL,
+  parent_id          TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  title              TEXT NOT NULL,
+  notes              TEXT NOT NULL DEFAULT '',
+  status             TEXT NOT NULL DEFAULT 'todo',
+  due_date           TEXT,
+  due_time           TEXT,
+  reminder_at        TEXT,
+  recurrence         TEXT,
+  next_occurrence_id TEXT,
+  sort_order         INTEGER NOT NULL DEFAULT 0,
+  created_at         TEXT NOT NULL,
+  updated_at         TEXT NOT NULL,
+  completed_at       TEXT
+);
+CREATE INDEX idx_tasks_project ON tasks(project_id);
+CREATE INDEX idx_tasks_stage ON tasks(stage_id);
+CREATE INDEX idx_tasks_parent ON tasks(parent_id);
+CREATE INDEX idx_tasks_due ON tasks(due_date);
+
+CREATE TABLE people (
+  id           TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  handle       TEXT NOT NULL UNIQUE,
+  slack_handle TEXT NOT NULL DEFAULT '',
+  email        TEXT NOT NULL DEFAULT '',
+  note         TEXT NOT NULL DEFAULT '',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL
+);
+
+CREATE TABLE task_people (
+  task_id   TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  person_id TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  position  INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (task_id, person_id)
+);
+CREATE INDEX idx_task_people_person ON task_people(person_id);
+
+CREATE TABLE attachments (
+  id         TEXT PRIMARY KEY,
+  task_id    TEXT REFERENCES tasks(id) ON DELETE CASCADE,
+  project_id TEXT REFERENCES projects(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL,
+  url        TEXT NOT NULL DEFAULT '',
+  title      TEXT NOT NULL DEFAULT '',
+  channel    TEXT NOT NULL DEFAULT '',
+  author     TEXT NOT NULL DEFAULT '',
+  quote      TEXT NOT NULL DEFAULT '',
+  key        TEXT NOT NULL DEFAULT '',
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  CHECK ((task_id IS NULL) <> (project_id IS NULL))
+);
+CREATE INDEX idx_attachments_task ON attachments(task_id);
+CREATE INDEX idx_attachments_project ON attachments(project_id);
+
+CREATE TABLE comments (
+  id         TEXT PRIMARY KEY,
+  task_id    TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  text       TEXT NOT NULL,
+  actor      TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX idx_comments_task ON comments(task_id);
+
+-- Append-only. No foreign keys: history outlives what it describes.
+CREATE TABLE history (
+  seq         INTEGER PRIMARY KEY AUTOINCREMENT,
+  id          TEXT NOT NULL UNIQUE,
+  at          TEXT NOT NULL,
+  actor       TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  entity      TEXT NOT NULL,
+  entity_id   TEXT,
+  project_id  TEXT,
+  task_id     TEXT,
+  summary     TEXT NOT NULL,
+  before_json TEXT,
+  after_json  TEXT
+);
+CREATE INDEX idx_history_project ON history(project_id, seq);
+CREATE INDEX idx_history_task ON history(task_id, seq);
+CREATE INDEX idx_history_at ON history(at);
+
+CREATE TABLE templates (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
+  kind        TEXT NOT NULL,
+  stages_json TEXT NOT NULL DEFAULT '[]',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+-- One row per notification that fired or will fire. dedupe_key makes a
+-- restart (or two ticks) unable to create the same notification twice.
+CREATE TABLE notifications (
+  id           TEXT PRIMARY KEY,
+  task_id      TEXT,
+  kind         TEXT NOT NULL,
+  title        TEXT NOT NULL,
+  body         TEXT NOT NULL DEFAULT '',
+  fire_at      TEXT NOT NULL,
+  delivered_at TEXT,
+  read_at      TEXT,
+  created_at   TEXT NOT NULL,
+  dedupe_key   TEXT NOT NULL UNIQUE
+);
+CREATE INDEX idx_notifications_fire ON notifications(fire_at);
+
+CREATE TABLE settings (
+  key   TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`;
+
+export const MIGRATIONS: Migration[] = [
+  { version: 1, name: "initial", up: V1 },
+];
+
+export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;
+
+/** Bring the database up to {@link SCHEMA_VERSION}. Returns the version. */
+export function migrate(
+  db: SqliteDriver,
+  migrations: readonly Migration[] = MIGRATIONS,
+): number {
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA foreign_keys = ON;");
+  const row = db.get<{ user_version: number }>("PRAGMA user_version;");
+  let current = Number(row?.user_version ?? 0);
+  const latest = migrations[migrations.length - 1]?.version ?? 0;
+  if (current > latest) {
+    throw new Error(
+      `This database was written by a newer Taskbook (schema ${current}, this build knows ${latest}).`,
+    );
+  }
+  for (const m of migrations) {
+    if (m.version <= current) continue;
+    db.transaction(() => {
+      db.exec(m.up);
+      // PRAGMA can't be parameterised, and m.version is a literal from this file.
+      db.exec(`PRAGMA user_version = ${Number(m.version)};`);
+    });
+    current = m.version;
+  }
+  return current;
+}
+
+export function getMeta(db: SqliteDriver, key: string): string | null {
+  const row = db.get<{ v: string }>("SELECT v FROM meta WHERE k = ?", [key]);
+  return row?.v ?? null;
+}
+
+export function setMeta(db: SqliteDriver, key: string, value: string): void {
+  db.run(
+    "INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+    [key, value],
+  );
+}

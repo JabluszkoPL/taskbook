@@ -1,0 +1,348 @@
+/**
+ * Request bodies and query parameters, one per endpoint. See docs/API.md for
+ * the endpoint list. Optional fields are left out to keep a value; `null`
+ * clears a nullable one.
+ */
+import type {
+  AttachmentData,
+  ClockTime,
+  ID,
+  ImportPlan,
+  IsoDate,
+  LocalDateTime,
+  Notification,
+  PostponeBy,
+  ProjectStatus,
+  QuickAddResult,
+  Recurrence,
+  Settings,
+  SkippedLine,
+  TaskSort,
+  TaskStatus,
+  TemplateKind,
+  TemplateStage,
+} from "@taskbook/core";
+import type { TaskView } from "./views";
+
+/* -------------------------------- projects -------------------------------- */
+
+export interface CreateProjectRequest {
+  name: string;
+  color?: string;
+  emoji?: string;
+  description?: string;
+  status?: ProjectStatus;
+  /** Stage names, in order. */
+  stages?: string[];
+}
+
+export interface UpdateProjectRequest {
+  name?: string;
+  color?: string;
+  emoji?: string;
+  description?: string;
+  status?: ProjectStatus;
+}
+
+/** Puts the listed ids first, in this order; others keep their order after. */
+export interface ReorderRequest {
+  ids: ID[];
+}
+
+export interface CreateStageRequest {
+  name: string;
+  note?: string;
+  /** Insert at this position (0 = first). Default: last. */
+  index?: number;
+}
+
+export interface UpdateStageRequest {
+  name?: string;
+  note?: string;
+}
+
+/* ------------------------------ attachments ------------------------------- */
+
+/**
+ * An attachment to add. Either `text` (a pasted URL, Jira key or `#channel`,
+ * auto-detected) or the fields themselves (`kind` optional: detected from
+ * `url` / `key` / `channel`).
+ */
+export interface AttachmentInput extends Partial<AttachmentData> {
+  text?: string;
+}
+
+/* --------------------------------- tasks ---------------------------------- */
+
+export interface CreateTaskRequest {
+  title: string;
+  notes?: string;
+  /** Default: Inbox (or the parent's project for a subtask). */
+  projectId?: ID;
+  stageId?: ID | null;
+  /** Makes it a subtask. Subtasks are one level deep. */
+  parentId?: ID | null;
+  status?: TaskStatus;
+  dueDate?: IsoDate | null;
+  /** Needs dueDate. */
+  dueTime?: ClockTime | null;
+  reminderAt?: LocalDateTime | null;
+  recurrence?: Recurrence | null;
+  personIds?: ID[];
+  /** Handles (with or without `@`); unknown ones create people. */
+  handles?: string[];
+  attachments?: AttachmentInput[];
+}
+
+export interface UpdateTaskRequest {
+  title?: string;
+  notes?: string;
+  status?: TaskStatus;
+  /** Moving to another project clears the stage unless stageId is given. */
+  projectId?: ID;
+  stageId?: ID | null;
+  parentId?: ID | null;
+  dueDate?: IsoDate | null;
+  dueTime?: ClockTime | null;
+  reminderAt?: LocalDateTime | null;
+  recurrence?: Recurrence | null;
+}
+
+export interface QuickAddRequest {
+  line: string;
+  /** The list quick add was opened in; `#project` in the line wins. */
+  projectId?: ID;
+  stageId?: ID | null;
+  parentId?: ID | null;
+  /** Parse only, create nothing. */
+  dryRun?: boolean;
+}
+
+export interface QuickAddResponse {
+  parsed: QuickAddResult;
+  /** Absent for a dry run. */
+  task?: TaskView;
+}
+
+export type PostponeRequest = PostponeBy & {
+  /** Saturday/Sunday results move to Monday. Default true. */
+  weekendAware?: boolean;
+};
+
+export interface MoveTaskRequest {
+  projectId?: ID;
+  /** null = no stage. Omitted = keep (or clear when the project changes). */
+  stageId?: ID | null;
+  /** Position among its new siblings (0 = first). Default: last. */
+  index?: number;
+}
+
+export interface AddPeopleRequest {
+  personIds?: ID[];
+  /** Handles or names; unknown handles create people. */
+  handles?: string[];
+}
+
+export interface AddCommentRequest {
+  text: string;
+}
+
+export type BulkRequest =
+  | { ids: ID[]; action: "postpone"; by: PostponeBy; weekendAware?: boolean }
+  | { ids: ID[]; action: "move"; projectId: ID; stageId?: ID | null }
+  | { ids: ID[]; action: "status"; status: TaskStatus }
+  | { ids: ID[]; action: "delete" };
+
+export interface BulkResponse {
+  /** Ids that were changed (or deleted). */
+  ids: ID[];
+}
+
+/** Query string of GET /api/tasks. Lists are comma-separated. */
+export interface TaskListQuery {
+  project?: ID;
+  /** A stage id, or `none` for tasks without a stage. */
+  stage?: ID | "none";
+  /** Comma-separated statuses. */
+  status?: string;
+  person?: ID;
+  dueBefore?: IsoDate;
+  dueAfter?: IsoDate;
+  overdue?: "true" | "false";
+  hasDue?: "true" | "false";
+  text?: string;
+  includeDone?: "true" | "false";
+  /** A parent id, or `none` for top-level tasks only. */
+  parent?: ID | "none";
+  sort?: TaskSort;
+  limit?: string;
+}
+
+/* --------------------------------- people --------------------------------- */
+
+export interface CreatePersonRequest {
+  name: string;
+  /** Default: made from the name. */
+  handle?: string;
+  slackHandle?: string;
+  email?: string;
+  note?: string;
+}
+
+export type UpdatePersonRequest = Partial<CreatePersonRequest>;
+
+/* -------------------------------- templates ------------------------------- */
+
+export interface CreateTemplateRequest {
+  name: string;
+  description?: string;
+  kind: TemplateKind;
+  stages: TemplateStage[];
+}
+
+export type UpdateTemplateRequest = Partial<CreateTemplateRequest>;
+
+export interface ApplyTemplateRequest {
+  projectId: ID;
+  /** Put every task into this stage; otherwise stages are matched by name or created. */
+  stageId?: ID | null;
+  anchorDate: IsoDate;
+}
+
+export interface CreateProjectFromTemplateRequest {
+  anchorDate: IsoDate;
+  /** Default: the template's name. */
+  name?: string;
+  color?: string;
+  emoji?: string;
+  description?: string;
+}
+
+export interface ApplyTemplateResponse {
+  projectId: ID;
+  /** Stages created or reused, in template order. */
+  stageIds: ID[];
+  /** Tasks created, subtasks included. */
+  taskIds: ID[];
+}
+
+export interface SaveTemplateRequest {
+  name: string;
+  description?: string;
+  /** Offsets are counted from this date. */
+  anchorDate: IsoDate;
+  /** Only this stage (a `stage` template); default the whole project. */
+  stageId?: ID | null;
+  /** Include done tasks. Default true. Cancelled tasks are never included. */
+  includeDone?: boolean;
+}
+
+/* --------------------------------- history -------------------------------- */
+
+/** Query string of GET /api/history. */
+export interface HistoryQuery {
+  project?: ID;
+  task?: ID;
+  /** ISO instant or YYYY-MM-DD (Warsaw). */
+  since?: string;
+  until?: string;
+  /** Only events with seq lower than this (paging). */
+  before?: string;
+  limit?: string;
+}
+
+/* ------------------------------ notifications ----------------------------- */
+
+export interface NotificationList {
+  /** Newest first. */
+  notifications: Notification[];
+  unread: number;
+}
+
+/* -------------------------------- settings -------------------------------- */
+
+export type SettingsPatch = {
+  [K in keyof Settings]?: Settings[K] extends object
+    ? Partial<Settings[K]>
+    : Settings[K];
+};
+
+export interface McpInfo {
+  enabled: boolean;
+  allowWrites: boolean;
+  /** `http://127.0.0.1:5291/mcp` */
+  url: string;
+  token: string;
+  /** Ready-to-copy setup for each client. */
+  setup: {
+    claudeCode: string;
+    codex: string;
+    json: string;
+  };
+}
+
+/* --------------------------------- import --------------------------------- */
+
+export interface ImportMarkdownRequest {
+  markdown: string;
+  /** Default true: report what would happen without writing. */
+  dryRun?: boolean;
+}
+
+export interface ImportProjectReport {
+  name: string;
+  /** False when it merged into an existing project of that name. */
+  created: boolean;
+  archived: boolean;
+  newStages: number;
+  newTasks: number;
+  /** Already there with the same title and due date: not imported again. */
+  existingTasks: number;
+}
+
+export interface ImportReport {
+  dryRun: boolean;
+  /** What the document contains. */
+  parsed: ImportPlan["counts"];
+  created: {
+    projects: number;
+    stages: number;
+    tasks: number;
+    attachments: number;
+    people: number;
+  };
+  existingTasks: number;
+  projects: ImportProjectReport[];
+  skipped: SkippedLine[];
+}
+
+/* --------------------------------- backup --------------------------------- */
+
+export interface SnapshotInfo {
+  file: string;
+  date: IsoDate;
+  bytes: number;
+}
+
+export interface RestoreResponse {
+  counts: Record<string, number>;
+}
+
+/* --------------------------------- errors --------------------------------- */
+
+export type ApiErrorCode =
+  "bad_request" | "not_found" | "conflict" | "forbidden" | "internal";
+
+/** Every non-2xx JSON response. */
+export interface ApiError {
+  error: {
+    code: ApiErrorCode;
+    message: string;
+  };
+}
+
+export interface Health {
+  ok: true;
+  version: string;
+  schemaVersion: number;
+}

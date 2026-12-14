@@ -1,0 +1,256 @@
+/**
+ * Row <-> domain mapping. Every column name lives here and in schema.ts
+ * only; the rest of the store works with domain records.
+ */
+import type {
+  Actor,
+  Attachment,
+  AttachmentKind,
+  Comment,
+  HistoryEntity,
+  HistoryEvent,
+  HistoryKind,
+  Notification,
+  NotificationKind,
+  Person,
+  Project,
+  ProjectStatus,
+  Recurrence,
+  Stage,
+  Task,
+  TaskStatus,
+  Template,
+  TemplateKind,
+} from "@taskbook/core";
+import type { SqlValue } from "./driver";
+
+type Row = Record<string, SqlValue>;
+
+const s = (v: SqlValue | undefined): string =>
+  v === null || v === undefined ? "" : String(v);
+const sn = (v: SqlValue | undefined): string | null =>
+  v === null || v === undefined ? null : String(v);
+const n = (v: SqlValue | undefined): number => Number(v ?? 0);
+
+function json<T>(v: SqlValue | undefined, fallback: T): T {
+  if (v === null || v === undefined || v === "") return fallback;
+  try {
+    return JSON.parse(String(v)) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function toJson(value: unknown): string | null {
+  return value === undefined || value === null ? null : JSON.stringify(value);
+}
+
+export function projectFromRow(r: Row): Project {
+  return {
+    id: s(r.id),
+    name: s(r.name),
+    color: s(r.color),
+    emoji: s(r.emoji),
+    description: s(r.description),
+    status: s(r.status) as ProjectStatus,
+    isInbox: n(r.is_inbox) === 1,
+    sortOrder: n(r.sort_order),
+    createdAt: s(r.created_at),
+    updatedAt: s(r.updated_at),
+  };
+}
+
+export function projectParams(p: Project): SqlValue[] {
+  return [
+    p.id,
+    p.name,
+    p.color,
+    p.emoji,
+    p.description,
+    p.status,
+    p.isInbox ? 1 : 0,
+    p.sortOrder,
+    p.createdAt,
+    p.updatedAt,
+  ];
+}
+export const PROJECT_INSERT =
+  "INSERT INTO projects (id, name, color, emoji, description, status, is_inbox, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+export function stageFromRow(r: Row): Stage {
+  return {
+    id: s(r.id),
+    projectId: s(r.project_id),
+    name: s(r.name),
+    note: s(r.note),
+    sortOrder: n(r.sort_order),
+  };
+}
+
+export function taskFromRow(r: Row): Task {
+  return {
+    id: s(r.id),
+    projectId: s(r.project_id),
+    stageId: sn(r.stage_id),
+    parentId: sn(r.parent_id),
+    title: s(r.title),
+    notes: s(r.notes),
+    status: s(r.status) as TaskStatus,
+    dueDate: sn(r.due_date),
+    dueTime: sn(r.due_time),
+    reminderAt: sn(r.reminder_at),
+    recurrence: json<Recurrence | null>(r.recurrence, null),
+    sortOrder: n(r.sort_order),
+    createdAt: s(r.created_at),
+    updatedAt: s(r.updated_at),
+    completedAt: sn(r.completed_at),
+  };
+}
+
+export const TASK_INSERT =
+  "INSERT INTO tasks (id, project_id, stage_id, parent_id, title, notes, status, due_date, due_time, reminder_at, recurrence, sort_order, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+export function taskParams(t: Task): SqlValue[] {
+  return [
+    t.id,
+    t.projectId,
+    t.stageId,
+    t.parentId,
+    t.title,
+    t.notes,
+    t.status,
+    t.dueDate,
+    t.dueTime,
+    t.reminderAt,
+    toJson(t.recurrence),
+    t.sortOrder,
+    t.createdAt,
+    t.updatedAt,
+    t.completedAt,
+  ];
+}
+
+export const TASK_UPDATE =
+  "UPDATE tasks SET project_id = ?, stage_id = ?, parent_id = ?, title = ?, notes = ?, status = ?, due_date = ?, due_time = ?, reminder_at = ?, recurrence = ?, sort_order = ?, updated_at = ?, completed_at = ? WHERE id = ?";
+
+export function taskUpdateParams(t: Task): SqlValue[] {
+  return [
+    t.projectId,
+    t.stageId,
+    t.parentId,
+    t.title,
+    t.notes,
+    t.status,
+    t.dueDate,
+    t.dueTime,
+    t.reminderAt,
+    toJson(t.recurrence),
+    t.sortOrder,
+    t.updatedAt,
+    t.completedAt,
+    t.id,
+  ];
+}
+
+export function personFromRow(r: Row): Person {
+  return {
+    id: s(r.id),
+    name: s(r.name),
+    handle: s(r.handle),
+    slackHandle: s(r.slack_handle),
+    email: s(r.email),
+    note: s(r.note),
+    createdAt: s(r.created_at),
+    updatedAt: s(r.updated_at),
+  };
+}
+
+export function attachmentFromRow(r: Row): Attachment {
+  return {
+    id: s(r.id),
+    taskId: sn(r.task_id),
+    projectId: sn(r.project_id),
+    kind: s(r.kind) as AttachmentKind,
+    url: s(r.url),
+    title: s(r.title),
+    channel: s(r.channel),
+    author: s(r.author),
+    quote: s(r.quote),
+    key: s(r.key),
+    sortOrder: n(r.sort_order),
+    createdAt: s(r.created_at),
+  };
+}
+
+export const ATTACHMENT_INSERT =
+  "INSERT INTO attachments (id, task_id, project_id, kind, url, title, channel, author, quote, key, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+export function attachmentParams(a: Attachment): SqlValue[] {
+  return [
+    a.id,
+    a.taskId,
+    a.projectId,
+    a.kind,
+    a.url,
+    a.title,
+    a.channel,
+    a.author,
+    a.quote,
+    a.key,
+    a.sortOrder,
+    a.createdAt,
+  ];
+}
+
+export function commentFromRow(r: Row): Comment {
+  return {
+    id: s(r.id),
+    taskId: s(r.task_id),
+    text: s(r.text),
+    actor: s(r.actor) as Actor,
+    createdAt: s(r.created_at),
+  };
+}
+
+export function historyFromRow(r: Row): HistoryEvent {
+  return {
+    id: s(r.id),
+    seq: n(r.seq),
+    at: s(r.at),
+    actor: s(r.actor) as Actor,
+    kind: s(r.kind) as HistoryKind,
+    entity: s(r.entity) as HistoryEntity,
+    entityId: sn(r.entity_id),
+    projectId: sn(r.project_id),
+    taskId: sn(r.task_id),
+    summary: s(r.summary),
+    before: json<unknown>(r.before_json, null),
+    after: json<unknown>(r.after_json, null),
+  };
+}
+
+export function templateFromRow(r: Row): Template {
+  return {
+    id: s(r.id),
+    name: s(r.name),
+    description: s(r.description),
+    kind: s(r.kind) as TemplateKind,
+    stages: json(r.stages_json, []),
+    createdAt: s(r.created_at),
+    updatedAt: s(r.updated_at),
+  };
+}
+
+export function notificationFromRow(r: Row): Notification {
+  return {
+    id: s(r.id),
+    taskId: sn(r.task_id),
+    kind: s(r.kind) as NotificationKind,
+    title: s(r.title),
+    body: s(r.body),
+    fireAt: s(r.fire_at),
+    deliveredAt: sn(r.delivered_at),
+    readAt: sn(r.read_at),
+    createdAt: s(r.created_at),
+  };
+}
