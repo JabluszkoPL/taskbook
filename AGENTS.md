@@ -9,6 +9,8 @@ reference for architecture and style is `~/Projects/planner-t3` (read-only).
 ```bash
 pnpm install
 pnpm dev:host      # host on :5291, data in ./.dev-data
+pnpm dev:desktop   # Electron (its own host on :5291) + Vite on :5290 when apps/web exists
+pnpm build:mac     # web build, then apps/desktop/release/Taskbook-<v>-universal.dmg
 pnpm test          # every package
 pnpm typecheck
 pnpm lint
@@ -24,7 +26,9 @@ packages/contracts  REST + SSE + backup types (docs/API.md)
 packages/store      SQLite behind SqliteDriver; append-only migrations
 packages/mcp        MCP protocol + tools over the store (docs/MCP.md)
 packages/host       HTTP: /api, /api/events, /mcp, static web, scheduler, backups
-apps/web, apps/desktop   not built yet
+apps/web            not built yet
+apps/desktop        Electron: startHost in the main process, window, menu-bar
+                    item, notifications, login item (electron/main.ts)
 ```
 
 - Dependencies point downward only: core, contracts <- store <- mcp <- host.
@@ -37,4 +41,7 @@ apps/web, apps/desktop   not built yet
   `Date` arithmetic.
 - Tests sit next to code. Fixtures are synthetic; never real doc content or
   personal data.
+- apps/desktop bundles main + preload with esbuild (`build.mjs`); its
+  decisions are pure functions in `electron/logic.ts`, tested. The page only
+  gets `window.taskbook = { isDesktop, version, setOpenAtLogin }`.
 - The MCP token lives only in `<dataDir>/mcp-token`, never in the database.
