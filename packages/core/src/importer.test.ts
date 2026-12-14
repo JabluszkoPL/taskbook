@@ -28,7 +28,7 @@ describe("Google Doc importer: the synthetic example", () => {
       tasks: 11,
       open: 6,
       done: 5,
-      attachments: 2,
+      attachments: 3,
     });
     expect(plan.skipped).toEqual([]);
   });
@@ -80,6 +80,13 @@ describe("Google Doc importer: the synthetic example", () => {
       {
         name: "Gate checklist",
         note: "2026-12-08\nDeck: [Gate deck](https://docs.google.com/presentation/d/abc/edit)",
+        links: [
+          expect.objectContaining({
+            kind: "link",
+            title: "Gate deck",
+            url: "https://docs.google.com/presentation/d/abc/edit",
+          }),
+        ],
       },
     ]);
     expect(task("Alpha", "Get the build for the squad playtest").stage).toBe(
@@ -193,5 +200,87 @@ describe("Google Doc importer: edge cases", () => {
       title: "Read and reply",
     });
     expect(plan.projects[0].tasks[0].attachments).toHaveLength(1);
+  });
+
+  // Regressions from review.
+  it("accepts a variation selector after the box", () => {
+    const plan = parse("# P\n☑\uFE0F done thing\n☐\uFE0F open thing");
+    expect(plan.projects[0].tasks.map((t) => [t.title, t.done])).toEqual([
+      ["done thing", true],
+      ["open thing", false],
+    ]);
+  });
+
+  it("reports duplicates in one document as skipped, per stage", () => {
+    const plan = parse(
+      "# P\n☐ a 📅 2026-12-11\n- note\n☐ a 📅 2026-12-11\n- dropped\n## S\n☐ a 📅 2026-12-11",
+    );
+    expect(
+      plan.projects[0].tasks.map((t) => [t.title, t.stage, t.notes]),
+    ).toEqual([
+      ["a", null, "- note"],
+      ["a", "S", ""],
+    ]);
+    expect(plan.skipped).toEqual([
+      { line: 4, text: "☐ a 📅 2026-12-11", reason: "duplicate of line 2" },
+    ]);
+  });
+
+  it("only consumes a valid time and allows punctuation after the date", () => {
+    const plan = parse(
+      "# P\n☐ Call 📅 2026-12-11 25:99 later\n☐ Ship 📅 2026-12-12.\n☐ Pay (📅 2026-12-13)",
+    );
+    expect(
+      plan.projects[0].tasks.map((t) => [t.title, t.dueDate, t.dueTime]),
+    ).toEqual([
+      ["Call 25:99 later", "2026-12-11", null],
+      ["Ship.", "2026-12-12", null],
+      ["Pay", "2026-12-13", null],
+    ]);
+  });
+
+  it("keeps parentheses and unescapes link URLs", () => {
+    const plan = parse(
+      "# P\n☐ Read [the page](https://w.example/wiki/Foo_(bar)) and [doc](https://x.example/a\\_b)",
+    );
+    expect(plan.projects[0].tasks[0].title).toBe("Read and");
+    expect(plan.projects[0].tasks[0].attachments.map((a) => a.url)).toEqual([
+      "https://w.example/wiki/Foo_(bar)",
+      "https://x.example/a_b",
+    ]);
+  });
+
+  it("refuses links with other schemes, keeping their label", () => {
+    const plan = parse(
+      "# P\nSee [f](file:///etc/x)\n☐ Click [here](javascript:alert(1)) now",
+    );
+    expect(plan.projects[0].tasks[0]).toMatchObject({
+      title: "Click here now",
+      attachments: [],
+    });
+    expect(plan.skipped.map((x) => [x.line, x.reason])).toEqual([
+      [2, "link left out: file: URLs are not allowed (file:///etc/x)"],
+      [
+        3,
+        "link left out: javascript: URLs are not allowed (javascript:alert(1))",
+      ],
+    ]);
+  });
+
+  it("makes project-level links project links and keeps the text", () => {
+    const plan = parse(
+      "# P\nSpec: [Confluence](https://example.atlassian.net/wiki/spaces/X) and HC-1",
+    );
+    expect(plan.projects[0].description).toBe(
+      "Spec: [Confluence](https://example.atlassian.net/wiki/spaces/X) and HC-1",
+    );
+    expect(plan.projects[0].links).toEqual([
+      expect.objectContaining({ title: "Confluence", kind: "link" }),
+    ]);
+  });
+
+  it("never completes in the future", () => {
+    const plan = parse("# P\n☑ early 📅 2027-01-10");
+    expect(plan.projects[0].tasks[0].completedAt).toBe(NOW.toISOString());
   });
 });

@@ -14,6 +14,12 @@ describe("mentions", () => {
     ).toEqual(["jess", "maya"]);
   });
 
+  it("ignores Slack broadcasts", () => {
+    expect(extractMentions("@here @channel @Everyone ping @jess")).toEqual([
+      "jess",
+    ]);
+  });
+
   it("ignores emails and trailing punctuation", () => {
     expect(extractMentions("mail jess@example.com")).toEqual([]);
     expect(extractMentions("ping @anna.k.")).toEqual(["anna.k"]);

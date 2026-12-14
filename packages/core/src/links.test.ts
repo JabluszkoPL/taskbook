@@ -3,6 +3,8 @@ import {
   attachmentLabel,
   detectAttachment,
   findUrls,
+  isAllowedUrl,
+  urlScheme,
   normalizeAttachment,
   sameAttachment,
 } from "./links";
@@ -146,5 +148,28 @@ describe("findUrls", () => {
   it("reports positions", () => {
     const [u] = findUrls("go https://a.com now");
     expect(u).toEqual({ url: "https://a.com", start: 3, end: 16 });
+  });
+});
+
+describe("URL schemes", () => {
+  it("accepts http, https, mailto and slack only", () => {
+    expect(isAllowedUrl("https://example.com")).toBe(true);
+    expect(isAllowedUrl("mailto:jess@example.com")).toBe(true);
+    expect(isAllowedUrl("slack://channel?team=T1&id=C1")).toBe(true);
+    expect(isAllowedUrl("javascript:alert(1)")).toBe(false);
+    expect(isAllowedUrl("file:///etc/passwd")).toBe(false);
+    expect(isAllowedUrl("data:text/html,x")).toBe(false);
+    expect(isAllowedUrl("https://")).toBe(false);
+    expect(urlScheme("JavaScript:alert(1)")).toBe("javascript:");
+  });
+
+  it("detects mailto and slack links, and refuses other schemes", () => {
+    expect(detectAttachment("mailto:jess@example.com")?.kind).toBe("link");
+    expect(detectAttachment("slack://open")?.kind).toBe("link");
+    expect(detectAttachment("javascript:alert(1)")).toBeNull();
+    expect(
+      normalizeAttachment({ kind: "link", url: "javascript:alert(1)" }),
+    ).toBeNull();
+    expect(normalizeAttachment({ url: "file:///x", title: "x" })).toBeNull();
   });
 });

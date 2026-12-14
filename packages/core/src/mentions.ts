@@ -8,6 +8,13 @@
 
 const MENTION = /(^|[^\p{L}\p{N}_.@/-])@([\p{L}\p{N}][\p{L}\p{N}._-]*)/gu;
 
+/** Slack-style broadcasts, never people. */
+export const BROADCAST_HANDLES: ReadonlySet<string> = new Set([
+  "here",
+  "channel",
+  "everyone",
+]);
+
 /** Polish (and a few other) letters that NFD does not split into ASCII. */
 const FOLD: Record<string, string> = {
   ł: "l",
@@ -42,13 +49,14 @@ export function isValidHandle(handle: string): boolean {
 /**
  * The handles mentioned in `text`, lowercase, in order of first appearance,
  * without duplicates. Trailing punctuation (`@jess.` at the end of a
- * sentence) is not part of the handle.
+ * sentence) is not part of the handle; `@here`, `@channel` and `@everyone`
+ * are not people.
  */
 export function extractMentions(text: string): string[] {
   const seen = new Set<string>();
   for (const m of text.matchAll(MENTION)) {
     const handle = normalizeHandle(m[2]);
-    if (handle) seen.add(handle);
+    if (handle && !BROADCAST_HANDLES.has(handle)) seen.add(handle);
   }
   return [...seen];
 }

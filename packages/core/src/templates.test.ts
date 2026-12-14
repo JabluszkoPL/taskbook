@@ -176,6 +176,17 @@ describe("templateFromProject", () => {
 describe("validateTemplateStages", () => {
   it("explains what is wrong", () => {
     expect(validateTemplateStages("x")).toMatch(/list/);
+    const att = (attachments: unknown) =>
+      validateTemplateStages([
+        { name: "a", tasks: [{ title: "t", attachments }] },
+      ]);
+    expect(att(["https://example.com"])).toMatch(/must be an object/);
+    expect(att([null])).toMatch(/must be an object/);
+    expect(att([{ url: "javascript:alert(1)" }])).toMatch(
+      /http, https, mailto or slack/,
+    );
+    expect(att([{ title: "nothing" }])).toMatch(/needs a url/);
+    expect(att([{ url: "https://example.com" }, { key: "AB-1" }])).toBeNull();
     expect(validateTemplateStages([{ name: 1, tasks: [] }])).toMatch(/name/);
     expect(
       validateTemplateStages([{ name: "a", tasks: [{ title: "" }] }]),

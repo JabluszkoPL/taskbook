@@ -71,10 +71,65 @@ describe("quick add: dates", () => {
   });
 
   it("does not eat words that merely contain a weekday", () => {
-    const r = parse("Monday-ish sunset review");
-    // "Monday" is a standalone word before "-", so it is a date; "sunset" is not.
-    expect(r.title).toBe("-ish sunset review");
+    expect(parse("Monday-ish sunset review")).toMatchObject({
+      dueDate: null,
+      title: "Monday-ish sunset review",
+    });
     expect(parse("Review sunset").dueDate).toBeNull();
+  });
+
+  // Regressions from review: ordinary words and numbers are not dates.
+  it.each([
+    "Release 1.2.3 notes",
+    "Estimate 2.5 days",
+    "Review v2 build 3.12",
+    "Sun icon redesign",
+    "Sat down with art",
+    "Version 2026-12-30-beta",
+  ])("%s keeps its title and has no date", (line) => {
+    const r = parse(line);
+    expect(r.dueDate).toBeNull();
+    expect(r.title).toBe(line);
+  });
+
+  it("never reads a mention as a date", () => {
+    const r = parse("Call @mon about budget");
+    expect(r).toMatchObject({ dueDate: null, title: "Call @mon about budget" });
+    expect(r.people.map((p) => p.handle)).toEqual(["mon"]);
+    expect(parse("Ask @jutro 15.01").dueDate).toBe("2027-01-15");
+  });
+
+  it("takes the preceding 'on' with the date", () => {
+    expect(parse("Ping on 13.12")).toMatchObject({
+      title: "Ping",
+      dueDate: "2027-12-13",
+    });
+    expect(parse("Ping on fri")).toMatchObject({
+      title: "Ping",
+      dueDate: "2026-12-18",
+    });
+    expect(parse("Ping on Friday about it")).toMatchObject({
+      title: "Ping about it",
+      dueDate: "2026-12-18",
+    });
+  });
+
+  it("reads short weekday names only after on/next or as the last word", () => {
+    expect(parse("Call vendor fri 15:00")).toMatchObject({
+      title: "Call vendor",
+      dueDate: "2026-12-18",
+      dueTime: "15:00",
+    });
+    expect(parse("Plan next tue sync").dueDate).toBe("2026-12-22");
+    expect(parse("Wed plan review").dueDate).toBeNull();
+  });
+
+  it("tries later matches when an earlier one is invalid", () => {
+    expect(parse("Fix 31.02 bug by 20.12")).toMatchObject({
+      dueDate: "2026-12-20",
+      title: "Fix 31.02 bug by",
+    });
+    expect(parse("Plan 2026-02-30 then 2027-01-04").dueDate).toBe("2027-01-04");
   });
 });
 
@@ -91,6 +146,28 @@ describe("quick add: times", () => {
     expect(r.dueTime).toBe(time);
     expect(r.dueDate).toBe("2026-12-15");
     expect(r.title).toBe("Sync");
+  });
+
+  it("dates a time alone today, or tomorrow once it has passed", () => {
+    expect(parse("Sync 15:00", { nowTime: "10:00" })).toMatchObject({
+      dueDate: "2026-12-14",
+      dueTime: "15:00",
+      title: "Sync",
+    });
+    expect(parse("Sync 9:30", { nowTime: "10:00" })).toMatchObject({
+      dueDate: "2026-12-15",
+      dueTime: "09:30",
+    });
+    expect(parse("Sync 10:00", { nowTime: "10:00" }).dueDate).toBe(
+      "2026-12-15",
+    );
+    expect(parse("Sync 15:00 fri", { nowTime: "16:00" }).dueDate).toBe(
+      "2026-12-18",
+    );
+  });
+
+  it("does not read version numbers as times", () => {
+    expect(parse("Patch 1:2:3 build").dueTime).toBeNull();
   });
 
   it("ignores invalid times", () => {

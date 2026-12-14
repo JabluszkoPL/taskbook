@@ -5,7 +5,7 @@
  *  - `https://<x>.slack.com/archives/<C...>`       -> slack_channel
  *  - a Jira browse URL, or a bare `ABC-123`        -> jira
  *  - `#channel-name`                               -> slack_channel
- *  - any other http(s) URL                         -> link
+ *  - any other http(s) URL, mailto: or slack: URL  -> link (other schemes: none)
  */
 import type { AttachmentData, AttachmentKind } from "./types";
 import { ATTACHMENT_KINDS } from "./types";
@@ -35,6 +35,35 @@ export function emptyAttachment(kind: AttachmentKind): AttachmentData {
   };
 }
 
+/** URL schemes an attachment may use; anything else (javascript:, file:...) is refused. */
+export const ALLOWED_URL_SCHEMES: readonly string[] = [
+  "http:",
+  "https:",
+  "mailto:",
+  "slack:",
+];
+
+/** True for a well-formed http, https, mailto or slack URL. */
+export function isAllowedUrl(value: string): boolean {
+  const v = value.trim();
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(v)) return false;
+  try {
+    const url = new URL(v);
+    if (!ALLOWED_URL_SCHEMES.includes(url.protocol)) return false;
+    return url.protocol === "http:" || url.protocol === "https:"
+      ? url.hostname !== ""
+      : v.length > url.protocol.length;
+  } catch {
+    return false;
+  }
+}
+
+/** The scheme of a URL-looking string (`javascript:`), or null. */
+export function urlScheme(value: string): string | null {
+  const m = /^([a-z][a-z0-9+.-]*):/i.exec(value.trim());
+  return m ? `${m[1].toLowerCase()}:` : null;
+}
+
 function parseHttpUrl(value: string): URL | null {
   if (!/^https?:\/\//i.test(value)) return null;
   try {
@@ -61,7 +90,12 @@ export function detectAttachment(input: string): AttachmentData | null {
   }
 
   const url = parseHttpUrl(value);
-  if (!url) return null;
+  if (!url) {
+    // mailto: and slack:// deep links are plain links; other schemes are not attachments.
+    return /^(mailto|slack):/i.test(value) && isAllowedUrl(value)
+      ? { ...emptyAttachment("link"), url: value }
+      : null;
+  }
   const host = url.hostname.toLowerCase();
 
   if (host === "slack.com" || host.endsWith(".slack.com")) {
@@ -89,7 +123,7 @@ export function detectAttachment(input: string): AttachmentData | null {
  * Fill in a partial attachment: defaults for missing fields, the Jira URL
  * from the key (or the key from the URL), a kind detected from the URL when
  * none was given. Returns null when nothing usable is left (no URL, key or
- * channel).
+ * channel) or the URL's scheme is not http, https, mailto or slack.
  */
 export function normalizeAttachment(
   input: Partial<AttachmentData>,
@@ -99,6 +133,7 @@ export function normalizeAttachment(
   const kind =
     input.kind && ATTACHMENT_KINDS.includes(input.kind) ? input.kind : null;
   const url = str(input.url);
+  if (url && !isAllowedUrl(url)) return null;
   const key = str(input.key).toUpperCase();
   const channel = str(input.channel);
 

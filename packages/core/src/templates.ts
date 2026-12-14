@@ -16,7 +16,7 @@ import {
   skipWeekendBackward,
   skipWeekendForward,
 } from "./dates";
-import { normalizeAttachment } from "./links";
+import { isAllowedUrl, normalizeAttachment } from "./links";
 import { normalizeHandle } from "./mentions";
 import type {
   AttachmentData,
@@ -203,8 +203,26 @@ function checkBlueprint(
   ) {
     return `${path}.people must be a list of handles.`;
   }
-  if (b.attachments !== undefined && !Array.isArray(b.attachments)) {
-    return `${path}.attachments must be a list.`;
+  if (b.attachments !== undefined) {
+    if (!Array.isArray(b.attachments))
+      return `${path}.attachments must be a list.`;
+    for (let i = 0; i < b.attachments.length; i++) {
+      const a = b.attachments[i] as unknown;
+      const at = `${path}.attachments[${i}]`;
+      if (typeof a !== "object" || a === null || Array.isArray(a)) {
+        return `${at} must be an object such as {"url": "https://..."}.`;
+      }
+      const url = (a as Record<string, unknown>).url;
+      if (
+        url !== undefined &&
+        (typeof url !== "string" || (url !== "" && !isAllowedUrl(url)))
+      ) {
+        return `${at}.url must be an http, https, mailto or slack URL.`;
+      }
+      if (!normalizeAttachment(a as Partial<AttachmentData>)) {
+        return `${at} needs a url, a Jira key or a #channel.`;
+      }
+    }
   }
   if (b.subtasks !== undefined) {
     if (!Array.isArray(b.subtasks)) return `${path}.subtasks must be a list.`;
