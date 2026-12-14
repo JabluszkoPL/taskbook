@@ -1,0 +1,464 @@
+import { GOOGLE_DOC_FIXTURE } from "@taskbook/core/fixtures";
+import { makeTestStore } from "@taskbook/store/testing";
+import type { Store } from "@taskbook/store";
+import {
+  SERVER_INSTRUCTIONS,
+  TOOL_DEFINITIONS,
+  WRITES_OFF_MESSAGE,
+  availableTools,
+  callTool,
+  runTool,
+} from "./index";
+import { checkArgs } from "./schema";
+
+let store: Store;
+const ctx = () => ({ store });
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const run = (name: string, args: Record<string, unknown> = {}): any =>
+  runTool(name, args, ctx(), { allowWrites: true });
+const fails = (name: string, args: Record<string, unknown> = {}) => {
+  const r = callTool(name, args, ctx(), { allowWrites: true });
+  expect(r.isError).toBe(true);
+  return r.content[0].text;
+};
+
+beforeEach(() => {
+  store = makeTestStore().store;
+});
+
+describe("catalogue", () => {
+  it("has every tool the spec lists", () => {
+    const names = TOOL_DEFINITIONS.map((t) => t.name).sort();
+    expect(names).toEqual(
+      [
+        "get_agenda",
+        "list_projects",
+        "get_project",
+        "list_tasks",
+        "get_task",
+        "list_people",
+        "list_templates",
+        "get_template",
+        "get_history",
+        "list_notifications",
+        "create_task",
+        "update_task",
+        "complete_task",
+        "reopen_task",
+        "postpone_task",
+        "move_task",
+        "delete_task",
+        "add_people",
+        "remove_people",
+        "add_attachment",
+        "remove_attachment",
+        "add_comment",
+        "create_project",
+        "update_project",
+        "apply_template",
+        "create_project_from_template",
+        "save_template_from_project",
+        "upsert_person",
+        "import_markdown",
+      ].sort(),
+    );
+  });
+
+  it("hides write tools when writes are off, and refuses them", () => {
+    const visible = availableTools({ allowWrites: false }).map((t) => t.name);
+    expect(visible).toContain("get_agenda");
+    expect(visible).not.toContain("create_task");
+    expect(availableTools({ allowWrites: true })).toHaveLength(
+      TOOL_DEFINITIONS.length,
+    );
+    const r = callTool("create_task", { title: "x" }, ctx(), {
+      allowWrites: false,
+    });
+    expect(r).toEqual({
+      content: [{ type: "text", text: WRITES_OFF_MESSAGE }],
+      isError: true,
+    });
+    expect(store.listTasks()).toEqual([]);
+  });
+
+  it("annotates reads and destructive writes", () => {
+    const def = (n: string) => TOOL_DEFINITIONS.find((t) => t.name === n)!;
+    expect(def("list_tasks").annotations.readOnlyHint).toBe(true);
+    expect(def("delete_task").annotations.destructiveHint).toBe(true);
+    expect(def("create_task").annotations.readOnlyHint).toBe(false);
+    for (const t of TOOL_DEFINITIONS)
+      expect(t.description.length).toBeLessThan(500);
+    expect(SERVER_INSTRUCTIONS).toContain("Europe/Warsaw");
+  });
+
+  it("validates arguments against the schema", () => {
+    expect(fails("get_project", {})).toMatch(/project is required/);
+    expect(fails("list_tasks", { due_before: "tomorrow" })).toMatch(
+      /YYYY-MM-DD/,
+    );
+    expect(fails("create_task", { title: "x", time: "9" })).toMatch(/HH:MM/);
+    expect(
+      fails("create_task", { title: "x", reminder: "2026-12-14 09:00" }),
+    ).toMatch(/YYYY-MM-DDTHH:MM/);
+    expect(fails("create_task", { title: "x", extra: 1 })).toMatch(
+      /not a known argument/,
+    );
+    expect(fails("list_tasks", { status: ["open"] })).toMatch(/one of/);
+    expect(checkArgs(TOOL_DEFINITIONS[0].inputSchema, { days: 3 })).toBeNull();
+  });
+});
+
+describe("read tools", () => {
+  beforeEach(() => {
+    const alpha = store.createProject({ name: "Alpha", stages: ["Beta"] });
+    store.createTask({
+      title: "Late @jess",
+      projectId: alpha.id,
+      dueDate: "2026-12-10",
+      attachments: [{ text: "HC-1" }],
+    });
+    store.createTask({
+      title: "Today",
+      projectId: alpha.id,
+      stageId: alpha.stages[0].id,
+      dueDate: "2026-12-14",
+      dueTime: "15:00",
+    });
+    store.createTask({ title: "Waiting on vendor", status: "waiting" });
+  });
+
+  it("get_agenda", () => {
+    const a = run("get_agenda");
+    expect(a.today).toBe("2026-12-14");
+    expect(a.overdue).toEqual([
+      expect.objectContaining({
+        title: "Late @jess",
+        due: "2026-12-10",
+        project: "Alpha",
+        people: ["@jess"],
+        links: [
+          expect.objectContaining({
+            kind: "jira",
+            label: "HC-1",
+            url: "https://huuugegames.atlassian.net/browse/HC-1",
+          }),
+        ],
+      }),
+    ]);
+    expect(a.dueToday[0]).toMatchObject({
+      title: "Today",
+      due: "2026-12-14 15:00",
+      stage: "Beta",
+    });
+    expect(a.waiting.map((t: { title: string }) => t.title)).toEqual([
+      "Waiting on vendor",
+    ]);
+  });
+
+  it("list_projects and get_project", () => {
+    const list = run("list_projects");
+    expect(list.map((p: { name: string }) => p.name)).toEqual([
+      "Inbox",
+      "Alpha",
+    ]);
+    expect(list[1]).toMatchObject({
+      open: 2,
+      overdue: 1,
+      dueToday: 1,
+      stages: ["Beta"],
+    });
+    const p = run("get_project", { project: "alpha" });
+    expect(
+      p.stages[0].openTasks.map((t: { title: string }) => t.title),
+    ).toEqual(["Today"]);
+    expect(
+      p.openTasksWithoutStage.map((t: { title: string }) => t.title),
+    ).toEqual(["Late @jess"]);
+    expect(p.recentHistory.length).toBeGreaterThan(0);
+    expect(fails("get_project", { project: "nope" })).toMatch(
+      /No project matches "nope". Known: "Inbox", "Alpha"/,
+    );
+  });
+
+  it("list_tasks with filters", () => {
+    expect(run("list_tasks", { project: "Alpha" }).total).toBe(2);
+    expect(
+      run("list_tasks", { overdue: true }).tasks.map(
+        (t: { title: string }) => t.title,
+      ),
+    ).toEqual(["Late @jess"]);
+    expect(run("list_tasks", { person: "@jess" }).total).toBe(1);
+    expect(run("list_tasks", { status: ["waiting"] }).total).toBe(1);
+    expect(run("list_tasks", { project: "Alpha", stage: "beta" }).total).toBe(
+      1,
+    );
+    expect(run("list_tasks", { text: "vendor", limit: 1 })).toMatchObject({
+      total: 1,
+    });
+    expect(fails("list_tasks", { stage: "Beta" })).toMatch(/needs project/);
+  });
+
+  it("get_task by title, and ambiguity lists candidates", () => {
+    const t = run("get_task", { task: "late @JESS" });
+    expect(t).toMatchObject({
+      title: "Late @jess",
+      people: [expect.objectContaining({ handle: "@jess" })],
+    });
+    expect(t.history[0].summary).toBe('Created "Late @jess"');
+    store.createTask({ title: "Today" });
+    expect(fails("get_task", { task: "Today" })).toMatch(
+      /2 tasks are titled "Today". Pass one of these ids/,
+    );
+    expect(
+      run("get_task", { task: "Today", in_project: "Alpha" }).project,
+    ).toBe("Alpha");
+  });
+
+  it("people, templates, history, notifications", () => {
+    expect(run("list_people")).toEqual([
+      expect.objectContaining({ handle: "@jess", openTasks: 1 }),
+    ]);
+    expect(run("list_templates")).toEqual([
+      expect.objectContaining({
+        name: "Feature release",
+        kind: "project",
+        tasks: 15,
+      }),
+    ]);
+    const tpl = run("get_template", { template: "feature release" });
+    expect(tpl.stages[3].tasks[0]).toMatchObject({
+      title: "Release",
+      offsetDays: 0,
+    });
+    expect(
+      run("get_history", { project: "Alpha" }).events.length,
+    ).toBeGreaterThan(2);
+    expect(run("get_history", { task: "Today" }).events).toHaveLength(1);
+    expect(fails("get_history", { scope: "task" })).toMatch(/needs task/);
+    expect(run("list_notifications")).toEqual({ unread: 0, notifications: [] });
+  });
+});
+
+describe("write tools", () => {
+  const actorOf = (taskId: string) => store.getTask(taskId).history[0].actor;
+
+  it("create_task from fields, recording actor mcp", () => {
+    const { created } = run("create_task", {
+      title: "Write brief",
+      due: "2026-12-18",
+      time: "10:00",
+      people: ["@maya"],
+      links: ["https://acme.slack.com/archives/C0C1SBQSPC4"],
+      repeat: { kind: "weekly", weekdays: [5] },
+    });
+    expect(created).toMatchObject({
+      title: "Write brief",
+      due: "2026-12-18 10:00",
+      project: "Inbox",
+      people: ["@maya"],
+      repeats: "Weekly on Fri",
+    });
+    expect(created.links[0].kind).toBe("slack_channel");
+    expect(actorOf(created.id)).toBe("mcp");
+  });
+
+  it("create_task from a quick-add line", () => {
+    store.createProject({ name: "Alpha", stages: ["Beta"] });
+    const res = run("create_task", {
+      line: "Ping @jess #alpha /beta tomorrow 9:30",
+      notes: "context",
+    });
+    expect(res.created).toMatchObject({
+      title: "Ping @jess",
+      project: "Alpha",
+      stage: "Beta",
+      due: "2026-12-15 09:30",
+    });
+    expect(res.parsed).toContain("project: Alpha");
+    expect(store.getTask(res.created.id).task.notes).toBe("context");
+    expect(fails("create_task", { title: "a", line: "b" })).toMatch(
+      /either title or line/,
+    );
+    expect(fails("create_task", { title: "a", stage: "Beta" })).toMatch(
+      /needs project/,
+    );
+  });
+
+  it("update, complete (with next occurrence), reopen", () => {
+    const { created } = run("create_task", {
+      title: "Sync",
+      due: "2026-12-14",
+      repeat: { kind: "daily" },
+    });
+    expect(
+      run("update_task", { task: created.id, title: "Daily sync", notes: "n" })
+        .updated.title,
+    ).toBe("Daily sync");
+    expect(
+      run("update_task", { task: "Daily sync", clear: ["notes"] }).updated,
+    ).toBeTruthy();
+    const done = run("complete_task", { task: created.id });
+    expect(done.completed.status).toBe("done");
+    expect(done.nextOccurrence).toMatchObject({
+      title: "Daily sync",
+      due: "2026-12-15",
+    });
+    expect(run("reopen_task", { task: created.id }).reopened.status).toBe(
+      "todo",
+    );
+    expect(fails("update_task", { task: created.id })).toMatch(
+      /Nothing to change/,
+    );
+    expect(
+      fails("update_task", { task: created.id, due: "2026-02-30" }),
+    ).toMatch(/YYYY-MM-DD/);
+  });
+
+  it("postpone_task", () => {
+    const { created } = run("create_task", { title: "x", due: "2026-12-18" });
+    expect(run("postpone_task", { task: created.id, days: 1 })).toMatchObject({
+      from: "2026-12-18",
+      postponed: { due: "2026-12-21" },
+    });
+    expect(
+      run("postpone_task", { task: created.id, to: "2026-12-27" }).postponed
+        .due,
+    ).toBe("2026-12-27");
+    expect(fails("postpone_task", { task: created.id })).toMatch(/exactly one/);
+    expect(
+      fails("postpone_task", { task: created.id, days: 1, weeks: 1 }),
+    ).toMatch(/exactly one/);
+  });
+
+  it("move_task and delete_task", () => {
+    store.createProject({ name: "Alpha", stages: ["Beta", "Release"] });
+    const { created } = run("create_task", { title: "x" });
+    expect(
+      run("move_task", { task: created.id, project: "Alpha", stage: "release" })
+        .moved,
+    ).toMatchObject({
+      project: "Alpha",
+      stage: "Release",
+    });
+    expect(
+      run("move_task", { task: created.id, no_stage: true }).moved.stage,
+    ).toBeUndefined();
+    expect(run("delete_task", { task: created.id }).deleted.title).toBe("x");
+    expect(store.listTasks()).toEqual([]);
+  });
+
+  it("people, attachments, comments", () => {
+    const { created } = run("create_task", { title: "x" });
+    expect(
+      run("add_people", { task: created.id, people: ["@jess", "Maya Lee"] })
+        .updated.people,
+    ).toEqual(["@jess", "@maya"]);
+    expect(
+      run("remove_people", { task: created.id, people: ["@maya"] }).updated
+        .people,
+    ).toEqual(["@jess"]);
+    expect(
+      fails("remove_people", { task: created.id, people: ["@maya"] }),
+    ).toMatch(/not on/);
+    const added = run("add_attachment", {
+      task: created.id,
+      link: "HCBC-7",
+      title: "Epic",
+    });
+    expect(added.added).toMatchObject({ kind: "jira", label: "Epic" });
+    expect(run("remove_attachment", { attachment: added.added.id })).toEqual({
+      removed: added.added.id,
+    });
+    expect(fails("remove_attachment", { attachment: "nope" })).toMatch(
+      /No attachment/,
+    );
+    expect(
+      run("add_attachment", { project: "Inbox", link: "#general" }).project,
+    ).toBe("Inbox");
+    expect(fails("add_attachment", { link: "#x" })).toMatch(/task or project/);
+    expect(
+      run("add_comment", { task: created.id, text: "note" }).comment.text,
+    ).toBe("note");
+    expect(store.getTask(created.id).comments[0].actor).toBe("mcp");
+  });
+
+  it("projects and templates", () => {
+    const { created } = run("create_project", {
+      name: "Launch",
+      stages: ["A"],
+      emoji: "🚀",
+    });
+    expect(created).toMatchObject({
+      name: "Launch",
+      stages: ["A"],
+      emoji: "🚀",
+    });
+    expect(
+      run("update_project", {
+        project: "Launch",
+        status: "paused",
+        add_stages: ["B"],
+      }).updated,
+    ).toMatchObject({
+      status: "paused",
+      stages: ["A", "B"],
+    });
+    const applied = run("apply_template", {
+      template: "Feature release",
+      project: "Launch",
+      stage: "A",
+      anchor_date: "2027-03-03",
+    });
+    expect(applied.created).toBe(15);
+    const fromTpl = run("create_project_from_template", {
+      template: "Feature release",
+      anchor_date: "2027-03-03",
+      name: "Second",
+    });
+    expect(fromTpl).toMatchObject({ created: { name: "Second" }, tasks: 15 });
+    const saved = run("save_template_from_project", {
+      project: "Second",
+      name: "Mine",
+      anchor_date: "2027-03-03",
+    });
+    expect(saved.saved).toMatchObject({
+      name: "Mine",
+      kind: "project",
+      stages: 4,
+    });
+    expect(store.history({ limit: 1 }).events[0].actor).toBe("mcp");
+  });
+
+  it("upsert_person", () => {
+    expect(
+      run("upsert_person", { name: "Jess Smith", email: "jess@example.com" })
+        .created,
+    ).toMatchObject({
+      handle: "@jess",
+      email: "jess@example.com",
+    });
+    expect(
+      run("upsert_person", { person: "@jess", slack_handle: "jsmith" }).updated
+        .slack,
+    ).toBe("@jsmith");
+    expect(fails("upsert_person", {})).toMatch(/needs a name/);
+    expect(fails("upsert_person", { name: "X", handle: "jess" })).toMatch(
+      /taken/,
+    );
+  });
+
+  it("import_markdown is a dry run unless told otherwise", () => {
+    const dry = run("import_markdown", { markdown: GOOGLE_DOC_FIXTURE });
+    expect(dry).toMatchObject({ dryRun: true, created: { tasks: 11 } });
+    expect(store.listTasks({ includeDone: true })).toEqual([]);
+    const real = run("import_markdown", {
+      markdown: GOOGLE_DOC_FIXTURE,
+      dry_run: false,
+    });
+    expect(real.created.tasks).toBe(11);
+    expect(
+      run("import_markdown", { markdown: GOOGLE_DOC_FIXTURE, dry_run: false })
+        .created.tasks,
+    ).toBe(0);
+  });
+});

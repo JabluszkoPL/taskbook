@@ -85,6 +85,9 @@ importers:
 
   packages/mcp:
     dependencies:
+      '@taskbook/contracts':
+        specifier: workspace:*
+        version: link:../contracts
       '@taskbook/core':
         specifier: workspace:*
         version: link:../core

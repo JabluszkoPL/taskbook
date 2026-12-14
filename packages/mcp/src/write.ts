@@ -1,0 +1,520 @@
+/**
+ * Write tools. Every change goes through the store with actor `mcp`, so it
+ * is recorded in history and pushed to the open window like a click.
+ */
+import type { UpdateTaskRequest } from "@taskbook/contracts";
+import type { ID, ProjectStatus, Recurrence, TaskStatus } from "@taskbook/core";
+import { ToolError, type ToolContext } from "./context";
+import {
+  link,
+  lookup,
+  personSummary,
+  projectSummary,
+  taskSummary,
+} from "./format";
+import {
+  findPerson,
+  findProject,
+  findStage,
+  findTask,
+  findTemplate,
+} from "./resolve";
+
+const ACTOR = "mcp" as const;
+
+function summary(ctx: ToolContext, id: ID) {
+  return taskSummary(ctx.store.taskView(id), lookup(ctx.store));
+}
+
+export interface CreateTaskArgs {
+  title?: string;
+  line?: string;
+  project?: string;
+  stage?: string;
+  parent?: string;
+  notes?: string;
+  status?: TaskStatus;
+  due?: string;
+  time?: string;
+  reminder?: string;
+  people?: string[];
+  links?: string[];
+  repeat?: Recurrence;
+}
+
+export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
+  if (!args.title === !args.line)
+    throw new ToolError(
+      "Give either title or line (a quick-add line), not both.",
+    );
+  const project = args.project
+    ? findProject(ctx.store, args.project)
+    : undefined;
+  const stage = args.stage
+    ? project
+      ? findStage(project, args.stage)
+      : null
+    : undefined;
+  if (stage === null) throw new ToolError("stage needs project.");
+  const parent = args.parent ? findTask(ctx.store, args.parent) : undefined;
+
+  let id: ID;
+  let parsed: unknown;
+  if (args.line) {
+    const res = ctx.store.quickAdd(
+      {
+        line: args.line,
+        projectId: project?.id,
+        stageId: stage?.id,
+        parentId: parent?.id ?? null,
+      },
+      ACTOR,
+    );
+    id = res.task!.id;
+    parsed = res.parsed.tokens.map((t) => `${t.kind}: ${t.label}`);
+    const extra: UpdateTaskRequest = {};
+    if (args.notes !== undefined) extra.notes = args.notes;
+    if (args.status) extra.status = args.status;
+    if (args.due) extra.dueDate = args.due;
+    if (args.time) extra.dueTime = args.time;
+    if (args.reminder) extra.reminderAt = args.reminder;
+    if (args.repeat) extra.recurrence = args.repeat;
+    if (Object.keys(extra).length) ctx.store.updateTask(id, extra, ACTOR);
+    if (args.people?.length)
+      ctx.store.addPeople(id, { handles: args.people }, ACTOR);
+    for (const text of args.links ?? [])
+      ctx.store.addTaskAttachment(id, { text }, ACTOR);
+  } else {
+    id = ctx.store.createTask(
+      {
+        title: args.title!,
+        notes: args.notes,
+        projectId: project?.id,
+        stageId: stage?.id ?? null,
+        parentId: parent?.id ?? null,
+        status: args.status,
+        dueDate: args.due ?? null,
+        dueTime: args.time ?? null,
+        reminderAt: args.reminder ?? null,
+        recurrence: args.repeat ?? null,
+        handles: args.people,
+        attachments: (args.links ?? []).map((text) => ({ text })),
+      },
+      ACTOR,
+    ).id;
+  }
+  return { created: summary(ctx, id), ...(parsed ? { parsed } : {}) };
+}
+
+export interface UpdateTaskArgs {
+  task: string;
+  in_project?: string;
+  title?: string;
+  notes?: string;
+  status?: TaskStatus;
+  due?: string;
+  time?: string;
+  reminder?: string;
+  repeat?: Recurrence;
+  clear?: ("due" | "time" | "reminder" | "repeat" | "notes")[];
+}
+
+export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  const patch: UpdateTaskRequest = {};
+  if (args.title !== undefined) patch.title = args.title;
+  if (args.notes !== undefined) patch.notes = args.notes;
+  if (args.status !== undefined) patch.status = args.status;
+  if (args.due !== undefined) patch.dueDate = args.due;
+  if (args.time !== undefined) patch.dueTime = args.time;
+  if (args.reminder !== undefined) patch.reminderAt = args.reminder;
+  if (args.repeat !== undefined) patch.recurrence = args.repeat;
+  for (const field of args.clear ?? []) {
+    if (field === "due") {
+      patch.dueDate = null;
+      patch.dueTime = null;
+    } else if (field === "time") patch.dueTime = null;
+    else if (field === "reminder") patch.reminderAt = null;
+    else if (field === "repeat") patch.recurrence = null;
+    else if (field === "notes") patch.notes = "";
+  }
+  if (Object.keys(patch).length === 0)
+    throw new ToolError("Nothing to change: give a field or clear.");
+  ctx.store.updateTask(t.id, patch, ACTOR);
+  return { updated: summary(ctx, t.id) };
+}
+
+export function completeTask(
+  ctx: ToolContext,
+  args: { task: string; in_project?: string },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  const before = new Set(
+    ctx.store.listTasks({ projectId: t.projectId }).map((x) => x.id),
+  );
+  ctx.store.completeTask(t.id, ACTOR);
+  const next = t.recurrence
+    ? ctx.store
+        .listTasks({ projectId: t.projectId })
+        .find((x) => !before.has(x.id) && x.title === t.title)
+    : undefined;
+  return {
+    completed: summary(ctx, t.id),
+    ...(next ? { nextOccurrence: summary(ctx, next.id) } : {}),
+  };
+}
+
+export function reopenTask(
+  ctx: ToolContext,
+  args: { task: string; in_project?: string },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  ctx.store.reopenTask(t.id, ACTOR);
+  return { reopened: summary(ctx, t.id) };
+}
+
+export function postponeTask(
+  ctx: ToolContext,
+  args: {
+    task: string;
+    in_project?: string;
+    days?: number;
+    weeks?: number;
+    next_monday?: boolean;
+    to?: string;
+    weekend_aware?: boolean;
+  },
+) {
+  const given = [
+    args.days !== undefined,
+    args.weeks !== undefined,
+    !!args.next_monday,
+    args.to !== undefined,
+  ];
+  if (given.filter(Boolean).length !== 1)
+    throw new ToolError("Give exactly one of days, weeks, next_monday, to.");
+  const t = findTask(ctx.store, args.task, args.in_project);
+  const weekendAware = args.weekend_aware ?? true;
+  const req =
+    args.to !== undefined
+      ? { to: args.to, weekendAware }
+      : args.next_monday
+        ? { nextMonday: true as const, weekendAware }
+        : args.weeks !== undefined
+          ? { weeks: args.weeks, weekendAware }
+          : { days: args.days!, weekendAware };
+  const from = t.dueDate;
+  ctx.store.postponeTask(t.id, req, ACTOR);
+  return { from, postponed: summary(ctx, t.id) };
+}
+
+export function moveTask(
+  ctx: ToolContext,
+  args: {
+    task: string;
+    in_project?: string;
+    project?: string;
+    stage?: string;
+    no_stage?: boolean;
+    position?: number;
+  },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  if (args.stage && args.no_stage)
+    throw new ToolError("Give stage or no_stage, not both.");
+  const project = args.project
+    ? findProject(ctx.store, args.project)
+    : ctx.store.getProject(t.projectId);
+  const stage = args.stage ? findStage(project, args.stage) : undefined;
+  ctx.store.moveTask(
+    t.id,
+    {
+      ...(args.project ? { projectId: project.id } : {}),
+      ...(stage
+        ? { stageId: stage.id }
+        : args.no_stage
+          ? { stageId: null }
+          : {}),
+      ...(args.position !== undefined ? { index: args.position } : {}),
+    },
+    ACTOR,
+  );
+  return { moved: summary(ctx, t.id) };
+}
+
+export function deleteTask(
+  ctx: ToolContext,
+  args: { task: string; in_project?: string },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  ctx.store.deleteTask(t.id, ACTOR);
+  return {
+    deleted: { id: t.id, title: t.title, subtasksDeleted: t.subtaskCount },
+  };
+}
+
+export function addPeople(
+  ctx: ToolContext,
+  args: { task: string; in_project?: string; people: string[] },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  ctx.store.addPeople(t.id, { handles: args.people }, ACTOR);
+  return { updated: summary(ctx, t.id) };
+}
+
+export function removePeople(
+  ctx: ToolContext,
+  args: { task: string; in_project?: string; people: string[] },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  for (const ref of args.people) {
+    const p = findPerson(ctx.store, ref);
+    if (!t.personIds.includes(p.id))
+      throw new ToolError(`@${p.handle} is not on "${t.title}".`);
+    ctx.store.removePerson(t.id, p.id, ACTOR);
+  }
+  return { updated: summary(ctx, t.id) };
+}
+
+export function addAttachment(
+  ctx: ToolContext,
+  args: {
+    task?: string;
+    in_project?: string;
+    project?: string;
+    link: string;
+    title?: string;
+  },
+) {
+  if (!args.task === !args.project)
+    throw new ToolError("Give task or project (not both).");
+  const input = {
+    text: args.link,
+    ...(args.title ? { title: args.title } : {}),
+  };
+  if (args.task) {
+    const t = findTask(ctx.store, args.task, args.in_project);
+    const att = ctx.store.addTaskAttachment(t.id, input, ACTOR);
+    return { added: link(att), task: summary(ctx, t.id) };
+  }
+  const p = findProject(ctx.store, args.project!);
+  const att = ctx.store.addProjectLink(p.id, input, ACTOR);
+  return { added: link(att), project: p.name };
+}
+
+export function removeAttachment(
+  ctx: ToolContext,
+  args: { attachment: string },
+) {
+  ctx.store.removeAttachment(args.attachment, ACTOR);
+  return { removed: args.attachment };
+}
+
+export function addComment(
+  ctx: ToolContext,
+  args: { task: string; in_project?: string; text: string },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  const c = ctx.store.addComment(t.id, args.text, ACTOR);
+  return {
+    comment: { id: c.id, at: c.createdAt, text: c.text },
+    task: { id: t.id, title: t.title },
+  };
+}
+
+export function createProject(
+  ctx: ToolContext,
+  args: {
+    name: string;
+    stages?: string[];
+    color?: string;
+    emoji?: string;
+    description?: string;
+    status?: ProjectStatus;
+  },
+) {
+  const p = ctx.store.createProject(
+    {
+      name: args.name,
+      stages: args.stages,
+      color: args.color,
+      emoji: args.emoji,
+      description: args.description,
+      status: args.status,
+    },
+    ACTOR,
+  );
+  return { created: projectSummary(p) };
+}
+
+export function updateProject(
+  ctx: ToolContext,
+  args: {
+    project: string;
+    name?: string;
+    status?: ProjectStatus;
+    color?: string;
+    emoji?: string;
+    description?: string;
+    add_stages?: string[];
+  },
+) {
+  const p = findProject(ctx.store, args.project);
+  const patch = {
+    ...(args.name !== undefined ? { name: args.name } : {}),
+    ...(args.status !== undefined ? { status: args.status } : {}),
+    ...(args.color !== undefined ? { color: args.color } : {}),
+    ...(args.emoji !== undefined ? { emoji: args.emoji } : {}),
+    ...(args.description !== undefined
+      ? { description: args.description }
+      : {}),
+  };
+  if (Object.keys(patch).length === 0 && !args.add_stages?.length) {
+    throw new ToolError("Nothing to change.");
+  }
+  if (Object.keys(patch).length) ctx.store.updateProject(p.id, patch, ACTOR);
+  for (const name of args.add_stages ?? [])
+    ctx.store.createStage(p.id, { name }, ACTOR);
+  return { updated: projectSummary(ctx.store.getProject(p.id)) };
+}
+
+export function applyTemplate(
+  ctx: ToolContext,
+  args: {
+    template: string;
+    project: string;
+    stage?: string;
+    anchor_date: string;
+  },
+) {
+  const tpl = findTemplate(ctx.store, args.template);
+  const project = findProject(ctx.store, args.project);
+  const stage = args.stage ? findStage(project, args.stage) : undefined;
+  const res = ctx.store.applyTemplate(
+    tpl.id,
+    {
+      projectId: project.id,
+      stageId: stage?.id ?? null,
+      anchorDate: args.anchor_date,
+    },
+    ACTOR,
+  );
+  const l = lookup(ctx.store);
+  return {
+    project: project.name,
+    created: res.taskIds.length,
+    tasks: res.taskIds
+      .slice(0, 50)
+      .map((id) => taskSummary(ctx.store.taskView(id), l)),
+  };
+}
+
+export function createProjectFromTemplate(
+  ctx: ToolContext,
+  args: {
+    template: string;
+    anchor_date: string;
+    name?: string;
+    emoji?: string;
+    color?: string;
+  },
+) {
+  const tpl = findTemplate(ctx.store, args.template);
+  const res = ctx.store.createProjectFromTemplate(
+    tpl.id,
+    {
+      anchorDate: args.anchor_date,
+      name: args.name,
+      emoji: args.emoji,
+      color: args.color,
+    },
+    ACTOR,
+  );
+  return {
+    created: projectSummary(ctx.store.getProject(res.projectId)),
+    tasks: res.taskIds.length,
+  };
+}
+
+export function saveTemplateFromProject(
+  ctx: ToolContext,
+  args: {
+    project: string;
+    name: string;
+    anchor_date: string;
+    stage?: string;
+    description?: string;
+    include_done?: boolean;
+  },
+) {
+  const project = findProject(ctx.store, args.project);
+  const stage = args.stage ? findStage(project, args.stage) : undefined;
+  const t = ctx.store.saveTemplateFromProject(
+    project.id,
+    {
+      name: args.name,
+      anchorDate: args.anchor_date,
+      stageId: stage?.id ?? null,
+      description: args.description,
+      includeDone: args.include_done,
+    },
+    ACTOR,
+  );
+  return {
+    saved: { id: t.id, name: t.name, kind: t.kind, stages: t.stages.length },
+  };
+}
+
+export function upsertPerson(
+  ctx: ToolContext,
+  args: {
+    person?: string;
+    name?: string;
+    handle?: string;
+    slack_handle?: string;
+    email?: string;
+    note?: string;
+  },
+) {
+  const fields = {
+    ...(args.name !== undefined ? { name: args.name } : {}),
+    ...(args.handle !== undefined ? { handle: args.handle } : {}),
+    ...(args.slack_handle !== undefined
+      ? { slackHandle: args.slack_handle }
+      : {}),
+    ...(args.email !== undefined ? { email: args.email } : {}),
+    ...(args.note !== undefined ? { note: args.note } : {}),
+  };
+  if (args.person) {
+    const p = findPerson(ctx.store, args.person);
+    ctx.store.updatePerson(p.id, fields, ACTOR);
+    const view = ctx.store.listPeople().find((x) => x.id === p.id)!;
+    return { updated: personSummary(view) };
+  }
+  if (!args.name)
+    throw new ToolError(
+      "A new person needs a name (or pass person to update one).",
+    );
+  const p = ctx.store.createPerson({ ...fields, name: args.name }, ACTOR);
+  return {
+    created: personSummary(ctx.store.listPeople().find((x) => x.id === p.id)!),
+  };
+}
+
+export function importMarkdown(
+  ctx: ToolContext,
+  args: { markdown: string; dry_run?: boolean },
+) {
+  const report = ctx.store.importMarkdown(args.markdown, {
+    dryRun: args.dry_run ?? true,
+    actor: ACTOR,
+  });
+  return {
+    ...report,
+    ...(report.dryRun
+      ? {
+          note: "Dry run: nothing was written. Call again with dry_run false to import.",
+        }
+      : {}),
+  };
+}

@@ -1,0 +1,632 @@
+/**
+ * The tool catalogue: every tool's name, description, schema and access
+ * level, and the function behind it. Definitions and implementations come
+ * from this one table, so a tool cannot be listed without an implementation
+ * or run without a schema.
+ */
+import { StoreError } from "@taskbook/store";
+import { ToolError, type ToolContext } from "./context";
+import * as read from "./read";
+import {
+  checkArgs,
+  type JsonSchema,
+  type ObjectSchema,
+  type ToolAccess,
+  type ToolDefinition,
+} from "./schema";
+import * as write from "./write";
+
+/* ------------------------------ schema bits ------------------------------ */
+
+const str = (description: string): JsonSchema => ({
+  type: "string",
+  description,
+  minLength: 1,
+});
+const text = (description: string): JsonSchema => ({
+  type: "string",
+  description,
+});
+const date = (description: string): JsonSchema => ({
+  type: "string",
+  format: "date",
+  description: `${description} (YYYY-MM-DD, Europe/Warsaw).`,
+});
+const time = (description: string): JsonSchema => ({
+  type: "string",
+  format: "time",
+  description: `${description} (HH:MM).`,
+});
+const bool = (description: string): JsonSchema => ({
+  type: "boolean",
+  description,
+});
+const int = (
+  description: string,
+  minimum: number,
+  maximum: number,
+): JsonSchema => ({
+  type: "integer",
+  description,
+  minimum,
+  maximum,
+});
+const list = (
+  description: string,
+  items: JsonSchema = { type: "string", minLength: 1 },
+  maxItems = 100,
+): JsonSchema => ({
+  type: "array",
+  description,
+  items,
+  maxItems,
+});
+const obj = (
+  properties: Record<string, JsonSchema>,
+  required: string[] = [],
+): ObjectSchema => ({
+  type: "object",
+  properties,
+  ...(required.length ? { required } : {}),
+  additionalProperties: false,
+});
+
+const TASK = str(
+  "The task's id, or its exact title (case-insensitive; ids are safest).",
+);
+const IN_PROJECT = str(
+  "Only look for the task in this project (id or exact name), when its title is ambiguous.",
+);
+const PROJECT = str("The project's id or exact name (case-insensitive).");
+const STAGE = str("A stage of that project: id or exact name.");
+const STATUS: JsonSchema = {
+  type: "string",
+  enum: ["todo", "doing", "waiting", "done", "cancelled"],
+  description: "Task status.",
+};
+const PROJECT_STATUS: JsonSchema = {
+  type: "string",
+  enum: ["active", "paused", "archived"],
+  description: "Project status.",
+};
+const REPEAT: ObjectSchema = {
+  type: "object",
+  description:
+    'How the task repeats; completing it creates the next one. {"kind":"daily"}, {"kind":"weekly","weekdays":[1,4]} (1 = Monday), {"kind":"monthly","day":15}, {"kind":"every_n_days","n":3}.',
+  properties: {
+    kind: {
+      type: "string",
+      enum: ["daily", "weekly", "monthly", "every_n_days"],
+    },
+    weekdays: {
+      type: "array",
+      items: { type: "integer", minimum: 1, maximum: 7 },
+      maxItems: 7,
+    },
+    day: { type: "integer", minimum: 1, maximum: 31 },
+    n: { type: "integer", minimum: 1, maximum: 366 },
+  },
+  required: ["kind"],
+  additionalProperties: false,
+};
+
+/* ------------------------------- the table ------------------------------- */
+
+interface ToolEntry extends ToolDefinition {
+  run(ctx: ToolContext, args: never): unknown;
+}
+
+function readTool(
+  name: string,
+  title: string,
+  description: string,
+  inputSchema: ObjectSchema,
+  run: (ctx: ToolContext, args: never) => unknown,
+): ToolEntry {
+  return {
+    name,
+    title,
+    description,
+    access: "read",
+    inputSchema,
+    annotations: { readOnlyHint: true, openWorldHint: false },
+    run,
+  };
+}
+
+function writeTool(
+  name: string,
+  title: string,
+  description: string,
+  inputSchema: ObjectSchema,
+  run: (ctx: ToolContext, args: never) => unknown,
+  hints: { destructive?: boolean; idempotent?: boolean } = {},
+): ToolEntry {
+  return {
+    name,
+    title,
+    description,
+    access: "write" satisfies ToolAccess,
+    inputSchema,
+    annotations: {
+      readOnlyHint: false,
+      destructiveHint: hints.destructive ?? false,
+      ...(hints.idempotent !== undefined
+        ? { idempotentHint: hints.idempotent }
+        : {}),
+      openWorldHint: false,
+    },
+    run,
+  };
+}
+
+const ENTRIES: ToolEntry[] = [
+  /* --------------------------------- read --------------------------------- */
+  readTool(
+    "get_agenda",
+    "Get the agenda",
+    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks. Each task: id, title, status, due, project, stage, people, links.",
+    obj({
+      days: int("How many days after today to include (default 7).", 0, 60),
+    }),
+    (ctx, args) => read.getAgenda(ctx, args),
+  ),
+  readTool(
+    "list_projects",
+    "List projects",
+    "Projects with id, status, stages, counts (open, overdue, due today, done), the next deadline and links. Archived projects only with include_archived.",
+    obj({
+      include_archived: bool("Include archived projects (default false)."),
+    }),
+    (ctx, args) => read.listProjects(ctx, args),
+  ),
+  readTool(
+    "get_project",
+    "Get a project",
+    "One project: description, links, stages with their open tasks in order, open tasks without a stage, and recent history.",
+    obj(
+      {
+        project: PROJECT,
+        history_limit: int("History events to include (default 15).", 0, 200),
+      },
+      ["project"],
+    ),
+    (ctx, args) => read.getProject(ctx, args),
+  ),
+  readTool(
+    "list_tasks",
+    "List tasks",
+    "Tasks matching filters, by due date (undated last). Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links).",
+    obj({
+      project: PROJECT,
+      stage: STAGE,
+      status: list("Only these statuses.", STATUS, 5),
+      person: str("Only tasks with this person: id, @handle or exact name."),
+      due_before: date("Due on or before"),
+      due_after: date("Due on or after"),
+      overdue: bool("true = only overdue, false = no overdue."),
+      text: str("Case-insensitive text in title or notes."),
+      include_done: bool("Include done and cancelled tasks (default false)."),
+      limit: int("Most tasks to return (default 50).", 1, 500),
+    }),
+    (ctx, args) => read.listTasks(ctx, args),
+  ),
+  readTool(
+    "get_task",
+    "Get a task",
+    "One task in full: notes, parent, subtasks, people, links (with attachment ids), comments and its history.",
+    obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
+    (ctx, args) => read.getTask(ctx, args),
+  ),
+  readTool(
+    "list_people",
+    "List people",
+    "People with id, name, @handle, Slack handle, email, note and their open task count.",
+    obj({}),
+    (ctx) => read.listPeople(ctx),
+  ),
+  readTool(
+    "list_templates",
+    "List templates",
+    "Templates with id, name, kind (project = several stages, stage = one list), description and size.",
+    obj({}),
+    (ctx) => read.listTemplates(ctx),
+  ),
+  readTool(
+    "get_template",
+    "Get a template",
+    "One template: its stages and task blueprints with day offsets from the anchor date, weekend rule, time, people and subtasks.",
+    obj({ template: str("The template's id or exact name.") }, ["template"]),
+    (ctx, args) => read.getTemplate(ctx, args),
+  ),
+  readTool(
+    "get_history",
+    "Get history",
+    "The activity log, newest first: who (user, mcp, import) changed what and when, with a one-line summary. Scope one task, one project or everything.",
+    obj({
+      scope: {
+        type: "string",
+        enum: ["task", "project", "all"],
+        description:
+          "Default: task if task is given, else project if project is given, else all.",
+      },
+      task: TASK,
+      project: PROJECT,
+      since: str(
+        "Only events from this date (YYYY-MM-DD, Warsaw) or ISO instant on.",
+      ),
+      limit: int("Most events (default 50).", 1, 500),
+    }),
+    (ctx, args) => read.getHistory(ctx, args),
+  ),
+  readTool(
+    "list_notifications",
+    "List notifications",
+    "Notifications that fired (due, reminder, daily digest), newest first, with the unread count.",
+    obj({
+      unread_only: bool("Only unread ones (default false)."),
+      limit: int("Most to return (default 30).", 1, 200),
+    }),
+    (ctx, args) => read.listNotifications(ctx, args),
+  ),
+
+  /* --------------------------------- write -------------------------------- */
+  writeTool(
+    "create_task",
+    "Create a task",
+    'Create a task from a title and fields, or from a quick-add line such as "Send deck to @jess #alpha /beta tomorrow 15:00" (@person, #project, /stage, dates like today, tomorrow, mon, +3d, in 2 weeks, 2026-12-18, 18.12, times, URLs). Defaults to the Inbox. Returns the created task.',
+    obj({
+      title: str("The title. Give this or line."),
+      line: str("A quick-add line to parse. Give this or title."),
+      project: PROJECT,
+      stage: STAGE,
+      parent: str(
+        "Make it a subtask of this task (id or exact title). One level only.",
+      ),
+      notes: text(
+        "Notes (plain text / light markdown). @mentions link people.",
+      ),
+      status: STATUS,
+      due: date("Due date"),
+      time: time("Due time; needs a due date"),
+      reminder: {
+        type: "string",
+        format: "datetime",
+        description: "Reminder moment, YYYY-MM-DDTHH:MM in Warsaw time.",
+      },
+      people: list(
+        "People to add: @handles or names. Unknown handles create people.",
+      ),
+      links: list(
+        "URLs, Jira keys (ABC-123) or #slack-channels to attach; the kind is detected.",
+      ),
+      repeat: REPEAT,
+    }),
+    (ctx, args) => write.createTask(ctx, args),
+  ),
+  writeTool(
+    "update_task",
+    "Update a task",
+    "Change a task's title, notes, status, due date and time, reminder or repeat rule; clear lists fields to remove. Use move_task to change project or stage. Returns the updated task.",
+    obj(
+      {
+        task: TASK,
+        in_project: IN_PROJECT,
+        title: str("New title."),
+        notes: text("New notes (replaces the old ones)."),
+        status: STATUS,
+        due: date("New due date"),
+        time: time("New due time"),
+        reminder: {
+          type: "string",
+          format: "datetime",
+          description: "Reminder moment, YYYY-MM-DDTHH:MM in Warsaw time.",
+        },
+        repeat: REPEAT,
+        clear: list(
+          "Fields to remove.",
+          {
+            type: "string",
+            enum: ["due", "time", "reminder", "repeat", "notes"],
+          },
+          5,
+        ),
+      },
+      ["task"],
+    ),
+    (ctx, args) => write.updateTask(ctx, args),
+  ),
+  writeTool(
+    "complete_task",
+    "Complete a task",
+    "Mark a task done. A repeating task gets its next occurrence, which is returned too.",
+    obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
+    (ctx, args) => write.completeTask(ctx, args),
+    { idempotent: true },
+  ),
+  writeTool(
+    "reopen_task",
+    "Reopen a task",
+    "Set a done or cancelled task back to todo.",
+    obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
+    (ctx, args) => write.reopenTask(ctx, args),
+    { idempotent: true },
+  ),
+  writeTool(
+    "postpone_task",
+    "Postpone a task",
+    "Move a task's due date: by days or weeks (counted from the due date, or from today if it is overdue), to next Monday, or to a date. Weekend-aware by default: a Saturday/Sunday result moves to Monday. Returns the old and new date.",
+    obj(
+      {
+        task: TASK,
+        in_project: IN_PROJECT,
+        days: int("Postpone by this many days.", 1, 3650),
+        weeks: int("Postpone by this many weeks.", 1, 520),
+        next_monday: bool("Postpone to next Monday."),
+        to: date("Postpone to this date (kept even on a weekend)"),
+        weekend_aware: bool("Shift a weekend result to Monday (default true)."),
+      },
+      ["task"],
+    ),
+    (ctx, args) => write.postponeTask(ctx, args),
+  ),
+  writeTool(
+    "move_task",
+    "Move a task",
+    "Move a task to another project and/or stage, or to a position in its list. Moving to another project clears the stage unless one is given; subtasks follow their parent.",
+    obj(
+      {
+        task: TASK,
+        in_project: IN_PROJECT,
+        project: PROJECT,
+        stage: STAGE,
+        no_stage: bool("Take the task out of its stage."),
+        position: int("0-based position among its siblings.", 0, 10000),
+      },
+      ["task"],
+    ),
+    (ctx, args) => write.moveTask(ctx, args),
+  ),
+  writeTool(
+    "delete_task",
+    "Delete a task",
+    "Delete a task and its subtasks. Its history stays. There is no undo: prefer complete_task or status cancelled unless the user asked to delete.",
+    obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
+    (ctx, args) => write.deleteTask(ctx, args),
+    { destructive: true },
+  ),
+  writeTool(
+    "add_people",
+    "Add people to a task",
+    "Link people to a task by @handle or name. Unknown handles create new people.",
+    obj(
+      {
+        task: TASK,
+        in_project: IN_PROJECT,
+        people: list("@handles or names.", undefined, 20),
+      },
+      ["task", "people"],
+    ),
+    (ctx, args) => write.addPeople(ctx, args),
+    { idempotent: true },
+  ),
+  writeTool(
+    "remove_people",
+    "Remove people from a task",
+    "Unlink people from a task (the people themselves stay).",
+    obj(
+      {
+        task: TASK,
+        in_project: IN_PROJECT,
+        people: list("Ids, @handles or names.", undefined, 20),
+      },
+      ["task", "people"],
+    ),
+    (ctx, args) => write.removePeople(ctx, args),
+  ),
+  writeTool(
+    "add_attachment",
+    "Add a link",
+    "Attach a link to a task or a project: a URL (Slack message or channel, Jira, any page), a Jira key (ABC-123) or a #slack-channel. The kind is detected. Returns the attachment with its id.",
+    obj(
+      {
+        task: TASK,
+        in_project: IN_PROJECT,
+        project: str(
+          "Attach to this project instead of a task (id or exact name).",
+        ),
+        link: str("The URL, Jira key or #channel."),
+        title: str("Optional label."),
+      },
+      ["link"],
+    ),
+    (ctx, args) => write.addAttachment(ctx, args),
+  ),
+  writeTool(
+    "remove_attachment",
+    "Remove a link",
+    "Remove an attachment from a task or project by its id (from get_task or get_project links).",
+    obj({ attachment: str("The attachment's id.") }, ["attachment"]),
+    (ctx, args) => write.removeAttachment(ctx, args),
+    { destructive: true },
+  ),
+  writeTool(
+    "add_comment",
+    "Comment on a task",
+    "Add a timestamped comment to a task's history.",
+    obj({ task: TASK, in_project: IN_PROJECT, text: str("The comment.") }, [
+      "task",
+      "text",
+    ]),
+    (ctx, args) => write.addComment(ctx, args),
+  ),
+  writeTool(
+    "create_project",
+    "Create a project",
+    "Create a project, optionally with ordered stages. Returns it with its id.",
+    obj(
+      {
+        name: str("The project's name."),
+        stages: list(
+          "Stage names in order, e.g. Pre-production, Beta, Release.",
+          undefined,
+          50,
+        ),
+        color: str("A CSS color such as #3b82f6."),
+        emoji: str("One emoji."),
+        description: text("Description."),
+        status: PROJECT_STATUS,
+      },
+      ["name"],
+    ),
+    (ctx, args) => write.createProject(ctx, args),
+  ),
+  writeTool(
+    "update_project",
+    "Update a project",
+    "Rename a project, change its status (active, paused, archived), color, emoji or description, or add stages.",
+    obj(
+      {
+        project: PROJECT,
+        name: str("New name."),
+        status: PROJECT_STATUS,
+        color: text("A CSS color, or empty for none."),
+        emoji: text("One emoji, or empty for none."),
+        description: text("New description."),
+        add_stages: list("Stage names to append.", undefined, 50),
+      },
+      ["project"],
+    ),
+    (ctx, args) => write.updateProject(ctx, args),
+  ),
+  writeTool(
+    "apply_template",
+    "Apply a template",
+    "Add a template's tasks to an existing project, dated from an anchor date. With stage, every task goes into that stage; otherwise template stages are matched by name or created.",
+    obj(
+      {
+        template: str("The template's id or exact name."),
+        project: PROJECT,
+        stage: STAGE,
+        anchor_date: date("The date offsets count from"),
+      },
+      ["template", "project", "anchor_date"],
+    ),
+    (ctx, args) => write.applyTemplate(ctx, args),
+  ),
+  writeTool(
+    "create_project_from_template",
+    "Create a project from a template",
+    'Create a new project with the template\'s stages and tasks, dated from an anchor date (for the example "Feature release", the release day).',
+    obj(
+      {
+        template: str("The template's id or exact name."),
+        anchor_date: date("The date offsets count from"),
+        name: str("Project name (default: the template's name)."),
+        emoji: str("One emoji."),
+        color: str("A CSS color."),
+      },
+      ["template", "anchor_date"],
+    ),
+    (ctx, args) => write.createProjectFromTemplate(ctx, args),
+  ),
+  writeTool(
+    "save_template_from_project",
+    "Save a project as a template",
+    "Save a project (or one of its stages) as a reusable template: due dates become day offsets from the anchor date. Cancelled tasks are left out.",
+    obj(
+      {
+        project: PROJECT,
+        name: str("The template's name."),
+        anchor_date: date("The date offsets are counted from"),
+        stage: STAGE,
+        description: text("Description."),
+        include_done: bool("Include done tasks (default true)."),
+      },
+      ["project", "name", "anchor_date"],
+    ),
+    (ctx, args) => write.saveTemplateFromProject(ctx, args),
+  ),
+  writeTool(
+    "upsert_person",
+    "Create or update a person",
+    "Update the person given by person (id, @handle or name), or create a new one when person is omitted.",
+    obj({
+      person: str("Existing person to update: id, @handle or exact name."),
+      name: str("Display name."),
+      handle: str("Handle without @ (unique)."),
+      slack_handle: text("Slack handle."),
+      email: text("Email."),
+      note: text("Note."),
+    }),
+    (ctx, args) => write.upsertPerson(ctx, args),
+  ),
+  writeTool(
+    "import_markdown",
+    "Import the Google Doc",
+    "Import the old Google Doc to-do list from its Markdown export: # headings become projects, ## stages, ☐/☑ lines tasks with 📅 dates. Idempotent per (project, title, due). dry_run (default true) only reports what would be created.",
+    obj(
+      {
+        markdown: str("The document's Markdown export."),
+        dry_run: bool("Report only, write nothing (default true)."),
+      },
+      ["markdown"],
+    ),
+    (ctx, args) => write.importMarkdown(ctx, args),
+  ),
+];
+
+const BY_NAME = new Map(ENTRIES.map((e) => [e.name, e]));
+
+/** Every tool's public definition, in catalogue order. */
+export const TOOL_DEFINITIONS: readonly ToolDefinition[] = ENTRIES.map(
+  ({ run: _run, ...def }) => def,
+);
+
+/** The tools a client may see with the given settings. */
+export function availableTools(options: {
+  allowWrites: boolean;
+}): ToolDefinition[] {
+  return TOOL_DEFINITIONS.filter(
+    (t) => t.access !== "write" || options.allowWrites,
+  );
+}
+
+export function toolAccess(name: string): ToolAccess | null {
+  return BY_NAME.get(name)?.access ?? null;
+}
+
+export const WRITES_OFF_MESSAGE =
+  "Changes are turned off. The user can allow them in Taskbook: Settings -> MCP -> Allow writes.";
+
+/**
+ * Run one tool. Throws {@link ToolError} for a request that cannot be
+ * carried out, with a message meant for the model (store errors included).
+ */
+export function runTool(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: ToolContext,
+  options: { allowWrites: boolean },
+): unknown {
+  const entry = BY_NAME.get(name);
+  if (!entry) throw new ToolError(`Unknown tool: ${name}`);
+  if (entry.access === "write" && !options.allowWrites)
+    throw new ToolError(WRITES_OFF_MESSAGE);
+  const problem = checkArgs(entry.inputSchema, args);
+  if (problem) throw new ToolError(problem);
+  try {
+    return entry.run(ctx, args as never);
+  } catch (err) {
+    if (err instanceof StoreError) throw new ToolError(err.message);
+    throw err;
+  }
+}
+
+/** Shown to the model once per session. */
+export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: projects (with ordered stages and links), tasks (status todo / doing / waiting / done / cancelled, due date and time, reminders, people, links to Slack / Jira / pages, subtasks, repeat rules, comments) and templates.
+
+- Arguments that name a project, stage, task, person or template take its id or its exact name (case-insensitive; people also by @handle). An ambiguous name is refused with the candidates' ids. Ids are safest; the list and get tools return them.
+- Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.
+- Every change is recorded in the task's history as made by "mcp" and shows in the open window at once. There is no undo; prefer completing or cancelling over delete_task.
+- create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 URLs) when that is easier than fields.`;

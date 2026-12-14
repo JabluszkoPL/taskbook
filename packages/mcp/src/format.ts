@@ -1,0 +1,142 @@
+/**
+ * Compact JSON for tool results: ids, titles, dates, status, project, people
+ * and links - what a model needs to answer and to make the next call,
+ * without the noise of every stored field.
+ */
+import type { PersonView, ProjectView, TaskView } from "@taskbook/contracts";
+import {
+  attachmentHref,
+  attachmentLabel,
+  describeRecurrence,
+  type Attachment,
+  type HistoryEvent,
+  type Template,
+} from "@taskbook/core";
+import type { Store } from "@taskbook/store";
+
+export interface Lookup {
+  project(id: string): ProjectView | undefined;
+  person(id: string): PersonView | undefined;
+}
+
+export function lookup(store: Store): Lookup {
+  const projects = new Map(
+    store.listProjects({ includeArchived: true }).map((p) => [p.id, p]),
+  );
+  const people = new Map(store.listPeople().map((p) => [p.id, p]));
+  return {
+    project: (id) => projects.get(id),
+    person: (id) => people.get(id),
+  };
+}
+
+export function link(a: Attachment) {
+  return {
+    id: a.id,
+    kind: a.kind,
+    label: attachmentLabel(a),
+    ...(attachmentHref(a) ? { url: attachmentHref(a) } : {}),
+    ...(a.quote ? { quote: a.quote } : {}),
+  };
+}
+
+export function taskSummary(t: TaskView, l: Lookup) {
+  const project = l.project(t.projectId);
+  const stage = t.stageId
+    ? project?.stages.find((s) => s.id === t.stageId)
+    : undefined;
+  return {
+    id: t.id,
+    title: t.title,
+    status: t.status,
+    due: t.dueDate
+      ? t.dueTime
+        ? `${t.dueDate} ${t.dueTime}`
+        : t.dueDate
+      : null,
+    project: project?.name ?? t.projectId,
+    ...(stage ? { stage: stage.name } : {}),
+    ...(t.personIds.length
+      ? { people: t.personIds.map((id) => `@${l.person(id)?.handle ?? id}`) }
+      : {}),
+    ...(t.attachments.length ? { links: t.attachments.map(link) } : {}),
+    ...(t.parentId ? { parentId: t.parentId } : {}),
+    ...(t.subtaskCount
+      ? { subtasks: `${t.subtaskDoneCount}/${t.subtaskCount} done` }
+      : {}),
+    ...(t.reminderAt ? { reminder: t.reminderAt.replace("T", " ") } : {}),
+    ...(t.recurrence ? { repeats: describeRecurrence(t.recurrence) } : {}),
+    ...(t.commentCount ? { comments: t.commentCount } : {}),
+  };
+}
+
+export function projectSummary(p: ProjectView) {
+  return {
+    id: p.id,
+    name: p.name,
+    status: p.status,
+    ...(p.emoji ? { emoji: p.emoji } : {}),
+    ...(p.isInbox ? { inbox: true } : {}),
+    stages: p.stages.map((s) => s.name),
+    open: p.counts.open,
+    overdue: p.counts.overdue,
+    dueToday: p.counts.dueToday,
+    done: p.counts.done,
+    nextDue: p.nextDue
+      ? {
+          task: p.nextDue.title,
+          taskId: p.nextDue.taskId,
+          due: p.nextDue.dueDate,
+        }
+      : null,
+    ...(p.links.length ? { links: p.links.map(link) } : {}),
+  };
+}
+
+export function historyLine(e: HistoryEvent) {
+  return {
+    at: e.at,
+    actor: e.actor,
+    kind: e.kind,
+    summary: e.summary,
+    ...(e.taskId ? { taskId: e.taskId } : {}),
+    ...(e.projectId ? { projectId: e.projectId } : {}),
+  };
+}
+
+export function personSummary(p: PersonView) {
+  return {
+    id: p.id,
+    name: p.name,
+    handle: `@${p.handle}`,
+    ...(p.slackHandle ? { slack: `@${p.slackHandle}` } : {}),
+    ...(p.email ? { email: p.email } : {}),
+    ...(p.note ? { note: p.note } : {}),
+    openTasks: p.openTaskCount,
+  };
+}
+
+export function templateDetail(t: Template) {
+  return {
+    id: t.id,
+    name: t.name,
+    kind: t.kind,
+    description: t.description,
+    stages: t.stages.map((s) => ({
+      name: s.name || "(no stage)",
+      ...(s.note ? { note: s.note } : {}),
+      tasks: s.tasks.map((b) => ({
+        title: b.title,
+        ...(b.offsetDays !== undefined && b.offsetDays !== null
+          ? { offsetDays: b.offsetDays }
+          : {}),
+        ...(b.weekend && b.weekend !== "keep" ? { weekend: b.weekend } : {}),
+        ...(b.time ? { time: b.time } : {}),
+        ...(b.people?.length ? { people: b.people.map((h) => `@${h}`) } : {}),
+        ...(b.subtasks?.length
+          ? { subtasks: b.subtasks.map((s) => s.title) }
+          : {}),
+      })),
+    })),
+  };
+}
