@@ -10,11 +10,12 @@
  *
  * Each notification is a stored row with a unique dedupe key (kind, task,
  * fire time), inserted before it is delivered, so neither two ticks nor a
- * restart can fire it twice. Only moments in the last 24 hours are
- * considered: after a long time closed the app catches up on today's, not on
- * a backlog. A due or reminder time that was already past when the task was
- * last edited does not fire (rescheduling an overdue task to "today" does not
- * ping you for 09:00 at 11:00).
+ * restart can fire it twice; the digest is keyed by day, so moving the
+ * digest time later the same day does not send another. Only moments in the
+ * last 24 hours are considered: after a long time closed the app catches up
+ * on today's, not on a backlog. A due or reminder moment that had already
+ * passed when it was set does not fire (rescheduling an overdue task to
+ * "today" does not ping you for 09:00 at 11:00); other edits don't matter.
  *
  * Settings: each kind can be turned off; "quiet weekends" silences due
  * notifications on Saturday and Sunday (explicit reminders still fire).
@@ -72,9 +73,14 @@ export class NotificationScheduler {
     const nowMs = now.getTime();
     const from = nowMs - CATCH_UP_MS;
     const inWindow = (d: Date) => d.getTime() <= nowMs && d.getTime() > from;
-    const editedAfter = (t: Task, d: Date) =>
-      Date.parse(t.updatedAt) > d.getTime() ||
-      Date.parse(t.createdAt) > d.getTime();
+    // A moment already past when it was set does not fire; other edits
+    // (notes, title, status) do not matter.
+    const times = store.scheduleTimes();
+    const setAfter = (
+      t: Task,
+      d: Date,
+      which: "dueChangedAt" | "reminderChangedAt",
+    ) => Date.parse(times.get(t.id)?.[which] ?? t.createdAt) > d.getTime();
     const projects = new Map(
       store.listProjects({ includeArchived: true }).map((p) => [p.id, p.name]),
     );
@@ -85,7 +91,7 @@ export class NotificationScheduler {
       if (settings.due && t.dueDate) {
         const at = dueInstant(t)!;
         const quiet = settings.quietWeekends && isWeekend(t.dueDate);
-        if (!quiet && inWindow(at) && !editedAfter(t, at)) {
+        if (!quiet && inWindow(at) && !setAfter(t, at, "dueChangedAt")) {
           out.push({
             kind: "due",
             taskId: t.id,
@@ -97,7 +103,7 @@ export class NotificationScheduler {
       }
       if (settings.reminder && t.reminderAt) {
         const at = localDateTimeToInstant(t.reminderAt);
-        if (inWindow(at) && !editedAfter(t, at)) {
+        if (inWindow(at) && !setAfter(t, at, "reminderChangedAt")) {
           out.push({
             kind: "reminder",
             taskId: t.id,
@@ -154,19 +160,7 @@ export class NotificationScheduler {
     const fresh: Notification[] = [];
     try {
       for (const c of this.candidates(now)) {
-        // The two digest kinds share a slot: one digest per day.
-        if (c.kind === "overdue_digest" || c.kind === "daily_digest") {
-          const other =
-            c.kind === "overdue_digest" ? "daily_digest" : "overdue_digest";
-          if (
-            store.db.get(
-              "SELECT 1 AS x FROM notifications WHERE kind = ? AND fire_at = ?",
-              [other, c.fireAt],
-            )
-          ) {
-            continue;
-          }
-        }
+        // One digest per Warsaw day: the store's dedupe key sees to that.
         const row = store.addNotification(c);
         if (row) fresh.push(row);
       }

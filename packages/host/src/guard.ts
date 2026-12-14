@@ -9,8 +9,11 @@
  *    `127.0.0.1`, `[::1]`). Defeats DNS rebinding, where a site re-points its
  *    own name at 127.0.0.1 to look same-origin.
  *  - **REST + SSE + static**: an `Origin` header, when a browser sends one,
- *    must be loopback too (any port, so the Vite dev server on 5290 works).
- *    Requests without Origin (curl, Node) are not browsers.
+ *    must be the app's own (loopback, the host's port) or the Vite dev
+ *    server's (loopback, 5290); on `/api`, `Sec-Fetch-Site: cross-site` is
+ *    refused too. Requests without Origin (curl, Node) are not browsers.
+ *    This keeps web pages out; it does not keep out other programs running
+ *    as this user (the REST API has no token - see docs/MCP.md, Security).
  *  - **`/mcp`**: stricter. Any `Origin` is refused (MCP clients send none,
  *    browsers always do), a Bearer token is required and compared in
  *    constant time, and only POST is accepted.
@@ -73,14 +76,50 @@ export function isLoopbackOrigin(origin: string): boolean {
   return isLoopbackName(h.includes(":") && !h.startsWith("[") ? `[${h}]` : h);
 }
 
-/** REST, SSE and static files. */
-export function checkAppRequest(req: GuardRequest): GuardResult {
+/** The Vite dev server, whose page calls the host through its proxy. */
+export const DEV_WEB_ORIGIN_PORT = 5290;
+
+/** A loopback origin on one of `ports` (the host's own, the dev server's). */
+export function isAllowedOrigin(
+  origin: string,
+  ports: readonly number[],
+): boolean {
+  if (!isLoopbackOrigin(origin)) return false;
+  const url = new URL(origin);
+  const port = url.port
+    ? Number(url.port)
+    : url.protocol === "https:"
+      ? 443
+      : 80;
+  return ports.includes(port);
+}
+
+/**
+ * REST, SSE and static files. `port` is the host's own port. A browser's
+ * `Origin` must be the app itself or the dev server; a request a browser
+ * marks `Sec-Fetch-Site: cross-site` is refused on the API even without an
+ * Origin (a cross-site EventSource or image GET sends none).
+ */
+export function checkAppRequest(
+  req: GuardRequest,
+  options: { port: number; api: boolean },
+): GuardResult {
   if (!isLoopbackHost(header(req, "host"))) {
     return { ok: false, status: 403, message: "Forbidden host." };
   }
   const origin = header(req, "origin");
-  if (origin !== undefined && !isLoopbackOrigin(origin)) {
+  if (
+    origin !== undefined &&
+    !isAllowedOrigin(origin, [options.port, DEV_WEB_ORIGIN_PORT])
+  ) {
     return { ok: false, status: 403, message: "Forbidden origin." };
+  }
+  if (options.api && header(req, "sec-fetch-site") === "cross-site") {
+    return {
+      ok: false,
+      status: 403,
+      message: "Cross-site requests are not allowed.",
+    };
   }
   return { ok: true };
 }

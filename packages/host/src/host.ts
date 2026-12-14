@@ -24,6 +24,7 @@ import {
   availableTools,
   callTool,
   handleMcpMessage,
+  toolAccess,
 } from "@taskbook/mcp";
 import { Store } from "@taskbook/store";
 import { openNodeDatabase } from "@taskbook/store/node";
@@ -31,13 +32,15 @@ import { buildApi } from "./api";
 import { checkAppRequest, checkMcpRequest } from "./guard";
 import { McpTokenFile } from "./mcpToken";
 import { consoleNotifier, type Notifier } from "./notifier";
-import { MAX_BODY_BYTES, sendError, sendJson } from "./router";
+import { readBody, sendError, sendJson } from "./router";
 import { NotificationScheduler, TICK_MS } from "./scheduler";
 import { Snapshots } from "./snapshots";
 import { SseHub } from "./sse";
 import { createStaticHandler, hasWebBuild } from "./staticFiles";
 
 export const DB_FILE = "taskbook.sqlite";
+/** One JSON-RPC message; an import's Markdown fits easily. */
+export const MCP_MAX_BODY_BYTES = 8 * 1024 * 1024;
 
 export interface HostOptions {
   /** Where the database, the MCP token file and backups live. Created if missing. */
@@ -75,24 +78,6 @@ export interface RunningHost {
   openTask(taskId: string): void;
   mcpToken(): string;
   close(): Promise<void>;
-}
-
-function readMcpBody(req: IncomingMessage): Promise<string | null> {
-  return new Promise((done, fail) => {
-    const chunks: Buffer[] = [];
-    let size = 0;
-    req.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        done(null);
-        req.destroy();
-        return;
-      }
-      chunks.push(chunk);
-    });
-    req.on("end", () => done(Buffer.concat(chunks).toString("utf8")));
-    req.on("error", fail);
-  });
 }
 
 export async function startHost(options: HostOptions): Promise<RunningHost> {
@@ -187,9 +172,13 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
       );
       return;
     }
-    const raw = await readMcpBody(req).catch(() => null);
-    if (raw === null) {
-      rpcError(413, RPC_ERRORS.invalidRequest, "Too large.");
+    let raw: string;
+    try {
+      raw = await readBody(req, MCP_MAX_BODY_BYTES);
+    } catch {
+      rpcError(413, RPC_ERRORS.invalidRequest, "Too large.", {
+        connection: "close",
+      });
       return;
     }
     let message: unknown;
@@ -203,6 +192,8 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
       serverInfo: { name: "taskbook", title: "Taskbook", version },
       instructions: SERVER_INSTRUCTIONS,
       listTools: () => availableTools({ allowWrites }),
+      // A write tool while writes are off still gets its explanation.
+      isKnownTool: (name) => toolAccess(name) !== null,
       callTool: async (name, args) => {
         log(`mcp tool ${name}`);
         return callTool(name, args, { store }, { allowWrites });
@@ -217,12 +208,13 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
       const url = new URL(req.url ?? "/", "http://localhost");
       if (url.pathname === MCP_PATH) return handleMcp(req, res);
 
-      const verdict = checkAppRequest(req);
+      const isApi = url.pathname === "/api" || url.pathname.startsWith("/api/");
+      const verdict = checkAppRequest(req, { port, api: isApi });
       if (!verdict.ok) {
         sendError(res, verdict.status, "forbidden", verdict.message);
         return;
       }
-      if (url.pathname === "/api" || url.pathname.startsWith("/api/")) {
+      if (isApi) {
         if (!(await api.handle(req, res, url)))
           sendError(res, 404, "not_found", `No endpoint ${url.pathname}.`);
         return;

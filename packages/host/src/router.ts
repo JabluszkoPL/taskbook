@@ -53,20 +53,45 @@ interface Route {
 
 export const MAX_BODY_BYTES = 25 * 1024 * 1024;
 
-function readBody(req: IncomingMessage): Promise<string> {
+/**
+ * Read a request body up to `max` bytes. Too large: rejects with a 413 and
+ * stops keeping the data (it is drained, not buffered), so the 413 can still
+ * be sent; send it with `connection: close` (see {@link sendError}).
+ */
+export function readBody(
+  req: IncomingMessage,
+  max = MAX_BODY_BYTES,
+): Promise<string> {
   return new Promise((resolve, reject) => {
+    const tooLarge = () =>
+      new HttpError(
+        413,
+        "bad_request",
+        `Request body too large (max ${Math.round(max / 1024 / 1024)} MB).`,
+      );
+    const declared = Number(req.headers["content-length"]);
+    if (Number.isFinite(declared) && declared > max) {
+      req.resume();
+      reject(tooLarge());
+      return;
+    }
     const chunks: Buffer[] = [];
     let size = 0;
+    let over = false;
     req.on("data", (chunk: Buffer) => {
+      if (over) return;
       size += chunk.length;
-      if (size > MAX_BODY_BYTES) {
-        reject(new HttpError(413, "bad_request", "Request body too large."));
-        req.destroy();
+      if (size > max) {
+        over = true;
+        chunks.length = 0;
+        reject(tooLarge());
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => {
+      if (!over) resolve(Buffer.concat(chunks).toString("utf8"));
+    });
     req.on("error", reject);
   });
 }
@@ -155,7 +180,11 @@ export class Router {
       const m = route.re.exec(path)!;
       const params: Record<string, string> = {};
       route.keys.forEach((k, i) => {
-        params[k] = decodeURIComponent(m[i + 1]);
+        try {
+          params[k] = decodeURIComponent(m[i + 1]);
+        } catch {
+          throw badRequest("The path is not valid URL encoding.");
+        }
       });
       let body: unknown = {};
       if (req.method !== "GET" && req.method !== "HEAD") {
@@ -188,6 +217,8 @@ export class Router {
       if (res.headersSent) {
         res.end();
       } else if (err instanceof HttpError) {
+        // After a 413 the rest of the body is not read: close the connection.
+        if (err.status === 413) res.setHeader("connection", "close");
         sendError(res, err.status, err.code, err.message);
       } else if (err instanceof StoreError) {
         const status =

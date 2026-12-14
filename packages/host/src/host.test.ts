@@ -17,6 +17,8 @@ import type {
   TaskView,
 } from "@taskbook/contracts";
 import type { Notification } from "@taskbook/core";
+import { WRITES_OFF_MESSAGE } from "@taskbook/mcp";
+import { SCHEMA_VERSION } from "@taskbook/store";
 import { startHost, type HostOptions, type RunningHost } from "./host";
 import type { Notifier } from "./notifier";
 
@@ -164,7 +166,7 @@ describe("REST API", () => {
     expect((await api("GET", "/api/health")).data).toEqual({
       ok: true,
       version: "9.9.9",
-      schemaVersion: 1,
+      schemaVersion: SCHEMA_VERSION,
     });
     const boot = (await api<Bootstrap>("GET", "/api/bootstrap")).data;
     expect(boot).toMatchObject({
@@ -534,7 +536,10 @@ describe("MCP endpoint", () => {
     expect(names).toContain("get_agenda");
     expect(names).not.toContain("create_task");
     const refused = await call("create_task", { title: "x" });
-    expect(refused.json.error.message).toMatch(/Unknown tool/);
+    expect(refused.json.result).toEqual({
+      content: [{ type: "text", text: WRITES_OFF_MESSAGE }],
+      isError: true,
+    });
     expect((await api<TaskView[]>("GET", "/api/tasks")).data).toEqual([]);
     const read = await call("list_projects");
     expect(read.json.result.isError).toBeUndefined();
@@ -726,5 +731,153 @@ describe("static files and snapshots", () => {
       readFileSync(join(dir, "backups", list[0].file), "utf8"),
     );
     expect(parsed.format).toBe("taskbook-backup");
+  });
+});
+
+describe("review fixes", () => {
+  it("allows only the app's own origin and the dev server's", async () => {
+    await start();
+    const get = (headers: Record<string, string>) =>
+      raw("GET", "/api/health", { host: `127.0.0.1:${host.port}`, ...headers });
+    expect((await get({ origin: "http://localhost:3000" })).status).toBe(403);
+    expect((await get({ origin: "http://127.0.0.1" })).status).toBe(403);
+    expect((await get({ origin: "http://127.0.0.1:5290" })).status).toBe(200);
+    expect(
+      (await get({ origin: `http://localhost:${host.port}` })).status,
+    ).toBe(200);
+  });
+
+  it("refuses cross-site requests on the API, live events included", async () => {
+    await start();
+    const h = {
+      host: `127.0.0.1:${host.port}`,
+      "sec-fetch-site": "cross-site",
+    };
+    expect((await raw("GET", "/api/health", h)).status).toBe(403);
+    expect((await raw("GET", "/api/events", h)).status).toBe(403);
+    expect(
+      (
+        await raw("GET", "/api/health", {
+          ...h,
+          "sec-fetch-site": "same-origin",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (await raw("GET", "/api/health", { ...h, "sec-fetch-site": "same-site" }))
+        .status,
+    ).toBe(200);
+  });
+
+  it("keeps at most 16 live streams, closing the oldest", async () => {
+    await start();
+    const closed: number[] = [];
+    const reqs = Array.from(
+      { length: 17 },
+      (_, i) =>
+        new Promise<void>((ready) => {
+          const req = request(
+            {
+              host: "127.0.0.1",
+              port: host.port,
+              path: "/api/events",
+              headers: { host: "127.0.0.1" },
+            },
+            (res) => {
+              res.once("data", () => ready());
+              res.on("close", () => closed.push(i));
+              res.on("error", () => {});
+            },
+          );
+          req.on("error", () => {});
+          req.end();
+        }),
+    );
+    for (const r of reqs.slice(0, 16)) await r;
+    expect(closed).toEqual([]);
+    await reqs[16];
+    await new Promise((r) => setTimeout(r, 50));
+    expect(closed).toEqual([0]);
+  });
+
+  it("answers 400 to bad URL encoding and a real 413 to an oversized body", async () => {
+    await start();
+    expect(
+      (await raw("GET", "/api/tasks/%E0%A4%A", { host: "localhost" })).status,
+    ).toBe(400);
+    const big = await raw(
+      "POST",
+      "/api/tasks",
+      {
+        host: "localhost",
+        "content-type": "application/json",
+        "content-length": String(30 * 1024 * 1024),
+      },
+      "{}",
+    ).catch((err: Error) => ({
+      status: -1,
+      text: err.message,
+      headers: {} as Record<string, unknown>,
+    }));
+    expect(big.status).toBe(413);
+    expect(big.headers.connection).toBe("close");
+    expect(JSON.parse(big.text).error.message).toMatch(/too large/);
+    // Without a length header, counted as it arrives (the MCP limit is 8 MB).
+    const res = await new Promise<number>((resolve) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port: host.port,
+          method: "POST",
+          path: "/mcp",
+          headers: {
+            host: "127.0.0.1",
+            authorization: `Bearer ${host.mcpToken()}`,
+          },
+        },
+        (r) => {
+          r.resume();
+          resolve(r.statusCode ?? 0);
+        },
+      );
+      req.on("error", () => {});
+      const chunk = "x".repeat(1024 * 1024);
+      for (let i = 0; i < 9; i++) req.write(chunk);
+      req.end();
+    });
+    expect(res).toBe(413);
+  });
+
+  it("an unrelated edit after the due time does not cancel the notification", async () => {
+    const got: Notification[] = [];
+    clock = new Date("2026-12-14T06:00:00.000Z"); // 07:00 Warsaw
+    await start({ notifier: { notify: (n) => void got.push(n) } });
+    const t = host.store.createTask({
+      title: "Due at nine",
+      dueDate: "2026-12-14",
+    });
+    clock = new Date("2026-12-14T08:30:00.000Z"); // 09:30, before the first tick
+    host.store.updateTask(t.id, { notes: "added a note" });
+    await host.scheduler.tick();
+    expect(got.filter((n) => n.kind === "due").map((n) => n.title)).toEqual([
+      "Due at nine",
+    ]);
+  });
+
+  it("sends one digest a day even when its time moves later", async () => {
+    const got: Notification[] = [];
+    clock = new Date("2026-12-14T06:00:00.000Z");
+    await start({ notifier: { notify: (n) => void got.push(n) } });
+    host.store.createTask({
+      title: "Today",
+      dueDate: "2026-12-14",
+      dueTime: "18:00",
+    });
+    clock = new Date("2026-12-14T08:05:00.000Z"); // 09:05: digest
+    await host.scheduler.tick();
+    host.store.updateSettings({ notifications: { digestTime: "10:00" } });
+    clock = new Date("2026-12-14T09:05:00.000Z"); // 10:05
+    await host.scheduler.tick();
+    expect(got.filter((n) => n.kind.endsWith("_digest"))).toHaveLength(1);
   });
 });
