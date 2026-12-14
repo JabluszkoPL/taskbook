@@ -61,6 +61,8 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
   let id: ID;
   let parsed: unknown;
   if (args.line) {
+    // One store call: the line and every extra field in one transaction,
+    // so a bad extra (an invalid reminder, say) creates nothing.
     const res = ctx.store.quickAdd(
       {
         line: args.line,
@@ -69,21 +71,21 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         parentId: parent?.id ?? null,
       },
       ACTOR,
+      {
+        ...(args.notes !== undefined ? { notes: args.notes } : {}),
+        ...(args.status ? { status: args.status } : {}),
+        ...(args.due ? { dueDate: args.due } : {}),
+        ...(args.time ? { dueTime: args.time } : {}),
+        ...(args.reminder ? { reminderAt: args.reminder } : {}),
+        ...(args.repeat ? { recurrence: args.repeat } : {}),
+        ...(args.people?.length ? { handles: args.people } : {}),
+        ...(args.links?.length
+          ? { attachments: args.links.map((text) => ({ text })) }
+          : {}),
+      },
     );
     id = res.task!.id;
     parsed = res.parsed.tokens.map((t) => `${t.kind}: ${t.label}`);
-    const extra: UpdateTaskRequest = {};
-    if (args.notes !== undefined) extra.notes = args.notes;
-    if (args.status) extra.status = args.status;
-    if (args.due) extra.dueDate = args.due;
-    if (args.time) extra.dueTime = args.time;
-    if (args.reminder) extra.reminderAt = args.reminder;
-    if (args.repeat) extra.recurrence = args.repeat;
-    if (Object.keys(extra).length) ctx.store.updateTask(id, extra, ACTOR);
-    if (args.people?.length)
-      ctx.store.addPeople(id, { handles: args.people }, ACTOR);
-    for (const text of args.links ?? [])
-      ctx.store.addTaskAttachment(id, { text }, ACTOR);
   } else {
     id = ctx.store.createTask(
       {
@@ -168,7 +170,7 @@ export function reopenTask(
   ctx: ToolContext,
   args: { task: string; in_project?: string },
 ) {
-  const t = findTask(ctx.store, args.task, args.in_project);
+  const t = findTask(ctx.store, args.task, args.in_project, false);
   ctx.store.reopenTask(t.id, ACTOR);
   return { reopened: summary(ctx, t.id) };
 }
@@ -246,7 +248,7 @@ export function deleteTask(
   ctx: ToolContext,
   args: { task: string; in_project?: string },
 ) {
-  const t = findTask(ctx.store, args.task, args.in_project);
+  const t = findTask(ctx.store, args.task, args.in_project, false);
   ctx.store.deleteTask(t.id, ACTOR);
   return {
     deleted: { id: t.id, title: t.title, subtasksDeleted: t.subtaskCount },

@@ -252,9 +252,12 @@ const ENTRIES: ToolEntry[] = [
       },
       task: TASK,
       project: PROJECT,
-      since: str(
-        "Only events from this date (YYYY-MM-DD, Warsaw) or ISO instant on.",
-      ),
+      since: {
+        type: "string",
+        format: "date-or-instant",
+        description:
+          "Only events from this date (YYYY-MM-DD, Warsaw) or ISO instant on.",
+      },
       limit: int("Most events (default 50).", 1, 500),
     }),
     (ctx, args) => read.getHistory(ctx, args),

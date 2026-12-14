@@ -462,3 +462,93 @@ describe("write tools", () => {
     ).toBe(0);
   });
 });
+
+describe("review fixes", () => {
+  it("create_task with a line is all or nothing", () => {
+    expect(
+      fails("create_task", {
+        line: "Write brief tomorrow",
+        reminder: "2026-02-30T09:00",
+      }),
+    ).toMatch(/YYYY-MM-DDTHH:MM/);
+    expect(
+      fails("create_task", {
+        line: "Write brief tomorrow",
+        links: ["javascript:alert(1)"],
+      }),
+    ).toMatch(/javascript: links are not allowed/);
+    expect(
+      fails("create_task", { line: "Write brief tomorrow", due: "1999-01-01" }),
+    ).toMatch(/between 2000 and 2100/);
+    expect(store.listTasks({ includeDone: true })).toEqual([]);
+    expect(store.listPeople()).toEqual([]);
+    const ok = run("create_task", {
+      line: "Write brief @jess tomorrow",
+      people: ["@maya"],
+      links: ["HC-1"],
+      status: "waiting",
+    });
+    expect(ok.created).toMatchObject({
+      status: "waiting",
+      people: ["@jess", "@maya"],
+      due: "2026-12-15",
+    });
+    expect(store.getTask(ok.created.id).history.map((h) => h.kind)).toEqual([
+      "task_created",
+    ]);
+  });
+
+  it("validates get_history since", () => {
+    expect(fails("get_history", { since: "last week" })).toMatch(
+      /YYYY-MM-DD or an ISO time/,
+    );
+    expect(fails("get_history", { since: "2026-12-14 09:00" })).toMatch(
+      /ISO time/,
+    );
+    expect(
+      run("get_history", { since: "2026-12-14" }).events.length,
+    ).toBeGreaterThan(0);
+    expect(
+      run("get_history", { since: "2026-12-14T09:00:00Z" }).events.length,
+    ).toBeGreaterThan(0);
+  });
+
+  it("reopen and delete refuse an ambiguous title instead of guessing the open one", () => {
+    const done = store.createTask({ title: "Weekly sync", status: "done" });
+    store.createTask({ title: "Weekly sync" });
+    expect(fails("reopen_task", { task: "Weekly sync" })).toMatch(
+      /2 tasks are titled/,
+    );
+    expect(fails("delete_task", { task: "Weekly sync" })).toMatch(
+      /2 tasks are titled/,
+    );
+    expect(run("reopen_task", { task: done.id }).reopened.status).toBe("todo");
+    // Completing still prefers the open one.
+    store.completeTask(done.id);
+    expect(run("complete_task", { task: "Weekly sync" }).completed.status).toBe(
+      "done",
+    );
+  });
+
+  it("keeps subtasks with their parent in move_task", () => {
+    store.createProject({ name: "Alpha", stages: ["A", "B"] });
+    const parent = run("create_task", {
+      title: "p",
+      project: "Alpha",
+      stage: "A",
+    }).created;
+    const sub = run("create_task", { title: "s", parent: parent.id }).created;
+    expect(fails("move_task", { task: sub.id, stage: "B" })).toMatch(
+      /parent's stage/,
+    );
+    expect(fails("move_task", { task: sub.id, project: "Inbox" })).toMatch(
+      /parent's project/,
+    );
+    expect(run("move_task", { task: parent.id, stage: "B" }).moved.stage).toBe(
+      "B",
+    );
+    expect(store.taskView(sub.id).stageId).toBe(
+      store.taskView(parent.id).stageId,
+    );
+  });
+});

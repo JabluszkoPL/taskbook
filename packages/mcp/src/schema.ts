@@ -22,8 +22,11 @@ export type JsonSchema =
       type: "string";
       description?: string;
       enum?: readonly string[];
-      /** `date` = YYYY-MM-DD, `time` = HH:MM, `datetime` = YYYY-MM-DDTHH:MM. */
-      format?: "date" | "time" | "datetime";
+      /**
+       * `date` = YYYY-MM-DD, `time` = HH:MM, `datetime` = YYYY-MM-DDTHH:MM,
+       * `date-or-instant` = YYYY-MM-DD or an ISO 8601 instant with offset.
+       */
+      format?: "date" | "time" | "datetime" | "date-or-instant";
       minLength?: number;
     }
   | {
@@ -84,6 +87,15 @@ function isDateTime(value: string): boolean {
   return !!m && isIsoDate(m[1]) && isTime(m[2]);
 }
 
+function isDateOrInstant(value: string): boolean {
+  if (isIsoDate(value)) return true;
+  const m =
+    /^(\d{4}-\d{2}-\d{2})T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/.exec(
+      value,
+    );
+  return !!m && isIsoDate(m[1]) && !Number.isNaN(Date.parse(value));
+}
+
 function typeName(v: unknown): string {
   if (v === null) return "null";
   if (Array.isArray(v)) return "array";
@@ -114,6 +126,9 @@ function check(
       }
       if (schema.format === "time" && !isTime(value)) {
         return `${path} must be a time as HH:MM, not "${value}".`;
+      }
+      if (schema.format === "date-or-instant" && !isDateOrInstant(value)) {
+        return `${path} must be YYYY-MM-DD or an ISO time such as 2026-12-14T09:00:00Z, not "${value}".`;
       }
       if (schema.format === "datetime" && !isDateTime(value)) {
         return `${path} must be YYYY-MM-DDTHH:MM (Warsaw time), not "${value}".`;

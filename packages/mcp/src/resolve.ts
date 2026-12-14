@@ -95,12 +95,15 @@ type ProjectPerson = ReturnType<Store["listPeople"]>[number];
 
 /**
  * A task by id or exact title, optionally within one project. Closed tasks
- * count too, but an open task wins over closed ones with the same title.
+ * count too, but (unless preferOpen is false) an open task wins over closed
+ * ones with the same title.
  */
 export function findTask(
   store: Store,
   ref: string,
   projectRef?: string,
+  /** Prefer an open task over closed ones of the same title. Off for reopen and delete. */
+  preferOpen = true,
 ): TaskView {
   const projectId: ID | undefined = projectRef
     ? findProject(store, projectRef).id
@@ -116,7 +119,7 @@ export function findTask(
   const open = hits.filter(
     (t) => t.status !== "done" && t.status !== "cancelled",
   );
-  if (open.length >= 1 && open.length < hits.length) hits = open;
+  if (preferOpen && open.length >= 1 && open.length < hits.length) hits = open;
   if (hits.length === 1) return hits[0];
   const projects = new Map(
     store.listProjects({ includeArchived: true }).map((p) => [p.id, p.name]),

@@ -84,6 +84,12 @@ export interface McpServerHooks {
   /** The tools this client may see right now (settings can hide some). */
   listTools(): ToolDefinition[];
   /**
+   * A tool that exists but is not listed right now (a write tool while
+   * writes are off). Its calls still reach `callTool`, which explains why it
+   * can't run, instead of a bare "Unknown tool".
+   */
+  isKnownTool?(name: string): boolean;
+  /**
    * Run one tool. Only called for a name `listTools` returned. Throwing
    * becomes an error result the model can read.
    */
@@ -179,7 +185,9 @@ export async function handleMcpMessage(
       if (typeof name !== "string") {
         return fail(id, RPC_ERRORS.invalidParams, "tools/call needs a name.");
       }
-      const tool = hooks.listTools().find((t) => t.name === name);
+      const tool =
+        hooks.listTools().some((t) => t.name === name) ||
+        (hooks.isKnownTool?.(name) ?? false);
       if (!tool) {
         return fail(id, RPC_ERRORS.invalidParams, `Unknown tool: ${name}`);
       }

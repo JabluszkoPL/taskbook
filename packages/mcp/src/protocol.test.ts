@@ -4,6 +4,7 @@ import {
   LATEST_PROTOCOL_VERSION,
   negotiateVersion,
   RPC_ERRORS,
+  toolError,
   toolResult,
   type McpServerHooks,
 } from "./protocol";
@@ -156,5 +157,17 @@ describe("handleMcpMessage", () => {
         hooks(),
       ),
     ).toMatchObject({ error: { code: RPC_ERRORS.invalidParams } });
+  });
+
+  it("passes a known but unlisted tool to callTool, so it can say why", async () => {
+    const callTool = vi.fn(async () => toolError("Changes are turned off."));
+    const reply = await handleMcpMessage(
+      rpc("tools/call", { name: "create_task", arguments: { title: "x" } }),
+      hooks({ callTool, isKnownTool: (n) => n === "create_task" }),
+    );
+    expect(callTool).toHaveBeenCalled();
+    expect(reply).toMatchObject({
+      result: { isError: true, content: [{ text: "Changes are turned off." }] },
+    });
   });
 });
