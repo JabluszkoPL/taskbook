@@ -5,7 +5,8 @@
  * TypeScript source with extensionless imports, and the main process imports
  * @taskbook/host (and through it node:sqlite) directly. Electron and Node
  * built-ins stay external so the runtime provides them. The version comes from
- * the workspace root package.json, the same one the host reports.
+ * the workspace root package.json, the same one the host reports; so does the
+ * `repository` the update check asks for releases (electron/updates.ts).
  */
 import { build } from "esbuild";
 import { readFileSync, rmSync } from "node:fs";
@@ -27,6 +28,7 @@ const common = {
   logLevel: "info",
   define: {
     __TASKBOOK_VERSION__: JSON.stringify(rootPackage.version ?? "0.0.0"),
+    __TASKBOOK_REPOSITORY__: JSON.stringify(rootPackage.repository ?? null),
   },
 };
 

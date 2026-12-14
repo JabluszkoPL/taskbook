@@ -14,6 +14,8 @@
  *   TASKBOOK_PORT        host port (default 5291)
  *   TASKBOOK_WEB_DIR     web build to serve (default: the bundled renderer/)
  *   TASKBOOK_LOGIN_ITEM  `off` never touches the macOS login item
+ *   TASKBOOK_UPDATES     `off` never checks GitHub for a new version by itself
+ *   TASKBOOK_UPDATE_REPO `owner/repo` to check instead of package.json's
  */
 import {
   app,
@@ -23,6 +25,7 @@ import {
   Menu,
   nativeImage,
   nativeTheme,
+  net,
   Notification as NativeNotification,
   screen,
   session,
@@ -30,7 +33,7 @@ import {
   Tray,
   type MenuItemConstructorOptions,
 } from "electron";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DEFAULT_HOST_PORT } from "@taskbook/contracts";
 import { startHost, type Notifier, type RunningHost } from "@taskbook/host";
@@ -50,6 +53,19 @@ import {
   type WindowPhase,
 } from "./logic";
 import {
+  automaticChecks,
+  CHECK_INTERVAL_MS,
+  checkForUpdate,
+  FIRST_CHECK_DELAY_MS,
+  githubRepoSlug,
+  initialUpdateState,
+  releasesPageUrl,
+  shouldNotify,
+  updateDialog,
+  updateMenuItem,
+  type UpdateState,
+} from "./updates";
+import {
   readWindowState,
   trackWindowState,
   writeWindowState,
@@ -58,6 +74,12 @@ import {
 /** Injected by build.mjs from the workspace root package.json. */
 declare const __TASKBOOK_VERSION__: string;
 const VERSION = __TASKBOOK_VERSION__;
+/** The root package.json's `repository`, also from build.mjs. */
+declare const __TASKBOOK_REPOSITORY__: unknown;
+/** Where releases are published: `owner/repo`, or null (no update checks). */
+const UPDATE_REPO = githubRepoSlug(
+  process.env.TASKBOOK_UPDATE_REPO || __TASKBOOK_REPOSITORY__,
+);
 
 const DEV = !app.isPackaged;
 const DEV_URL = process.env.TASKBOOK_DEV_URL || null;
@@ -92,6 +114,7 @@ function resolveDataDir(): string {
 
 const dataDir = resolveDataDir();
 const stateFile = join(app.getPath("userData"), "window-state.json");
+const updateFile = join(app.getPath("userData"), "update-state.json");
 const assetsDir = join(__dirname, "../assets");
 
 let host: RunningHost | null = null;
@@ -312,6 +335,7 @@ function refreshTray(): void {
       { label: "Open Taskbook", click: () => showWindow() },
       { label: "Quick Add…", click: () => void quickAdd() },
       { type: "separator" },
+      ...updateMenuItems(),
       { label: "Quit Taskbook", click: () => app.quit() },
     ]),
   );
@@ -369,11 +393,185 @@ function applyLoginItemChange(): void {
   }
 }
 
+/* -------------------------------- updates --------------------------------- */
+
+/*
+ * New versions are GitHub releases (see ./updates). The app asks GitHub
+ * FIRST_CHECK_DELAY_MS after launch and then every CHECK_INTERVAL_MS; the app
+ * menu and the menu-bar menu always have the update line, and an automatic
+ * check that finds a new version posts one notification per version. The
+ * download opens in the default browser: the builds are ad-hoc signed, so
+ * the new app is installed by hand, as the first time (FOR-TESTERS.md).
+ */
+let update: UpdateState = initialUpdateState(VERSION);
+let updateRun: Promise<UpdateState> | null = null;
+
+/** The version last notified about, kept across launches. */
+function lastNotifiedVersion(): string | null {
+  try {
+    const saved = JSON.parse(readFileSync(updateFile, "utf8")) as unknown;
+    const v = (saved as { notifiedVersion?: unknown } | null)?.notifiedVersion;
+    return typeof v === "string" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberNotified(version: string): void {
+  try {
+    writeFileSync(updateFile, JSON.stringify({ notifiedVersion: version }));
+  } catch (err) {
+    log(`could not save update state: ${(err as Error).message}`);
+  }
+}
+
+function setUpdate(next: UpdateState): void {
+  update = next;
+  Menu.setApplicationMenu(appMenu());
+  refreshTray();
+}
+
+/** One check at a time; a second request joins the running one. */
+function checkUpdates(): Promise<UpdateState> {
+  if (!UPDATE_REPO) return Promise.resolve(update);
+  if (updateRun) return updateRun;
+  const previous = update;
+  setUpdate({ ...update, status: "checking" });
+  updateRun = checkForUpdate({
+    repo: UPDATE_REPO,
+    currentVersion: VERSION,
+    // Electron's net follows the system proxy settings.
+    fetch: (url, init) => net.fetch(url, init),
+  })
+    .then((next) => {
+      // A failed check keeps offering a release found earlier.
+      const kept =
+        next.status === "error" && previous.status === "available"
+          ? { ...previous, checkedAt: next.checkedAt }
+          : next;
+      log(
+        `update check: ${kept.status}${kept.latest ? ` (${kept.latest.version})` : ""}${next.message ? ` - ${next.message}` : ""}`,
+      );
+      setUpdate(kept);
+      return kept;
+    })
+    .finally(() => {
+      updateRun = null;
+    });
+  return updateRun;
+}
+
+/** Automatic check: quiet unless it finds a version not announced before. */
+async function checkUpdatesInBackground(): Promise<void> {
+  const state = await checkUpdates();
+  if (!shouldNotify(state, lastNotifiedVersion()) || !state.latest) return;
+  rememberNotified(state.latest.version);
+  if (!NativeNotification.isSupported()) return;
+  const note = new NativeNotification({
+    title: `Taskbook ${state.latest.version} is available`,
+    body: "Click to see what's new and download it.",
+  });
+  liveNotifications.add(note);
+  const forget = () => liveNotifications.delete(note);
+  note.on("click", () => {
+    forget();
+    void showUpdateDialog(update);
+  });
+  note.on("close", forget);
+  note.show();
+}
+
+/** From a menu: check (if needed) and always say how it went. */
+async function checkUpdatesFromMenu(): Promise<void> {
+  const state = await checkUpdates();
+  await showUpdateDialog(state);
+}
+
+async function showUpdateDialog(state: UpdateState): Promise<void> {
+  if (!UPDATE_REPO) return;
+  const d = updateDialog(state);
+  const options: Electron.MessageBoxOptions = {
+    type: d.type,
+    message: d.message,
+    detail: d.detail,
+    buttons: d.buttons,
+    defaultId: 0,
+    cancelId: d.actions.indexOf("close"),
+  };
+  const parent =
+    window && !window.isDestroyed() && window.isVisible() ? window : null;
+  const { response } = parent
+    ? await dialog.showMessageBox(parent, options)
+    : await dialog.showMessageBox(options);
+  const action = d.actions[response];
+  if (action === "download") downloadUpdate();
+  else if (action === "notes" && state.latest)
+    void shell.openExternal(state.latest.pageUrl);
+  else if (action === "releases")
+    void shell.openExternal(releasesPageUrl(UPDATE_REPO));
+}
+
+/** Hand the build (or the release page) to the default browser. */
+function downloadUpdate(): void {
+  const url = update.latest?.downloadUrl;
+  if (url) void shell.openExternal(url);
+}
+
+/** The update line for both menus; nothing without a repository to ask. */
+function updateMenuItems(): MenuItemConstructorOptions[] {
+  if (!UPDATE_REPO) return [];
+  const item = updateMenuItem(update);
+  return [
+    {
+      label: item.label,
+      enabled: item.action !== "none",
+      click: () => {
+        if (item.action === "download") void showUpdateDialog(update);
+        else if (item.action === "check") void checkUpdatesFromMenu();
+      },
+    },
+    { type: "separator" },
+  ];
+}
+
+function scheduleUpdateChecks(): void {
+  const plan = automaticChecks({
+    repo: UPDATE_REPO,
+    packaged: app.isPackaged,
+    disabled: process.env.TASKBOOK_UPDATES === "off",
+  });
+  if (plan.kind === "skip") {
+    log(`automatic update checks off (${plan.reason})`);
+    return;
+  }
+  setTimeout(
+    () => void checkUpdatesInBackground(),
+    FIRST_CHECK_DELAY_MS,
+  ).unref();
+  setInterval(() => void checkUpdatesInBackground(), CHECK_INTERVAL_MS).unref();
+}
+
 /* ------------------------------- app menu --------------------------------- */
 
 function appMenu(): Menu {
   const template: MenuItemConstructorOptions[] = [
-    { role: "appMenu" },
+    {
+      // The standard app menu, plus the update line under About.
+      label: "Taskbook",
+      submenu: [
+        { role: "about" },
+        ...(UPDATE_REPO ? [{ type: "separator" as const }] : []),
+        ...updateMenuItems().filter((i) => i.type !== "separator"),
+        { type: "separator" },
+        { role: "services" },
+        { type: "separator" },
+        { role: "hide" },
+        { role: "hideOthers" },
+        { role: "unhide" },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    },
     {
       label: "File",
       submenu: [
@@ -481,6 +679,7 @@ async function boot(): Promise<void> {
   refreshTray();
   // Day rollover and overdue changes happen without a write.
   setInterval(refreshTray, 60_000).unref();
+  scheduleUpdateChecks();
 
   createWindow();
 }
