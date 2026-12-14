@@ -4,7 +4,12 @@
  * same notification can never be inserted twice - not by two ticks, not
  * after a restart.
  */
-import type { ID, Notification, NotificationKind } from "@taskbook/core";
+import {
+  warsawToday,
+  type ID,
+  type Notification,
+  type NotificationKind,
+} from "@taskbook/core";
 import type { SqliteDriver, SqlValue } from "./driver";
 import { notificationFromRow } from "./rows";
 
@@ -17,9 +22,18 @@ export interface NewNotification {
   fireAt: string;
 }
 
+/**
+ * What makes two notifications the same. A task's due / reminder: kind,
+ * task and moment. The digest: one per Warsaw day, whichever kind it is and
+ * whenever it fired, so moving the digest time later the same day does not
+ * send a second one.
+ */
 export function dedupeKey(
   n: Pick<NewNotification, "kind" | "taskId" | "fireAt">,
 ): string {
+  if (n.kind === "daily_digest" || n.kind === "overdue_digest") {
+    return `digest:${warsawToday(new Date(n.fireAt))}`;
+  }
   return `${n.kind}:${n.taskId ?? ""}:${n.fireAt}`;
 }
 

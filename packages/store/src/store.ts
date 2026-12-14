@@ -47,6 +47,7 @@ import type {
 import {
   parseGoogleDocMarkdown,
   parseQuickAdd,
+  warsawParts,
   warsawToday,
   type Actor,
   type Attachment,
@@ -324,6 +325,29 @@ export class Store {
       .filter((t) => t.status !== "done" && t.status !== "cancelled");
   }
 
+  /**
+   * When each open task's due moment and reminder were last set (ISO
+   * instants; created-at for rows that predate tracking).
+   */
+  scheduleTimes(): Map<
+    ID,
+    { dueChangedAt: string; reminderChangedAt: string }
+  > {
+    const out = new Map<
+      ID,
+      { dueChangedAt: string; reminderChangedAt: string }
+    >();
+    for (const r of this.db.all<Record<string, string | null>>(
+      "SELECT id, created_at, due_changed_at, reminder_changed_at FROM tasks WHERE status IN ('todo','doing','waiting')",
+    )) {
+      out.set(String(r.id), {
+        dueChangedAt: r.due_changed_at ?? String(r.created_at),
+        reminderChangedAt: r.reminder_changed_at ?? String(r.created_at),
+      });
+    }
+    return out;
+  }
+
   /* ------------------------------ projects ------------------------------ */
 
   createProject(req: CreateProjectRequest, actor: Actor = "user"): ProjectView {
@@ -387,9 +411,19 @@ export class Store {
 
   /**
    * Parse a quick-add line and (unless dryRun) create the task. The list's
-   * project and stage apply when the line names none.
+   * project and stage apply when the line names none. `extra` fields (notes,
+   * status, reminder, repeat, more people and links; a due date or time
+   * overrides the line's) are applied in the same transaction, so either
+   * the whole task is created or nothing is.
    */
-  quickAdd(req: QuickAddRequest, actor: Actor = "user"): QuickAddResponse {
+  quickAdd(
+    req: QuickAddRequest,
+    actor: Actor = "user",
+    extra: Omit<
+      CreateTaskRequest,
+      "title" | "projectId" | "stageId" | "parentId"
+    > = {},
+  ): QuickAddResponse {
     if (
       typeof req !== "object" ||
       req === null ||
@@ -407,6 +441,7 @@ export class Store {
         .map((r) => ({ id: r.id, projectId: r.project_id, name: r.name })),
       people: reads.allPeople(this.db),
       defaultProjectId: req.projectId ?? null,
+      nowTime: warsawParts(this.clock()).time,
     });
     if (req.dryRun) return { parsed };
     if (!parsed.title)
@@ -419,14 +454,18 @@ export class Store {
         : req.stageId);
     const task = this.createTask(
       {
+        ...extra,
         title: parsed.title,
         projectId,
         stageId: stageId ?? null,
         parentId: req.parentId ?? null,
-        dueDate: parsed.dueDate,
-        dueTime: parsed.dueTime,
-        handles: parsed.people.map((p) => p.handle),
-        attachments: parsed.attachments,
+        dueDate: extra.dueDate !== undefined ? extra.dueDate : parsed.dueDate,
+        dueTime: extra.dueTime !== undefined ? extra.dueTime : parsed.dueTime,
+        handles: [
+          ...parsed.people.map((p) => p.handle),
+          ...(extra.handles ?? []),
+        ],
+        attachments: [...parsed.attachments, ...(extra.attachments ?? [])],
       },
       actor,
     );

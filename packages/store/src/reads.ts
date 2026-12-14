@@ -15,6 +15,7 @@ import type {
   TemplateSummary,
 } from "@taskbook/contracts";
 import {
+  addDays,
   buildAgenda,
   compareByDue,
   countBlueprints,
@@ -409,10 +410,12 @@ export interface HistoryFilter {
 
 function boundary(value: string, endOfDay: boolean): string {
   if (isIsoDate(value)) {
-    const start = warsawToInstant(value, "00:00");
-    return endOfDay
-      ? new Date(start.getTime() + 86_400_000).toISOString()
-      : start.toISOString();
+    // The next day's midnight, not +24 h: DST days are 23 or 25 hours long.
+    return (
+      endOfDay
+        ? warsawToInstant(addDays(value, 1), "00:00")
+        : warsawToInstant(value, "00:00")
+    ).toISOString();
   }
   return new Date(value).toISOString();
 }

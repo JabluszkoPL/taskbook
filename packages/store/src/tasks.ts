@@ -29,6 +29,7 @@ import {
   isClockTime,
   isClosed,
   isIsoDate,
+  isAllowedUrl,
   isLocalDateTime,
   localDateTimeToInstant,
   nextOccurrence,
@@ -36,6 +37,7 @@ import {
   normalizeRecurrence,
   postponeDate,
   splitLocalDateTime,
+  urlScheme,
   validateRecurrence,
   warsawParts,
   type Attachment,
@@ -99,12 +101,26 @@ function checkStatus(value: unknown): TaskStatus {
   return value as TaskStatus;
 }
 
+/** Dates outside this range are almost certainly typos (0026, 2206). */
+export const MIN_YEAR = 2000;
+export const MAX_YEAR = 2100;
+
+function checkYear(date: string, field: string): void {
+  const year = Number(date.slice(0, 4));
+  if (year < MIN_YEAR || year > MAX_YEAR) {
+    throw badRequest(
+      `${field} must be between ${MIN_YEAR} and ${MAX_YEAR}, not "${date}".`,
+    );
+  }
+}
+
 function checkDate(value: unknown, field: string): string | null {
   if (value === null) return null;
   if (!isIsoDate(value))
     throw badRequest(
       `${field} must be a date as YYYY-MM-DD, not "${String(value)}".`,
     );
+  checkYear(value, field);
   return value;
 }
 
@@ -124,6 +140,7 @@ function checkReminder(value: unknown): string | null {
       `reminderAt must be YYYY-MM-DDTHH:MM (Warsaw time), not "${String(value)}".`,
     );
   }
+  checkYear(value.slice(0, 10), "reminderAt");
   return value;
 }
 
@@ -138,7 +155,26 @@ function checkRecurrence(value: unknown): Recurrence | null {
 export function resolveAttachment(input: AttachmentInput): AttachmentData {
   if (typeof input !== "object" || input === null)
     throw badRequest("An attachment must be an object.");
+  const refuse = (value: string) => {
+    if (/\s/.test(value)) return;
+    const scheme = urlScheme(value);
+    if (
+      scheme &&
+      !isAllowedUrl(value) &&
+      !/^(https?|mailto|slack):$/.test(scheme)
+    ) {
+      throw badRequest(
+        `${scheme} links are not allowed: use an http, https, mailto or slack URL.`,
+      );
+    }
+  };
+  if (typeof input.url === "string" && input.url.trim()) {
+    refuse(input.url);
+    if (!isAllowedUrl(input.url))
+      throw badRequest(`"${input.url}" is not a valid URL.`);
+  }
   if (typeof input.text === "string" && input.text.trim()) {
+    refuse(input.text.trim());
     const detected = detectAttachment(input.text.trim());
     if (!detected) {
       throw badRequest(
@@ -228,6 +264,8 @@ export interface CreateOptions {
   completedAt?: string | null;
   /** Skip `@mention` linking (the caller links people itself). */
   skipMentions?: boolean;
+  /** Link mentions from the title only, not the notes (import). */
+  mentionsFromTitleOnly?: boolean;
 }
 
 export function createTask(
@@ -315,7 +353,13 @@ export function createTask(
     after: task,
   });
   for (const p of people) linkPerson(tx, task, p, false);
-  if (!options.skipMentions) linkMentions(tx, task, false);
+  tx.db.run(
+    "UPDATE tasks SET due_changed_at = ?, reminder_changed_at = ? WHERE id = ?",
+    [tx.nowIso, tx.nowIso, task.id],
+  );
+  if (!options.skipMentions) {
+    linkMentions(tx, task, false, options.mentionsFromTitleOnly ?? false);
+  }
   for (const a of attachments) insertAttachment(tx, { taskId: task.id }, a);
   touchTask(tx, task);
   return task;
@@ -330,6 +374,20 @@ function writeTask(tx: Tx, before: Task, after: Task): boolean {
   if (changes.length === 0 && !reordered) return false;
   if (changes.length > 0) after.updatedAt = tx.nowIso;
   tx.db.run(TASK_UPDATE, taskUpdateParams(after));
+  // When the due moment or reminder last moved: the scheduler does not fire
+  // for a moment that had already passed when it was set.
+  if (before.dueDate !== after.dueDate || before.dueTime !== after.dueTime) {
+    tx.db.run("UPDATE tasks SET due_changed_at = ? WHERE id = ?", [
+      tx.nowIso,
+      after.id,
+    ]);
+  }
+  if (before.reminderAt !== after.reminderAt) {
+    tx.db.run("UPDATE tasks SET reminder_changed_at = ? WHERE id = ?", [
+      tx.nowIso,
+      after.id,
+    ]);
+  }
   for (const c of changes) {
     tx.record({
       ...c,
@@ -386,6 +444,14 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
     after.stageId = null;
   }
 
+  if (patch.stageId !== undefined && after.parentId) {
+    const parent = requireTask(tx.db, after.parentId);
+    if (patch.stageId !== parent.stageId) {
+      throw badRequest(
+        "A subtask stays in its parent's stage: move the parent, or set parentId to null.",
+      );
+    }
+  }
   if (patch.stageId !== undefined) {
     if (patch.stageId === null) {
       after.stageId = null;
@@ -769,8 +835,12 @@ export function bulk(tx: Tx, req: BulkRequest): ID[] {
         const t = requireTask(tx.db, id);
         // A subtask whose parent is moved along follows it.
         if (t.parentId && ids.includes(t.parentId)) continue;
+        if (t.parentId) {
+          throw badRequest(
+            `"${t.title}" is a subtask: it moves with its parent. Select the parent instead.`,
+          );
+        }
         updateTask(tx, id, {
-          ...(t.parentId ? { parentId: null } : {}),
           projectId: req.projectId,
           ...(req.stageId !== undefined ? { stageId: req.stageId } : {}),
         });

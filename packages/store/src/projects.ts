@@ -23,7 +23,7 @@ import {
 import { badRequest, type Tx } from "./context";
 import type { SqlValue } from "./driver";
 import { allProjects, requireProject, requireStage, stagesOf } from "./reads";
-import { PROJECT_INSERT, projectParams } from "./rows";
+import { PROJECT_INSERT, projectParams, taskFromRow } from "./rows";
 import { insertAttachment, resolveAttachment } from "./tasks";
 
 function name(value: unknown, what: string): string {
@@ -160,9 +160,25 @@ export function updateProject(
 export function deleteProject(tx: Tx, id: ID): void {
   const project = requireProject(tx.db, id);
   if (project.isInbox) throw badRequest("The Inbox can't be deleted.");
-  const taskIds = tx.db
-    .all<{ id: string }>("SELECT id FROM tasks WHERE project_id = ?", [id])
-    .map((r) => r.id);
+  const tasks = tx.db
+    .all<Record<string, SqlValue>>(
+      "SELECT * FROM tasks WHERE project_id = ? ORDER BY parent_id IS NULL, sort_order",
+      [id],
+    )
+    .map(taskFromRow);
+  const taskIds = tasks.map((t) => t.id);
+  // Each task's own timeline ends with its deletion, as with delete_task.
+  for (const t of tasks) {
+    tx.record({
+      kind: "task_deleted",
+      entity: "task",
+      entityId: t.id,
+      taskId: t.id,
+      projectId: id,
+      summary: `Deleted "${t.title}" with project "${project.name}"`,
+      before: t,
+    });
+  }
   tx.db.run("DELETE FROM projects WHERE id = ?", [id]);
   tx.record({
     kind: "project_deleted",

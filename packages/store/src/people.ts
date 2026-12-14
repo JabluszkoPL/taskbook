@@ -264,9 +264,15 @@ export function unlinkPerson(tx: Tx, taskId: ID, personId: ID): void {
 }
 
 /** Link everyone `@mentioned` in the task's title and notes (creating new people). */
-export function linkMentions(tx: Tx, task: Task, record = true): Person[] {
+export function linkMentions(
+  tx: Tx,
+  task: Task,
+  record = true,
+  titleOnly = false,
+): Person[] {
   const linked: Person[] = [];
-  for (const handle of extractMentions(`${task.title}\n${task.notes}`)) {
+  const text = titleOnly ? task.title : `${task.title}\n${task.notes}`;
+  for (const handle of extractMentions(text)) {
     const person = ensurePerson(tx, handle);
     if (linkPerson(tx, task, person, record)) linked.push(person);
   }

@@ -167,8 +167,20 @@ CREATE TABLE settings (
 );
 `;
 
+/**
+ * When a task's due moment and reminder were last set, so the scheduler can
+ * skip a moment that had already passed then - without an unrelated edit
+ * (notes, title) cancelling a notification. Older rows count from creation.
+ */
+const V2 = `
+ALTER TABLE tasks ADD COLUMN due_changed_at TEXT;
+ALTER TABLE tasks ADD COLUMN reminder_changed_at TEXT;
+UPDATE tasks SET due_changed_at = created_at, reminder_changed_at = created_at;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
+  { version: 2, name: "due and reminder change times", up: V2 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

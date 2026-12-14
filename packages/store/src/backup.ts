@@ -8,6 +8,7 @@ import {
   checkBackup,
   type BackupData,
   type BackupFile,
+  type SettingsPatch,
 } from "@taskbook/contracts";
 import { badRequest, type Tx } from "./context";
 import type { SqliteDriver, SqlValue } from "./driver";
@@ -30,7 +31,8 @@ import {
   toJson,
 } from "./rows";
 import { SCHEMA_VERSION } from "./schema";
-import { readSettings, writeSettings } from "./settings";
+import { dedupeKey } from "./notifications";
+import { applySettingsPatch, readSettings, writeSettings } from "./settings";
 
 type Row = Record<string, SqlValue>;
 
@@ -108,7 +110,9 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     throw badRequest("Backup must contain exactly one Inbox project.");
   }
   const db = tx.db;
+  const currentMcp = readSettings(db).mcp;
   for (const t of TABLES) db.run(`DELETE FROM ${t}`);
+  writeSettings(db, { ...readSettings(db), mcp: currentMcp });
   db.run("DELETE FROM sqlite_sequence WHERE name = 'history'");
 
   try {
@@ -179,7 +183,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
           n.deliveredAt,
           n.readAt,
           n.createdAt,
-          `${n.kind}:${n.taskId ?? ""}:${n.fireAt}`,
+          dedupeKey(n),
         ],
       );
     }
@@ -201,7 +205,21 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
         ],
       );
     }
-    if (d.settings) writeSettings(db, { ...readSettings(db), ...d.settings });
+    // Settings go through the same validation as a PATCH; values that don't
+    // pass keep their current ones. The MCP switches belong to this Mac, not
+    // to the backup, so they are kept as they are.
+    if (d.settings && typeof d.settings === "object") {
+      let next = readSettings(db);
+      for (const [key, value] of Object.entries(d.settings)) {
+        if (key === "mcp") continue;
+        try {
+          next = applySettingsPatch(next, { [key]: value } as SettingsPatch);
+        } catch {
+          // Skip an invalid or unknown setting.
+        }
+      }
+      writeSettings(db, next);
+    }
   } catch (err) {
     throw badRequest(`Backup could not be restored: ${(err as Error).message}`);
   }

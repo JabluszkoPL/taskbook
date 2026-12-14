@@ -68,6 +68,26 @@ describe("migrations", () => {
     expect(() => migrate(db)).toThrow(/newer Taskbook/);
   });
 
+  it("upgrades a version 1 database, keeping its tasks", () => {
+    const db = openNodeDatabase(":memory:");
+    migrate(db, [MIGRATIONS[0]]);
+    db.run(
+      "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', 'P', 'c', 'u')",
+    );
+    db.run(
+      "INSERT INTO tasks (id, project_id, title, created_at, updated_at) VALUES ('t', 'p', 'old', '2026-01-01T00:00:00.000Z', 'u')",
+    );
+    expect(migrate(db)).toBe(SCHEMA_VERSION);
+    expect(
+      db.get(
+        "SELECT due_changed_at, reminder_changed_at FROM tasks WHERE id = 't'",
+      ),
+    ).toEqual({
+      due_changed_at: "2026-01-01T00:00:00.000Z",
+      reminder_changed_at: "2026-01-01T00:00:00.000Z",
+    });
+  });
+
   it("rolls back a failing migration", () => {
     const db = openNodeDatabase(":memory:");
     migrate(db);
@@ -852,7 +872,7 @@ describe("Google Doc import", () => {
       projects: 4,
       stages: 1,
       tasks: 11,
-      attachments: 2,
+      attachments: 3,
     });
     expect(historyCount()).toBe(before);
     expect(store.listProjects({ includeArchived: true })).toHaveLength(1);
@@ -1080,5 +1100,240 @@ describe("search and agenda", () => {
       projectId: p.id,
       stageId: p.stages[0].id,
     });
+  });
+});
+
+describe("review fixes", () => {
+  it("quick add dates a time alone today, or tomorrow once it has passed", () => {
+    // Clock: 10:00 in Warsaw.
+    expect(
+      store.quickAdd({ line: "Sync 15:00", dryRun: true }).parsed,
+    ).toMatchObject({
+      dueDate: "2026-12-14",
+      dueTime: "15:00",
+    });
+    expect(store.quickAdd({ line: "Sync 9:30" }).task).toMatchObject({
+      dueDate: "2026-12-15",
+      dueTime: "09:30",
+    });
+  });
+
+  it("quick add with extras is all or nothing", () => {
+    expect(() =>
+      store.quickAdd({ line: "Bad extra tomorrow" }, "mcp", {
+        reminderAt: "nope",
+      }),
+    ).toThrow(/reminderAt/);
+    expect(store.listTasks()).toEqual([]);
+    const res = store.quickAdd({ line: "Good @jess" }, "mcp", {
+      notes: "n",
+      handles: ["maya"],
+      status: "waiting",
+    });
+    expect(res.task).toMatchObject({ notes: "n", status: "waiting" });
+    expect(res.task!.personIds).toHaveLength(2);
+  });
+
+  it("never makes people from @here, @channel or @everyone", () => {
+    store.createTask({
+      title: "Post to @here and @channel",
+      notes: "@everyone",
+    });
+    expect(store.listPeople()).toEqual([]);
+  });
+
+  it("keeps a subtask in its parent's project and stage", () => {
+    const p = store.createProject({ name: "P", stages: ["A", "B"] });
+    const q = store.createProject({ name: "Q" });
+    const parent = store.createTask({
+      title: "parent",
+      projectId: p.id,
+      stageId: p.stages[0].id,
+    });
+    const sub = store.createTask({ title: "sub", parentId: parent.id });
+    expect(() => store.updateTask(sub.id, { stageId: p.stages[1].id })).toThrow(
+      /parent's stage/,
+    );
+    expect(() => store.moveTask(sub.id, { stageId: null })).toThrow(
+      /parent's stage/,
+    );
+    expect(() => store.moveTask(sub.id, { projectId: q.id })).toThrow(
+      /parent's project/,
+    );
+    expect(() =>
+      store.bulk({ ids: [sub.id], action: "move", projectId: q.id }),
+    ).toThrow(/is a subtask/);
+    expect(store.taskView(sub.id)).toMatchObject({
+      projectId: p.id,
+      stageId: p.stages[0].id,
+      parentId: parent.id,
+    });
+    // Same stage is fine, and moving the parent carries the subtask.
+    store.updateTask(sub.id, { stageId: p.stages[0].id });
+    store.bulk({ ids: [parent.id, sub.id], action: "move", projectId: q.id });
+    expect(store.taskView(sub.id)).toMatchObject({
+      projectId: q.id,
+      stageId: null,
+      parentId: parent.id,
+    });
+    // Detaching and moving in one patch is allowed.
+    store.updateTask(sub.id, {
+      parentId: null,
+      projectId: p.id,
+      stageId: p.stages[1].id,
+    });
+    expect(store.taskView(sub.id)).toMatchObject({
+      parentId: null,
+      stageId: p.stages[1].id,
+    });
+  });
+
+  it("tracks when the due moment and reminder were last set, not other edits", () => {
+    const task = store.createTask({
+      title: "x",
+      dueDate: "2026-12-14",
+      reminderAt: "2026-12-14T11:00",
+    });
+    t.setNow("2026-12-14T10:00:00.000Z");
+    store.updateTask(task.id, { notes: "unrelated" });
+    expect(store.scheduleTimes().get(task.id)).toEqual({
+      dueChangedAt: "2026-12-14T09:00:00.000Z",
+      reminderChangedAt: "2026-12-14T09:00:00.000Z",
+    });
+    store.updateTask(task.id, { dueTime: "15:00" });
+    expect(store.scheduleTimes().get(task.id)?.dueChangedAt).toBe(
+      "2026-12-14T10:00:00.000Z",
+    );
+    expect(store.scheduleTimes().get(task.id)?.reminderChangedAt).toBe(
+      "2026-12-14T09:00:00.000Z",
+    );
+  });
+
+  it("logs task_deleted for every task of a deleted project", () => {
+    const p = store.createProject({ name: "P" });
+    const a = store.createTask({ title: "a", projectId: p.id });
+    store.createTask({ title: "b", parentId: a.id });
+    store.deleteProject(p.id);
+    const events = store.history({ projectId: p.id, limit: 10 }).events;
+    expect(events.map((e) => e.kind).slice(0, 3)).toEqual([
+      "project_deleted",
+      "task_deleted",
+      "task_deleted",
+    ]);
+    expect(store.history({ taskId: a.id }).events[0].summary).toBe(
+      'Deleted "a" with project "P"',
+    );
+  });
+
+  it("history until a date ends at that day's Warsaw midnight, DST included", () => {
+    // 2026-10-25 is 25 hours long in Warsaw.
+    t.setNow("2026-10-25T22:30:00.000Z"); // 23:30 Warsaw on the 25th
+    store.createTask({ title: "late on the 25th" });
+    t.setNow("2026-10-25T23:10:00.000Z"); // 00:10 on the 26th
+    store.createTask({ title: "early on the 26th" });
+    const titles = store
+      .history({ since: "2026-10-25", until: "2026-10-25" })
+      .events.map((e) => e.summary);
+    expect(titles).toEqual(['Created "late on the 25th"']);
+  });
+
+  it("refuses dangerous link schemes with a clear message", () => {
+    const task = store.createTask({ title: "x" });
+    expect(() =>
+      store.addTaskAttachment(task.id, { text: "javascript:alert(1)" }),
+    ).toThrow(/javascript: links are not allowed/);
+    expect(() =>
+      store.addTaskAttachment(task.id, {
+        kind: "link",
+        url: "file:///etc/passwd",
+      }),
+    ).toThrow(/file: links are not allowed/);
+    expect(
+      store.addTaskAttachment(task.id, { text: "mailto:jess@example.com" })
+        .kind,
+    ).toBe("link");
+  });
+
+  it("refuses due and reminder years before 2000 or after 2100", () => {
+    expect(() =>
+      store.createTask({ title: "x", dueDate: "1999-12-31" }),
+    ).toThrow(/between 2000 and 2100/);
+    expect(() =>
+      store.createTask({ title: "x", dueDate: "2101-01-01" }),
+    ).toThrow(/between 2000 and 2100/);
+    expect(() =>
+      store.createTask({ title: "x", reminderAt: "0026-12-14T09:00" }),
+    ).toThrow(/reminderAt must be between/);
+    const ok = store.createTask({ title: "x", dueDate: "2100-12-31" });
+    expect(() => store.postponeTask(ok.id, { to: "2201-01-01" })).toThrow(
+      /between/,
+    );
+  });
+
+  it("restores settings through validation and keeps this Mac's MCP switches", () => {
+    const backup = store.exportBackup("1");
+    store.updateSettings({ mcp: { allowWrites: false } });
+    (backup.data.settings as unknown as Record<string, unknown>).appearance =
+      "neon";
+    backup.data.settings.notifications.digestTime = "08:15";
+    backup.data.settings.mcp = { enabled: true, allowWrites: true };
+    store.restoreBackup(backup);
+    expect(store.settings()).toMatchObject({
+      appearance: "system",
+      notifications: { digestTime: "08:15" },
+      mcp: { enabled: true, allowWrites: false },
+    });
+  });
+
+  it("import: title mentions only, duplicates per stage, failures reported, links once", () => {
+    const md = [
+      "# P",
+      "Spec: [Confluence](https://example.atlassian.net/wiki/x)",
+      "☐ Ask @jess 📅 2026-12-15",
+      "- cc @maya in notes",
+      "☐ Ancient 📅 1999-01-01",
+      "## S",
+      "☐ Ask @jess 📅 2026-12-15",
+    ].join("\n");
+    const report = store.importMarkdown(md, { dryRun: false });
+    expect(report.created).toMatchObject({
+      tasks: 2,
+      people: 1,
+      attachments: 1,
+    });
+    expect(store.listPeople().map((p) => p.handle)).toEqual(["jess"]);
+    expect(report.skipped).toEqual([
+      {
+        line: 5,
+        text: "Ancient",
+        reason: expect.stringMatching(
+          /^not imported: dueDate must be between 2000 and 2100/,
+        ),
+      },
+    ]);
+    const again = store.importMarkdown(md, { dryRun: false });
+    expect(again.created).toMatchObject({
+      tasks: 0,
+      attachments: 0,
+      people: 0,
+    });
+    expect(again.existingTasks).toBe(2);
+    const project = store.listProjects().find((p) => p.name === "P")!;
+    expect(project.links.map((l) => l.title)).toEqual(["Confluence"]);
+  });
+
+  it("stores one digest per Warsaw day, whatever its kind or time", () => {
+    const digest = (kind: "daily_digest" | "overdue_digest", fireAt: string) =>
+      store.addNotification({
+        taskId: null,
+        kind,
+        title: "d",
+        body: "",
+        fireAt,
+      });
+    expect(digest("daily_digest", "2026-12-14T08:00:00.000Z")).not.toBeNull();
+    expect(digest("overdue_digest", "2026-12-14T09:00:00.000Z")).toBeNull();
+    // 23:30 UTC is already 00:30 on the 15th in Warsaw: a new day.
+    expect(digest("daily_digest", "2026-12-14T23:30:00.000Z")).not.toBeNull();
   });
 });
