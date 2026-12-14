@@ -1,0 +1,283 @@
+/**
+ * The typed REST client. Every call goes to the host (`/api`, proxied by Vite
+ * in development) and uses the request and response types from
+ * @taskbook/contracts, so a contract change breaks the build here.
+ *
+ * After a successful write the client invalidates the data it may have
+ * touched (lib/live.ts), so screens refetch at once; the host's SSE `change`
+ * event does the same for writes made elsewhere (MCP, another window).
+ */
+import type {
+  AddPeopleRequest,
+  AgendaView,
+  ApiError,
+  ApplyTemplateRequest,
+  ApplyTemplateResponse,
+  AttachmentInput,
+  BackupFile,
+  Bootstrap,
+  BulkRequest,
+  BulkResponse,
+  ChangeEntity,
+  CreatePersonRequest,
+  CreateProjectFromTemplateRequest,
+  CreateProjectRequest,
+  CreateStageRequest,
+  CreateTaskRequest,
+  CreateTemplateRequest,
+  HistoryPage,
+  HistoryQuery,
+  ImportMarkdownRequest,
+  ImportReport,
+  McpInfo,
+  MoveTaskRequest,
+  NotificationList,
+  PersonDetail,
+  PersonView,
+  PostponeRequest,
+  ProjectView,
+  QuickAddRequest,
+  QuickAddResponse,
+  RestoreResponse,
+  SaveTemplateRequest,
+  SearchResults,
+  SettingsPatch,
+  SnapshotInfo,
+  TaskDetail,
+  TaskListQuery,
+  TaskView,
+  TemplateSummary,
+  UpdatePersonRequest,
+  UpdateProjectRequest,
+  UpdateStageRequest,
+  UpdateTaskRequest,
+  UpdateTemplateRequest,
+} from "@taskbook/contracts";
+import type {
+  Attachment,
+  Comment,
+  ID,
+  Person,
+  Settings,
+  Stage,
+  Template,
+} from "@taskbook/core";
+import { invalidate } from "./live";
+
+/** A non-2xx answer. `message` is a sentence fit to show the user. */
+export class ApiRequestError extends Error {
+  readonly status: number;
+  readonly code: string;
+  constructor(status: number, code: string, message: string) {
+    super(message);
+    this.name = "ApiRequestError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+type Query = Record<string, string | number | boolean | undefined | null>;
+
+function qs(query?: Query): string {
+  if (!query) return "";
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (v === undefined || v === null || v === "") continue;
+    params.set(k, String(v));
+  }
+  const s = params.toString();
+  return s ? `?${s}` : "";
+}
+
+/** What a write may have changed; every screen refetches what it shows. */
+const WRITE_TOUCHES: ChangeEntity[] = [
+  "projects",
+  "tasks",
+  "people",
+  "templates",
+  "history",
+  "notifications",
+];
+
+async function request<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  touches: ChangeEntity[] = WRITE_TOUCHES,
+): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers:
+        body === undefined ? undefined : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  } catch {
+    throw new ApiRequestError(
+      0,
+      "network",
+      "Taskbook's host is not reachable. Is it running?",
+    );
+  }
+  if (!res.ok) {
+    let code = "internal";
+    let message = `Request failed (${res.status}).`;
+    try {
+      const err = (await res.json()) as ApiError;
+      if (err?.error?.message) {
+        message = err.error.message;
+        code = err.error.code;
+      }
+    } catch {
+      // Not JSON: keep the generic message.
+    }
+    throw new ApiRequestError(res.status, code, message);
+  }
+  if (method !== "GET") invalidate(touches);
+  if (res.status === 204) return undefined as T;
+  const text = await res.text();
+  return (text ? JSON.parse(text) : undefined) as T;
+}
+
+const get = <T>(path: string, query?: Query) =>
+  request<T>("GET", path + qs(query));
+const post = <T>(path: string, body?: unknown, touches?: ChangeEntity[]) =>
+  request<T>("POST", path, body ?? {}, touches);
+const patch = <T>(path: string, body: unknown, touches?: ChangeEntity[]) =>
+  request<T>("PATCH", path, body, touches);
+const del = (path: string) => request<void>("DELETE", path);
+
+const enc = encodeURIComponent;
+
+export const api = {
+  /* general */
+  bootstrap: () => get<Bootstrap>("/api/bootstrap"),
+  agenda: (days = 7) => get<AgendaView>("/api/agenda", { days }),
+  search: (q: string, limit = 8) =>
+    get<SearchResults>("/api/search", { q, limit }),
+
+  /* projects and stages */
+  projects: (includeArchived = true) =>
+    get<ProjectView[]>("/api/projects", { includeArchived }),
+  project: (id: ID) => get<ProjectView>(`/api/projects/${enc(id)}`),
+  createProject: (req: CreateProjectRequest) =>
+    post<ProjectView>("/api/projects", req),
+  reorderProjects: (ids: ID[]) =>
+    post<ProjectView[]>("/api/projects/reorder", { ids }),
+  updateProject: (id: ID, req: UpdateProjectRequest) =>
+    patch<ProjectView>(`/api/projects/${enc(id)}`, req),
+  deleteProject: (id: ID) => del(`/api/projects/${enc(id)}`),
+  projectHistory: (id: ID, query: HistoryQuery = {}) =>
+    get<HistoryPage>(`/api/projects/${enc(id)}/history`, { ...query }),
+  createStage: (projectId: ID, req: CreateStageRequest) =>
+    post<Stage>(`/api/projects/${enc(projectId)}/stages`, req),
+  reorderStages: (projectId: ID, ids: ID[]) =>
+    post<Stage[]>(`/api/projects/${enc(projectId)}/stages/reorder`, { ids }),
+  updateStage: (id: ID, req: UpdateStageRequest) =>
+    patch<Stage>(`/api/stages/${enc(id)}`, req),
+  deleteStage: (id: ID) => del(`/api/stages/${enc(id)}`),
+  addProjectLink: (projectId: ID, input: AttachmentInput) =>
+    post<Attachment>(`/api/projects/${enc(projectId)}/links`, input),
+  saveAsTemplate: (projectId: ID, req: SaveTemplateRequest) =>
+    post<Template>(`/api/projects/${enc(projectId)}/save-as-template`, req),
+
+  /* tasks */
+  tasks: (query: TaskListQuery = {}) =>
+    get<TaskView[]>("/api/tasks", { ...query }),
+  createTask: (req: CreateTaskRequest) => post<TaskView>("/api/tasks", req),
+  quickAdd: (req: QuickAddRequest) =>
+    post<QuickAddResponse>("/api/tasks/quick-add", req),
+  bulk: (req: BulkRequest) => post<BulkResponse>("/api/tasks/bulk", req),
+  task: (id: ID) => get<TaskDetail>(`/api/tasks/${enc(id)}`),
+  updateTask: (id: ID, req: UpdateTaskRequest) =>
+    patch<TaskView>(`/api/tasks/${enc(id)}`, req),
+  deleteTask: (id: ID) => del(`/api/tasks/${enc(id)}`),
+  completeTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/complete`),
+  reopenTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/reopen`),
+  postpone: (id: ID, req: PostponeRequest) =>
+    post<TaskView>(`/api/tasks/${enc(id)}/postpone`, req),
+  moveTask: (id: ID, req: MoveTaskRequest) =>
+    post<TaskView>(`/api/tasks/${enc(id)}/move`, req),
+  addPeople: (id: ID, req: AddPeopleRequest) =>
+    post<TaskView>(`/api/tasks/${enc(id)}/people`, req),
+  removePerson: (taskId: ID, personId: ID) =>
+    request<TaskView>(
+      "DELETE",
+      `/api/tasks/${enc(taskId)}/people/${enc(personId)}`,
+    ),
+  addAttachment: (taskId: ID, input: AttachmentInput) =>
+    post<Attachment>(`/api/tasks/${enc(taskId)}/attachments`, input),
+  removeAttachment: (id: ID) => del(`/api/attachments/${enc(id)}`),
+  addComment: (taskId: ID, text: string) =>
+    post<Comment>(`/api/tasks/${enc(taskId)}/comments`, { text }),
+
+  /* people */
+  people: () => get<PersonView[]>("/api/people"),
+  createPerson: (req: CreatePersonRequest) => post<Person>("/api/people", req),
+  person: (id: ID) => get<PersonDetail>(`/api/people/${enc(id)}`),
+  updatePerson: (id: ID, req: UpdatePersonRequest) =>
+    patch<Person>(`/api/people/${enc(id)}`, req),
+  deletePerson: (id: ID) => del(`/api/people/${enc(id)}`),
+
+  /* templates */
+  templates: () => get<TemplateSummary[]>("/api/templates"),
+  createTemplate: (req: CreateTemplateRequest) =>
+    post<Template>("/api/templates", req),
+  template: (id: ID) => get<Template>(`/api/templates/${enc(id)}`),
+  updateTemplate: (id: ID, req: UpdateTemplateRequest) =>
+    patch<Template>(`/api/templates/${enc(id)}`, req),
+  deleteTemplate: (id: ID) => del(`/api/templates/${enc(id)}`),
+  applyTemplate: (id: ID, req: ApplyTemplateRequest) =>
+    post<ApplyTemplateResponse>(`/api/templates/${enc(id)}/apply`, req),
+  createProjectFromTemplate: (id: ID, req: CreateProjectFromTemplateRequest) =>
+    post<ApplyTemplateResponse>(
+      `/api/templates/${enc(id)}/create-project`,
+      req,
+    ),
+
+  /* history and notifications */
+  history: (query: HistoryQuery = {}) =>
+    get<HistoryPage>("/api/history", { ...query }),
+  notifications: (query: { unread?: boolean; limit?: number } = {}) =>
+    get<NotificationList>("/api/notifications", query),
+  markRead: (id: ID) =>
+    post<void>(`/api/notifications/${enc(id)}/read`, undefined, [
+      "notifications",
+    ]),
+  markAllRead: () =>
+    post<{ marked: number }>("/api/notifications/read-all", undefined, [
+      "notifications",
+    ]),
+
+  /* settings and MCP */
+  settings: () => get<Settings>("/api/settings"),
+  patchSettings: (req: SettingsPatch) =>
+    patch<Settings>("/api/settings", req, ["settings"]),
+  mcp: () => get<McpInfo>("/api/mcp"),
+  newMcpToken: () => post<McpInfo>("/api/mcp/token", undefined, ["settings"]),
+
+  /* import and backup */
+  importMarkdown: (req: ImportMarkdownRequest) =>
+    post<ImportReport>(
+      "/api/import/markdown",
+      req,
+      req.dryRun === false ? WRITE_TOUCHES : [],
+    ),
+  backup: () => get<BackupFile>("/api/backup"),
+  restore: (file: BackupFile) =>
+    post<RestoreResponse>("/api/backup/restore", file, [
+      ...WRITE_TOUCHES,
+      "settings",
+    ]),
+  snapshots: () => get<SnapshotInfo[]>("/api/backup/snapshots"),
+  takeSnapshot: () => post<SnapshotInfo>("/api/backup/snapshots", {}, []),
+};
+
+export type Api = typeof api;
+
+/** The message to show for anything a call threw. */
+export function errorMessage(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  return String(err);
+}

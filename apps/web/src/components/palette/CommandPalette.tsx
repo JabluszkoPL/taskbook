@@ -1,0 +1,322 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import type { SearchResults } from "@taskbook/contracts";
+import { fuzzyScore } from "@taskbook/core";
+import { api } from "../../lib/api";
+import { projectLabel, useAppData } from "../../lib/appData";
+import { dueText } from "../../lib/format";
+import { useTaskPanel } from "../../lib/panel";
+import { Icon, type IconName } from "../ui/Icon";
+import "./palette.css";
+
+interface PaletteItem {
+  id: string;
+  group: string;
+  label: string;
+  hint?: string;
+  icon: IconName;
+  run: () => void;
+}
+
+interface CommandPaletteProps {
+  open: boolean;
+  onClose: () => void;
+  onNewTask: () => void;
+}
+
+const VIEWS: { label: string; to: string; icon: IconName }[] = [
+  { label: "Today", to: "/", icon: "sun" },
+  { label: "Upcoming", to: "/upcoming", icon: "calendar" },
+  { label: "All tasks", to: "/tasks", icon: "list" },
+  { label: "Projects", to: "/projects", icon: "folder" },
+  { label: "People", to: "/people", icon: "users" },
+  { label: "Templates", to: "/templates", icon: "template" },
+  { label: "History", to: "/history", icon: "history" },
+  { label: "Notifications", to: "/notifications", icon: "bell" },
+  { label: "Settings", to: "/settings", icon: "settings" },
+];
+
+/**
+ * Cmd+K: jump to a task, project, person or view, or run an action. Tasks
+ * and people come from `GET /api/search`; views, actions and projects are
+ * matched here as you type.
+ */
+export function CommandPalette({
+  open,
+  onClose,
+  onNewTask,
+}: CommandPaletteProps) {
+  const app = useAppData();
+  const navigate = useNavigate();
+  const { openTask } = useTaskPanel();
+  const listId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(0);
+  const [results, setResults] = useState<SearchResults | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setActive(0);
+    setResults(null);
+    const prev = document.activeElement as HTMLElement | null;
+    return () => prev?.focus?.();
+  }, [open]);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!open || !q) {
+      setResults(null);
+      return;
+    }
+    let live = true;
+    const t = setTimeout(() => {
+      api.search(q, 8).then(
+        (r) => live && setResults(r),
+        () => live && setResults(null),
+      );
+    }, 120);
+    return () => {
+      live = false;
+      clearTimeout(t);
+    };
+  }, [query, open]);
+
+  const items = useMemo<PaletteItem[]>(() => {
+    const q = query.trim();
+    const go = (to: string) => () => navigate(to);
+    const actions: PaletteItem[] = [
+      {
+        id: "a-new",
+        group: "Actions",
+        label: "New task",
+        hint: "N",
+        icon: "plus",
+        run: onNewTask,
+      },
+      {
+        id: "a-project",
+        group: "Actions",
+        label: "New project",
+        icon: "folder",
+        run: go("/projects?new=1"),
+      },
+      {
+        id: "a-import",
+        group: "Actions",
+        label: "Import from Google Doc",
+        icon: "upload",
+        run: go("/settings/import"),
+      },
+      {
+        id: "a-backup",
+        group: "Actions",
+        label: "Backup and restore",
+        icon: "download",
+        run: go("/settings/backup"),
+      },
+      {
+        id: "a-mcp",
+        group: "Actions",
+        label: "Connect an AI assistant (MCP)",
+        icon: "sparkle",
+        run: go("/settings/mcp"),
+      },
+      {
+        id: "a-theme",
+        group: "Actions",
+        label: "Switch appearance (system / light / dark)",
+        icon: "moon",
+        run: () => {
+          const order = ["system", "light", "dark"] as const;
+          const at = order.indexOf(app.settings.appearance);
+          void api.patchSettings({
+            appearance: order[(at + 1) % order.length],
+          });
+        },
+      },
+    ];
+    const views: PaletteItem[] = VIEWS.map((v) => ({
+      id: `v-${v.to}`,
+      group: "Go to",
+      label: v.label,
+      icon: v.icon,
+      run: go(v.to),
+    }));
+    const match = (label: string) =>
+      !q ||
+      fuzzyScore(q, label) > 0 ||
+      label.toLowerCase().includes(q.toLowerCase());
+
+    const out: PaletteItem[] = [];
+    if (results) {
+      for (const t of results.tasks) {
+        const p = app.project(t.projectId);
+        out.push({
+          id: `t-${t.id}`,
+          group: "Tasks",
+          label: t.title,
+          hint: [
+            p && !p.isInbox ? p.name : "",
+            dueText(t.dueDate, t.dueTime, app.today),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          icon: t.status === "done" ? "checkCircle" : "circle",
+          run: () => openTask(t.id),
+        });
+      }
+    }
+    const projects = q
+      ? app.projects.filter((p) => match(p.name))
+      : app.projects.filter((p) => p.status !== "archived").slice(0, 5);
+    for (const p of projects.slice(0, 6)) {
+      out.push({
+        id: `p-${p.id}`,
+        group: "Projects",
+        label: projectLabel(p),
+        hint: p.status === "active" ? `${p.counts.open} open` : p.status,
+        icon: "folder",
+        run: go(`/projects/${p.id}`),
+      });
+    }
+    const people = results?.people ?? [];
+    for (const person of people) {
+      out.push({
+        id: `u-${person.id}`,
+        group: "People",
+        label: person.name,
+        hint: `@${person.handle}`,
+        icon: "user",
+        run: go(`/people/${person.id}`),
+      });
+    }
+    out.push(...views.filter((v) => match(v.label)));
+    out.push(...actions.filter((a) => match(a.label)));
+    return out;
+  }, [query, results, app, navigate, openTask, onNewTask]);
+
+  useEffect(() => {
+    setActive((i) => Math.min(i, Math.max(items.length - 1, 0)));
+  }, [items.length]);
+
+  useEffect(() => {
+    document
+      .getElementById(`${listId}-${active}`)
+      ?.scrollIntoView?.({ block: "nearest" });
+  }, [active, listId]);
+
+  if (!open) return null;
+
+  const run = (item: PaletteItem | undefined) => {
+    if (!item) return;
+    onClose();
+    item.run();
+  };
+
+  let lastGroup = "";
+  return (
+    <div
+      className="modal-backdrop palette-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        className="palette"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Search and commands"
+      >
+        <div className="palette-input-row">
+          <Icon name="search" size={17} />
+          <input
+            ref={inputRef}
+            autoFocus
+            type="text"
+            role="combobox"
+            aria-label="Search tasks, projects, people and commands"
+            aria-expanded="true"
+            aria-controls={listId}
+            aria-autocomplete="list"
+            aria-activedescendant={
+              items.length ? `${listId}-${active}` : undefined
+            }
+            placeholder="Search tasks, projects, people, commands…"
+            value={query}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setActive(0);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                e.preventDefault();
+                if (!items.length) return;
+                const step = e.key === "ArrowDown" ? 1 : -1;
+                setActive((i) => (i + step + items.length) % items.length);
+              } else if (e.key === "Enter") {
+                e.preventDefault();
+                run(items[active]);
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose();
+              }
+            }}
+          />
+          <kbd>Esc</kbd>
+        </div>
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Results"
+          className="palette-list"
+        >
+          {items.length === 0 && (
+            <li className="palette-empty">Nothing found</li>
+          )}
+          {items.map((item, i) => {
+            const head = item.group !== lastGroup;
+            lastGroup = item.group;
+            return (
+              <li key={item.id} role="presentation">
+                {head && (
+                  <div className="palette-group" aria-hidden="true">
+                    {item.group}
+                  </div>
+                )}
+                <div
+                  id={`${listId}-${i}`}
+                  role="option"
+                  aria-selected={i === active}
+                  className={"palette-item" + (i === active ? " active" : "")}
+                  onMouseEnter={() => setActive(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => run(item)}
+                >
+                  <Icon name={item.icon} size={15} />
+                  <span className="palette-label">{item.label}</span>
+                  {item.hint && (
+                    <span className="palette-hint">{item.hint}</span>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        <div className="palette-foot muted">
+          <span>
+            <kbd>↑</kbd> <kbd>↓</kbd> move
+          </span>
+          <span>
+            <kbd>Enter</kbd> open
+          </span>
+          <span>
+            <kbd>N</kbd> new task · <kbd>X</kbd> done · <kbd>Esc</kbd> close
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

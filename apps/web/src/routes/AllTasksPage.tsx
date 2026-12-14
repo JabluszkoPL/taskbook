@@ -1,0 +1,221 @@
+import { useId } from "react";
+import { useSearchParams } from "react-router-dom";
+import type { TaskListQuery, TaskView } from "@taskbook/contracts";
+import { TASK_SORTS, TASK_STATUSES, type TaskSort } from "@taskbook/core";
+import { api } from "../lib/api";
+import { projectLabel, useAppData } from "../lib/appData";
+import { plural, STATUS_LABEL } from "../lib/format";
+import { useQuery } from "../lib/useQuery";
+import { QuickAdd } from "../components/tasks/QuickAdd";
+import { TaskList } from "../components/tasks/TaskList";
+import { Button } from "../components/ui/Button";
+import { Callout } from "../components/ui/Callout";
+import { EmptyState } from "../components/ui/EmptyState";
+import { Icon } from "../components/ui/Icon";
+import { Page, PageHeader } from "../components/ui/Page";
+
+const SORT_LABEL: Record<TaskSort, string> = {
+  due: "Due date",
+  manual: "Manual order",
+  created: "Newest",
+  updated: "Recently changed",
+  title: "Title",
+};
+
+const FILTER_KEYS = [
+  "project",
+  "person",
+  "status",
+  "hasDue",
+  "text",
+  "includeDone",
+  "sort",
+  "subtasks",
+];
+
+/** Every task, filtered by project, person, status, due and text; sorted. */
+export function AllTasksPage() {
+  const app = useAppData();
+  const id = useId();
+  const [params, setParams] = useSearchParams();
+  const get = (k: string) => params.get(k) ?? "";
+  const set = (k: string, v: string) =>
+    setParams(
+      (p) => {
+        const next = new URLSearchParams(p);
+        if (v) next.set(k, v);
+        else next.delete(k);
+        return next;
+      },
+      { replace: true },
+    );
+
+  const statuses = get("status") ? get("status").split(",") : [];
+  const query: TaskListQuery = {
+    project: get("project") || undefined,
+    person: get("person") || undefined,
+    status: get("status") || undefined,
+    hasDue: (get("hasDue") as "true" | "false") || undefined,
+    text: get("text") || undefined,
+    includeDone: get("includeDone") === "true" ? "true" : undefined,
+    sort: (get("sort") as TaskSort) || "due",
+    parent: get("subtasks") === "true" ? undefined : "none",
+    limit: "500",
+  };
+  const key = JSON.stringify(query);
+  const { data, loading, error } = useQuery<TaskView[]>(
+    `tasks:${key}`,
+    () => api.tasks(query),
+    ["tasks", "projects", "people"],
+  );
+  const filtered = FILTER_KEYS.some((k) => params.has(k));
+
+  return (
+    <Page>
+      <PageHeader
+        title="All tasks"
+        subtitle={data ? plural(data.length, "task") : undefined}
+      />
+      <QuickAdd projectId={get("project") || null} />
+      <div className="filter-bar" role="search" aria-label="Filter tasks">
+        <div className="search-box">
+          <Icon name="search" size={15} />
+          <input
+            type="search"
+            aria-label="Search title and notes"
+            placeholder="Search…"
+            value={get("text")}
+            onChange={(e) => set("text", e.target.value)}
+          />
+        </div>
+        <select
+          aria-label="Project"
+          value={get("project")}
+          onChange={(e) => set("project", e.target.value)}
+        >
+          <option value="">All projects</option>
+          {app.projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {projectLabel(p)}
+              {p.status === "archived" ? " (archived)" : ""}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Person"
+          value={get("person")}
+          onChange={(e) => set("person", e.target.value)}
+        >
+          <option value="">Anyone</option>
+          {app.people.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <select
+          aria-label="Due date"
+          value={get("hasDue")}
+          onChange={(e) => set("hasDue", e.target.value)}
+        >
+          <option value="">Any due</option>
+          <option value="true">Has a due date</option>
+          <option value="false">No due date</option>
+        </select>
+        <select
+          aria-label="Sort"
+          value={get("sort") || "due"}
+          onChange={(e) =>
+            set("sort", e.target.value === "due" ? "" : e.target.value)
+          }
+        >
+          {TASK_SORTS.map((s) => (
+            <option key={s} value={s}>
+              Sort: {SORT_LABEL[s]}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="filter-bar filter-chips" role="group" aria-label="Status">
+        {TASK_STATUSES.map((s) => {
+          const on = statuses.includes(s);
+          return (
+            <button
+              key={s}
+              type="button"
+              aria-pressed={on}
+              className={"toggle-chip " + (on ? "on" : "off")}
+              onClick={() =>
+                set(
+                  "status",
+                  (on
+                    ? statuses.filter((x) => x !== s)
+                    : [...statuses, s]
+                  ).join(","),
+                )
+              }
+            >
+              <span className="toggle-dot" aria-hidden="true" />
+              {STATUS_LABEL[s]}
+            </button>
+          );
+        })}
+        <label className="check-label" htmlFor={`${id}-done`}>
+          <input
+            id={`${id}-done`}
+            type="checkbox"
+            checked={get("includeDone") === "true"}
+            disabled={statuses.length > 0}
+            onChange={(e) => set("includeDone", e.target.checked ? "true" : "")}
+          />
+          Show done
+        </label>
+        <label className="check-label" htmlFor={`${id}-sub`}>
+          <input
+            id={`${id}-sub`}
+            type="checkbox"
+            checked={get("subtasks") === "true"}
+            onChange={(e) => set("subtasks", e.target.checked ? "true" : "")}
+          />
+          Include subtasks
+        </label>
+        {filtered && (
+          <Button
+            small
+            variant="ghost"
+            icon="x"
+            onClick={() =>
+              setParams((p) => {
+                const next = new URLSearchParams();
+                const task = p.get("task");
+                if (task) next.set("task", task);
+                return next;
+              })
+            }
+          >
+            Clear filters
+          </Button>
+        )}
+      </div>
+      {error && <Callout tone="danger">{error}</Callout>}
+      {loading && <p className="muted">Loading…</p>}
+      {data && (
+        <TaskList
+          label="Tasks"
+          tasks={data}
+          showStage
+          empty={
+            <EmptyState
+              title={filtered ? "No tasks match" : "No tasks yet"}
+              message={
+                filtered
+                  ? "Try fewer filters."
+                  : "Add one above, or press N anywhere."
+              }
+            />
+          }
+        />
+      )}
+    </Page>
+  );
+}

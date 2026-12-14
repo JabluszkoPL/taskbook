@@ -1,0 +1,236 @@
+/*
+ * Small shared bits for pages: filters, forms, boot screen, settings page,
+ * notifications and people.
+ */
+.boot-screen {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  padding: var(--space-6);
+  text-align: center;
+  color: var(--muted);
+}
+.boot-screen h1 {
+  color: var(--text);
+  font-size: 24px;
+}
+
+.filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-3);
+}
+.filter-chips {
+  margin-top: calc(-1 * var(--space-1));
+}
+.search-box {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  color: var(--muted);
+  min-width: 240px;
+  flex: 1;
+  max-width: 420px;
+}
+.search-box:focus-within {
+  border-color: var(--accent-mid);
+  outline: 2px solid var(--focus-ring);
+}
+.search-box input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  padding-left: 0;
+}
+.search-box input:focus {
+  outline: none;
+}
+.check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+.inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.agenda {
+  margin-top: var(--space-2);
+}
+
+.form-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.form-grid .field input[type="text"],
+.form-grid .field input[type="email"],
+.form-grid .field select,
+.form-grid .field textarea {
+  width: 100%;
+}
+.field-row {
+  display: flex;
+  gap: var(--space-4);
+  align-items: flex-start;
+}
+.field-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.modal .form-grid textarea {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  min-height: 0;
+}
+
+/* --- settings page --- */
+.settings-page {
+  align-items: start;
+}
+.settings-page .settings-tabs a {
+  text-decoration: none;
+}
+.settings-page .settings-panel {
+  overflow: visible;
+}
+.shortcut-list {
+  margin: var(--space-2) 0 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px var(--space-4);
+  font-size: 13px;
+}
+.shortcut-list > div {
+  display: contents;
+}
+.shortcut-list dt {
+  white-space: nowrap;
+}
+.shortcut-list dd {
+  margin: 0;
+  color: var(--muted);
+}
+.snapshot-list {
+  list-style: none;
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  font-size: 13px;
+}
+.snapshot-list li {
+  display: flex;
+  justify-content: space-between;
+  padding: 4px 0;
+  border-top: 1px solid var(--row-border);
+}
+.import-box {
+  margin-top: var(--space-3);
+}
+textarea.import-text {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  resize: vertical;
+}
+.import-report {
+  margin-top: var(--space-3);
+}
+.import-skipped {
+  margin-top: var(--space-3);
+  font-size: 13px;
+}
+.import-skipped ul {
+  padding-left: 18px;
+}
+
+/* --- notifications --- */
+.notif-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.notif {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-3) 0 0;
+  border-bottom: 1px solid var(--row-border);
+}
+.notif:last-child {
+  border-bottom: none;
+}
+.notif-main {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: none;
+  background: transparent;
+  text-align: left;
+  min-width: 0;
+}
+.notif-main:hover {
+  background: var(--hover);
+}
+.notif-icon {
+  display: inline-flex;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.notif.unread .notif-icon {
+  color: var(--accent);
+}
+.notif-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.notif.unread .notif-title {
+  font-weight: 600;
+}
+.notif-body {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: pre-wrap;
+}
+.notif-time {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+/* --- people --- */
+.person-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 500;
+}
+.person-link:hover {
+  color: var(--accent-dark);
+}
+.person-layout {
+  align-items: start;
+}

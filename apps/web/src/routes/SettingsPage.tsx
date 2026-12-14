@@ -1,0 +1,323 @@
+import { useEffect, useId, useState } from "react";
+import { Link, useParams } from "react-router-dom";
+import type { Appearance, NotificationSettings } from "@taskbook/core";
+import { api } from "../lib/api";
+import { useAppData } from "../lib/appData";
+import { hostBridge, setOpenAtLogin } from "../lib/hostBridge";
+import {
+  browserNotificationPermission,
+  requestBrowserNotifications,
+} from "../lib/notify";
+import { useTaskActions } from "../lib/taskActions";
+import { BackupSection } from "../components/layout/BackupSection";
+import { ImportSection } from "../components/layout/ImportSection";
+import { McpSection } from "../components/layout/McpSection";
+import { SettingsGroup, SettingsRow } from "../components/layout/SettingsRows";
+import { Badge } from "../components/ui/Badge";
+import { Button } from "../components/ui/Button";
+import { Icon, type IconName } from "../components/ui/Icon";
+import { Page, PageHeader } from "../components/ui/Page";
+import { Segmented } from "../components/ui/Segmented";
+
+type SectionId =
+  "general" | "notifications" | "mcp" | "backup" | "import" | "about";
+
+const SECTIONS: { id: SectionId; label: string; icon: IconName }[] = [
+  { id: "general", label: "General", icon: "sliders" },
+  { id: "notifications", label: "Notifications", icon: "bell" },
+  { id: "mcp", label: "AI assistants", icon: "sparkle" },
+  { id: "backup", label: "Backup", icon: "download" },
+  { id: "import", label: "Import", icon: "upload" },
+  { id: "about", label: "About", icon: "info" },
+];
+
+export function SettingsPage() {
+  const { section } = useParams();
+  const current: SectionId = SECTIONS.some((s) => s.id === section)
+    ? (section as SectionId)
+    : "general";
+  return (
+    <Page>
+      <PageHeader title="Settings" />
+      <div className="settings-layout settings-page">
+        <nav className="settings-tabs" aria-label="Settings sections">
+          {SECTIONS.map((s) => (
+            <Link
+              key={s.id}
+              to={s.id === "general" ? "/settings" : `/settings/${s.id}`}
+              className={"settings-tab" + (s.id === current ? " active" : "")}
+              aria-current={s.id === current ? "page" : undefined}
+            >
+              <Icon name={s.icon} size={15} />
+              {s.label}
+            </Link>
+          ))}
+        </nav>
+        <div className="settings-panel">
+          {current === "general" && <GeneralSection />}
+          {current === "notifications" && <NotificationsSection />}
+          {current === "mcp" && <McpSection />}
+          {current === "backup" && <BackupSection />}
+          {current === "import" && <ImportSection />}
+          {current === "about" && <AboutSection />}
+        </div>
+      </div>
+    </Page>
+  );
+}
+
+function GeneralSection() {
+  const id = useId();
+  const app = useAppData();
+  const act = useTaskActions();
+  const desktop = hostBridge();
+  const [busy, setBusy] = useState(false);
+  return (
+    <SettingsGroup title="General" icon="sliders">
+      <SettingsRow
+        label="Appearance"
+        hint={
+          <p className="settings-hint">
+            System follows your Mac's light or dark mode.
+          </p>
+        }
+      >
+        <Segmented<Appearance>
+          label="Appearance"
+          size="sm"
+          value={app.settings.appearance}
+          onChange={(appearance) =>
+            void act.run(api.patchSettings({ appearance }))
+          }
+          options={[
+            {
+              value: "system",
+              label: (
+                <>
+                  <Icon name="monitor" size={13} />
+                  System
+                </>
+              ),
+              ariaLabel: "System",
+            },
+            {
+              value: "light",
+              label: (
+                <>
+                  <Icon name="sun" size={13} />
+                  Light
+                </>
+              ),
+              ariaLabel: "Light",
+            },
+            {
+              value: "dark",
+              label: (
+                <>
+                  <Icon name="moon" size={13} />
+                  Dark
+                </>
+              ),
+              ariaLabel: "Dark",
+            },
+          ]}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Open at login"
+        htmlFor={`${id}-login`}
+        hint={
+          <p className="settings-hint">
+            {desktop
+              ? "Start Taskbook when you log in to your Mac, so reminders always fire."
+              : "Applies to the Mac app; this browser tab can only store the choice."}
+          </p>
+        }
+      >
+        <input
+          id={`${id}-login`}
+          type="checkbox"
+          className="settings-switch"
+          checked={app.settings.openAtLogin}
+          disabled={busy}
+          onChange={async (e) => {
+            const want = e.target.checked;
+            setBusy(true);
+            const applied = await setOpenAtLogin(want);
+            await act.run(api.patchSettings({ openAtLogin: applied ?? want }));
+            setBusy(false);
+          }}
+        />
+      </SettingsRow>
+      <SettingsRow label="Keyboard shortcuts" stacked hint={<ShortcutList />} />
+    </SettingsGroup>
+  );
+}
+
+function ShortcutList() {
+  const rows: [string, string][] = [
+    ["N", "New task (quick add)"],
+    ["⌘K or /", "Search and commands"],
+    ["Enter", "Open the focused task"],
+    ["X", "Mark the focused (or open) task done / not done"],
+    ["↑ ↓", "Move between tasks"],
+    ["Space, ⌘-click, ⇧-click", "Select tasks for bulk actions"],
+    ["F2 or double-click", "Rename a task in place"],
+    ["Esc", "Clear the selection, then close the panel"],
+  ];
+  return (
+    <dl className="shortcut-list">
+      {rows.map(([k, v]) => (
+        <div key={k}>
+          <dt>
+            <kbd>{k}</kbd>
+          </dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function NotificationsSection() {
+  const id = useId();
+  const app = useAppData();
+  const act = useTaskActions();
+  const n = app.settings.notifications;
+  const [digestTime, setDigestTime] = useState(n.digestTime);
+  const [permission, setPermission] = useState(browserNotificationPermission());
+  useEffect(() => setDigestTime(n.digestTime), [n.digestTime]);
+  const patch = (p: Partial<NotificationSettings>) =>
+    void act.run(api.patchSettings({ notifications: p }));
+
+  const sw = (
+    key: "due" | "reminder" | "digest" | "quietWeekends",
+    label: string,
+    hint: string,
+  ) => (
+    <SettingsRow
+      label={label}
+      htmlFor={`${id}-${key}`}
+      hint={<p className="settings-hint">{hint}</p>}
+    >
+      <input
+        id={`${id}-${key}`}
+        type="checkbox"
+        className="settings-switch"
+        checked={n[key]}
+        onChange={(e) => patch({ [key]: e.target.checked })}
+      />
+    </SettingsRow>
+  );
+
+  return (
+    <>
+      <SettingsGroup title="Notifications" icon="bell">
+        {sw(
+          "due",
+          "Due dates",
+          "At the due time, or 09:00 when a task has no time.",
+        )}
+        {sw("reminder", "Reminders", "At a task's reminder time.")}
+        {sw(
+          "digest",
+          "Daily digest",
+          "On weekdays: what is overdue and due today.",
+        )}
+        <SettingsRow label="Digest time" htmlFor={`${id}-time`}>
+          <input
+            id={`${id}-time`}
+            type="time"
+            value={digestTime}
+            disabled={!n.digest}
+            onChange={(e) => setDigestTime(e.target.value)}
+            onBlur={() =>
+              digestTime && digestTime !== n.digestTime && patch({ digestTime })
+            }
+          />
+        </SettingsRow>
+        {sw(
+          "quietWeekends",
+          "Quiet weekends",
+          "No due notifications on Saturdays and Sundays.",
+        )}
+      </SettingsGroup>
+      {!hostBridge() && (
+        <SettingsGroup
+          title="In this browser"
+          icon="monitor"
+          status={
+            <Badge
+              tone={
+                permission === "granted"
+                  ? "success"
+                  : permission === "denied"
+                    ? "danger"
+                    : "neutral"
+              }
+              dot
+            >
+              {permission === "granted"
+                ? "Allowed"
+                : permission === "denied"
+                  ? "Blocked"
+                  : permission === "unsupported"
+                    ? "Not supported"
+                    : "Not asked"}
+            </Badge>
+          }
+          description={
+            <p>
+              Without the Mac app, notifications show in this tab's browser
+              while it is open. They are always in the bell, too.
+            </p>
+          }
+        >
+          {permission !== "granted" && permission !== "unsupported" && (
+            <div className="settings-actions">
+              <Button
+                icon="bell"
+                onClick={async () =>
+                  setPermission(await requestBrowserNotifications())
+                }
+              >
+                Allow browser notifications
+              </Button>
+            </div>
+          )}
+        </SettingsGroup>
+      )}
+    </>
+  );
+}
+
+function AboutSection() {
+  const app = useAppData();
+  const desktop = hostBridge();
+  return (
+    <SettingsGroup
+      title="About Taskbook"
+      icon="book"
+      description={
+        <p>
+          A personal, local-first to-do app: projects, stages, people,
+          templates, reminders and an MCP endpoint. Your data stays on this Mac.
+        </p>
+      }
+    >
+      <SettingsRow label="Version">
+        <span className="settings-value">v{app.version}</span>
+      </SettingsRow>
+      <SettingsRow label="Running in">
+        <span className="settings-value">
+          {desktop
+            ? `Mac app${desktop.version ? ` v${desktop.version}` : ""}`
+            : "Browser (standalone host)"}
+        </span>
+      </SettingsRow>
+      <SettingsRow label="Web app build">
+        <span className="settings-value">v{__TASKBOOK_VERSION__}</span>
+      </SettingsRow>
+    </SettingsGroup>
+  );
+}

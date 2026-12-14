@@ -1,0 +1,280 @@
+import { useState, type ReactNode } from "react";
+import { Link, matchPath, useLocation } from "react-router-dom";
+import { useSyncExternalStore } from "react";
+import { projectLabel, useAppData } from "../../lib/appData";
+import { liveStatus, onLiveStatus } from "../../lib/live";
+import { Icon, type IconName } from "../ui/Icon";
+import "./layout.css";
+
+const OPEN_KEY = "taskbook_sidebar_projects_open_v1";
+
+function readOpen(): boolean {
+  try {
+    return localStorage.getItem(OPEN_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+interface SidebarProps {
+  onNewTask: () => void;
+  onSearch: () => void;
+}
+
+/**
+ * Navigation, Planner-style: brand, New task and Search, the views, the
+ * projects list (collapsible), and at the bottom notifications and settings.
+ */
+export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
+  const { pathname } = useLocation();
+  const app = useAppData();
+  const [projectsOpen, setProjectsOpen] = useState(readOpen);
+  const status = useSyncExternalStore(
+    onLiveStatus,
+    liveStatus,
+    () => "offline",
+  );
+  const projectId = matchPath("/projects/:id/*", pathname)?.params.id;
+
+  const openCount = app.projects.reduce(
+    (n, p) => n + p.counts.overdue + p.counts.dueToday,
+    0,
+  );
+  const overdue = app.projects.reduce((n, p) => n + p.counts.overdue, 0);
+  const visibleProjects = app.projects.filter((p) => p.status !== "archived");
+
+  const toggleProjects = () => {
+    const next = !projectsOpen;
+    setProjectsOpen(next);
+    try {
+      localStorage.setItem(OPEN_KEY, next ? "1" : "0");
+    } catch {
+      // Storage blocked: the choice holds for this page.
+    }
+  };
+
+  return (
+    <aside className="sidebar" aria-label="Sidebar">
+      <div className="sidebar-brand">
+        <Icon name="book" size={18} className="sidebar-brand-icon" />
+        <span>Taskbook</span>
+      </div>
+
+      <div className="sidebar-quick">
+        <button
+          type="button"
+          className="btn primary small sidebar-new"
+          onClick={onNewTask}
+          title="New task (N)"
+        >
+          <Icon name="plus" size={14} />
+          <span>New task</span>
+          <kbd className="kbd-on-accent">N</kbd>
+        </button>
+        <button
+          type="button"
+          className="sidebar-link sidebar-search"
+          onClick={onSearch}
+          title="Search and commands (⌘K)"
+        >
+          <Icon name="search" size={16} />
+          <span>Search</span>
+          <kbd>⌘K</kbd>
+        </button>
+      </div>
+
+      <nav className="sidebar-nav" aria-label="Main">
+        <NavLink
+          to="/"
+          icon="sun"
+          label="Today"
+          active={pathname === "/" || pathname === "/today"}
+        >
+          {openCount > 0 && (
+            <span
+              className={"sidebar-count" + (overdue ? " danger" : "")}
+              aria-label={`${openCount} due or overdue`}
+            >
+              {openCount}
+            </span>
+          )}
+        </NavLink>
+        <NavLink
+          to="/upcoming"
+          icon="calendar"
+          label="Upcoming"
+          active={pathname === "/upcoming"}
+        />
+        <NavLink
+          to="/tasks"
+          icon="list"
+          label="All tasks"
+          active={pathname === "/tasks"}
+        />
+
+        <div className="sidebar-section-row">
+          <NavLink
+            to="/projects"
+            icon="folder"
+            label="Projects"
+            active={pathname === "/projects"}
+            dim={!!projectId}
+          />
+          <button
+            type="button"
+            className={"sidebar-toggle" + (projectsOpen ? " open" : "")}
+            aria-expanded={projectsOpen}
+            aria-controls="sidebar-projects"
+            aria-label={`${projectsOpen ? "Hide" : "Show"} projects`}
+            title={`${projectsOpen ? "Hide" : "Show"} projects`}
+            onClick={toggleProjects}
+          >
+            <Icon name="chevronRight" size={14} />
+          </button>
+        </div>
+        {projectsOpen && (
+          <ul
+            id="sidebar-projects"
+            className="sidebar-items"
+            aria-label="Projects"
+          >
+            {visibleProjects.map((p) => {
+              const active = p.id === projectId;
+              return (
+                <li key={p.id}>
+                  <Link
+                    to={`/projects/${p.id}`}
+                    className={"sidebar-item" + (active ? " active" : "")}
+                    aria-current={active ? "page" : undefined}
+                    title={p.name}
+                  >
+                    {p.emoji ? (
+                      <span className="sidebar-item-emoji" aria-hidden="true">
+                        {p.emoji}
+                      </span>
+                    ) : (
+                      <span
+                        className="sidebar-item-dot"
+                        style={
+                          p.color ? { ["--dot" as string]: p.color } : undefined
+                        }
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="sidebar-item-label">
+                      {p.emoji ? p.name : projectLabel(p)}
+                    </span>
+                    {p.counts.open > 0 && (
+                      <span
+                        className={
+                          "sidebar-item-meta" +
+                          (p.counts.overdue ? " danger" : "")
+                        }
+                        aria-label={`${p.counts.open} open`}
+                      >
+                        {p.counts.open}
+                      </span>
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+
+        <NavLink
+          to="/people"
+          icon="users"
+          label="People"
+          active={pathname.startsWith("/people")}
+        />
+        <NavLink
+          to="/templates"
+          icon="template"
+          label="Templates"
+          active={pathname.startsWith("/templates")}
+        />
+        <NavLink
+          to="/history"
+          icon="history"
+          label="History"
+          active={pathname === "/history"}
+        />
+      </nav>
+
+      <div className="sidebar-spacer" />
+
+      <div className="sidebar-footer">
+        <NavLink
+          to="/notifications"
+          icon="bell"
+          label="Notifications"
+          active={pathname === "/notifications"}
+          small
+        >
+          {app.unread > 0 && (
+            <span
+              className="sidebar-count accent"
+              aria-label={`${app.unread} unread`}
+            >
+              {app.unread}
+            </span>
+          )}
+        </NavLink>
+        <NavLink
+          to="/settings"
+          icon="settings"
+          label="Settings"
+          active={pathname.startsWith("/settings")}
+          small
+        >
+          <span
+            className={`live-dot live-${status}`}
+            title={
+              status === "live"
+                ? "Live updates on"
+                : "Live updates reconnecting"
+            }
+            aria-label={status === "live" ? "Live" : "Reconnecting"}
+          />
+          <span className="version-label">v{app.version}</span>
+        </NavLink>
+      </div>
+    </aside>
+  );
+}
+
+function NavLink({
+  to,
+  icon,
+  label,
+  active,
+  dim = false,
+  small = false,
+  children,
+}: {
+  to: string;
+  icon: IconName;
+  label: string;
+  active: boolean;
+  dim?: boolean;
+  small?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <Link
+      to={to}
+      className={
+        "sidebar-link" +
+        (active ? " active" : "") +
+        (dim ? " section-active" : "") +
+        (small ? " sidebar-footer-btn" : "")
+      }
+      aria-current={active ? "page" : undefined}
+    >
+      <Icon name={icon} size={small ? 16 : 17} />
+      <span>{label}</span>
+      {children}
+    </Link>
+  );
+}

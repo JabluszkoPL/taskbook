@@ -1,0 +1,253 @@
+import {
+  useState,
+  type HTMLAttributes,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import type { TaskView } from "@taskbook/contracts";
+import { isClosed, type TaskStatus } from "@taskbook/core";
+import { api } from "../../lib/api";
+import { projectLabel, useAppData } from "../../lib/appData";
+import { focusSiblingRow } from "../../lib/dom";
+import { STATUS_LABEL } from "../../lib/format";
+import { useTaskPanel } from "../../lib/panel";
+import { useSelection } from "../../lib/selection";
+import { useTaskActions } from "../../lib/taskActions";
+import { Icon } from "../ui/Icon";
+import { Menu, type MenuItem } from "../ui/Menu";
+import {
+  AttachmentChip,
+  DueBadge,
+  PeopleAvatars,
+  StatusBadge,
+  STATUS_ICON,
+  TaskCheck,
+} from "./bits";
+import { PostponeMenu } from "./PostponeMenu";
+
+export interface TaskRowProps {
+  task: TaskView;
+  /** Show the project chip (lists that mix projects). */
+  showProject?: boolean;
+  /** Show the stage name. */
+  showStage?: boolean;
+  /** Extra buttons on the right, e.g. overdue triage. */
+  actions?: ReactNode;
+  /** Extra menu items, e.g. Move up / Move to stage. */
+  menuItems?: MenuItem[];
+  /** Drag-and-drop wiring from the list (draggable, onDragStart, ...). */
+  dragProps?: HTMLAttributes<HTMLLIElement> & { draggable?: boolean };
+  /** Where a dragged row would land, to draw the drop line. */
+  dropIndicator?: "before" | "after" | null;
+}
+
+const STATUS_CHOICES: TaskStatus[] = [
+  "todo",
+  "doing",
+  "waiting",
+  "done",
+  "cancelled",
+];
+
+/**
+ * One task in a list: done checkbox, title (double-click to rename), due,
+ * people, attachments and counts, plus postpone and more menus. Click opens
+ * the side panel; Cmd/Ctrl/Shift-click selects for bulk actions; Enter opens,
+ * X toggles done, arrows move between rows.
+ */
+export function TaskRow({
+  task,
+  showProject = false,
+  showStage = false,
+  actions,
+  menuItems = [],
+  dragProps,
+  dropIndicator = null,
+}: TaskRowProps) {
+  const app = useAppData();
+  const { openTask, taskId: openId } = useTaskPanel();
+  const selection = useSelection();
+  const act = useTaskActions();
+  const [renaming, setRenaming] = useState(false);
+  const [draft, setDraft] = useState(task.title);
+  const closed = isClosed(task.status);
+  const project = app.project(task.projectId);
+  const stage = app.stage(task.stageId);
+  const selected = selection.has(task.id);
+
+  const commitRename = () => {
+    setRenaming(false);
+    const title = draft.trim();
+    if (title && title !== task.title)
+      void act.run(api.updateTask(task.id, { title }));
+    else setDraft(task.title);
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLLIElement>) => {
+    if (e.target !== e.currentTarget) return;
+    if (e.key === "Enter") {
+      e.preventDefault();
+      openTask(task.id);
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      focusSiblingRow(e.currentTarget, e.key === "ArrowDown" ? 1 : -1);
+    } else if (e.key === " ") {
+      e.preventDefault();
+      selection.toggle(task.id);
+    } else if (e.key === "F2") {
+      e.preventDefault();
+      setDraft(task.title);
+      setRenaming(true);
+    }
+  };
+
+  const items: MenuItem[] = [
+    { label: "Open", icon: "external", onSelect: () => openTask(task.id) },
+    {
+      label: "Rename",
+      icon: "edit",
+      onSelect: () => {
+        setDraft(task.title);
+        setRenaming(true);
+      },
+    },
+    ...STATUS_CHOICES.filter((s) => s !== task.status).map((s, i) => ({
+      label: `Set ${STATUS_LABEL[s].toLowerCase()}`,
+      icon: STATUS_ICON[s],
+      separator: i === 0,
+      onSelect: () => void act.setStatus(task.id, s),
+    })),
+    ...menuItems.map((m, i) => (i === 0 ? { ...m, separator: true } : m)),
+    {
+      label: "Delete",
+      icon: "trash",
+      danger: true,
+      separator: true,
+      onSelect: () => void act.remove(task),
+    },
+  ];
+
+  return (
+    <li
+      className={
+        "task-row" +
+        (closed ? " closed" : "") +
+        (selected ? " selected" : "") +
+        (openId === task.id ? " open" : "") +
+        (dropIndicator ? ` drop-${dropIndicator}` : "")
+      }
+      tabIndex={0}
+      data-task-row=""
+      data-task-id={task.id}
+      data-status={task.status}
+      aria-label={selected ? `${task.title} (selected)` : task.title}
+      onClick={(e) => {
+        if (renaming) return;
+        if (
+          selection.click(task.id, {
+            shift: e.shiftKey,
+            meta: e.metaKey || e.ctrlKey,
+          })
+        )
+          return;
+        openTask(task.id);
+      }}
+      onKeyDown={onKeyDown}
+      {...dragProps}
+    >
+      {dragProps?.draggable && (
+        <span className="drag-handle" aria-hidden="true" title="Drag to move">
+          <Icon name="grip" size={14} />
+        </span>
+      )}
+      <TaskCheck
+        status={task.status}
+        title={task.title}
+        onToggle={() => void act.toggleDone(task)}
+      />
+      <div className="task-main">
+        {renaming ? (
+          <input
+            className="task-rename"
+            aria-label="Task title"
+            value={draft}
+            autoFocus
+            onClick={(e) => e.stopPropagation()}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={commitRename}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === "Enter") commitRename();
+              if (e.key === "Escape") {
+                setDraft(task.title);
+                setRenaming(false);
+              }
+            }}
+          />
+        ) : (
+          <span
+            className="task-title"
+            onDoubleClick={(e) => {
+              e.stopPropagation();
+              setDraft(task.title);
+              setRenaming(true);
+            }}
+          >
+            {task.title}
+          </span>
+        )}
+        <span className="task-meta">
+          <StatusBadge status={task.status} />
+          {showProject && project && !project.isInbox && (
+            <span
+              className="task-project"
+              style={
+                project.color
+                  ? { ["--dot" as string]: project.color }
+                  : undefined
+              }
+            >
+              <span className="dot" aria-hidden="true" />
+              {projectLabel(project)}
+            </span>
+          )}
+          {showStage && stage && (
+            <span className="task-stage">{stage.name}</span>
+          )}
+          {task.recurrence && (
+            <span className="task-icon" title="Repeats">
+              <Icon name="repeat" size={12} label="Repeats" />
+            </span>
+          )}
+          {task.subtaskCount > 0 && (
+            <span className="task-count" title="Subtasks done">
+              <Icon name="checkCircle" size={12} />
+              {task.subtaskDoneCount}/{task.subtaskCount}
+            </span>
+          )}
+          {task.commentCount > 0 && (
+            <span className="task-count" title="Comments">
+              <Icon name="message" size={12} />
+              {task.commentCount}
+            </span>
+          )}
+          {task.attachments.slice(0, 3).map((a) => (
+            <AttachmentChip key={a.id} attachment={a} />
+          ))}
+          {task.attachments.length > 3 && (
+            <span className="task-count">+{task.attachments.length - 3}</span>
+          )}
+        </span>
+      </div>
+      <div className="task-side">
+        <DueBadge date={task.dueDate} time={task.dueTime} closed={closed} />
+        <PeopleAvatars ids={task.personIds} />
+      </div>
+      <div className="task-actions" onClick={(e) => e.stopPropagation()}>
+        {actions}
+        {!closed && <PostponeMenu task={task} />}
+        <Menu label={`More actions for "${task.title}"`} items={items} />
+      </div>
+    </li>
+  );
+}
