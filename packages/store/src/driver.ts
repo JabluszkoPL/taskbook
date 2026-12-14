@@ -20,7 +20,7 @@ export interface SqliteDriver {
   run(sql: string, params?: SqlParams): void;
   /**
    * Run `fn` inside a transaction, committing on return and rolling back if it
-   * throws. Must not be nested — callers batch at one level.
+   * throws. Must not be nested - callers batch at one level.
    */
   transaction<T>(fn: () => T): T;
   close(): void;

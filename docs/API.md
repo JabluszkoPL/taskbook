@@ -1,0 +1,173 @@
+# Taskbook host API
+
+The host (`packages/host`) serves everything on one loopback port,
+`http://127.0.0.1:5291`: this REST API under `/api`, live events at
+`/api/events`, the MCP endpoint at `/mcp` (see [MCP.md](MCP.md)) and the built
+web app at `/`. In development the Vite server on `:5290` proxies `/api` and
+`/mcp` to it.
+
+Every type named below is exported by **`@taskbook/contracts`**
+(`packages/contracts/src`: `views.ts`, `requests.ts`, `events.ts`,
+`backup.ts`) or **`@taskbook/core`** (`packages/core/src/types.ts`). Use those;
+this page only says what each endpoint does.
+
+## Conventions
+
+- JSON in and out (`content-type: application/json`). Optional fields are left
+  out to keep a value; `null` clears a nullable one.
+- Calendar dates `YYYY-MM-DD` and times `HH:MM` are Europe/Warsaw; reminders
+  are `YYYY-MM-DDTHH:MM` (Warsaw wall time). `createdAt`, history `at`,
+  notification `fireAt` are ISO instants (UTC).
+- `200` with a body, `201` for a created thing, `204` with no body.
+- Errors: `{ "error": { "code", "message" } }` (`ApiError`) with `400`
+  `bad_request` (invalid value, broken rule), `404` `not_found`, `409`
+  `conflict` (e.g. handle taken), `403` `forbidden`, `405`, `413`, `500`
+  `internal`. `message` is a sentence fit to show the user.
+- All writes made through this API are recorded in history with actor `user`
+  (imports with actor `import`).
+- Security: the `Host` header must be loopback, and a browser `Origin`, when
+  present, must be loopback (any port). Other requests get `403`.
+
+## Live events: `GET /api/events`
+
+Server-Sent Events. Use `EventSource("/api/events")`. Events (`LiveEvent`):
+
+| `event:`       | data                                               | when                                                                                                                       |
+| -------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `hello`        | `{ type, version, at }`                            | on connect                                                                                                                 |
+| `change`       | `ChangeEvent { actor, entities[], taskIds[], projectIds[], at }` | after every committed change (UI, MCP, import, restore). `entities` from `projects, tasks, people, templates, history, notifications, settings`; refetch those. |
+| `notification` | `{ type, notification: Notification }`             | a notification just fired; show it (browser Notification API) and bump the bell                                            |
+| `open_task`    | `{ type, taskId }`                                 | open this task's panel (a desktop notification was clicked, or `POST /api/tasks/:id/open`)                                  |
+| `settings`     | `{ type, settings: Settings }`                     | settings changed                                                                                                           |
+
+A `: ping` comment comes every 25 s. Events are not replayed: after a
+reconnect, refetch what is on screen.
+
+## General
+
+| Method | Path                    | Returns                     | Notes                                                                                   |
+| ------ | ----------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
+| GET    | `/api/health`           | `Health`                    | `{ ok, version, schemaVersion }`                                                         |
+| GET    | `/api/bootstrap`        | `Bootstrap`                 | version, today, all projects (archived included) as `ProjectView`, people, template summaries, settings, unread count |
+| GET    | `/api/agenda?days=7`    | `AgendaView`                | `overdue` ("Overdue - status unknown"), `dueToday`, `upcoming[{date,tasks}]` for the next `days` (0-60), `waiting` |
+| GET    | `/api/search?q=&limit=` | `SearchResults`             | for Cmd+K: tasks (open first, title hits first), projects, people                       |
+
+## Projects and stages
+
+| Method | Path                                    | Body                    | Returns                 | Notes                                                                                     |
+| ------ | --------------------------------------- | ----------------------- | ----------------------- | ----------------------------------------------------------------------------------------- |
+| GET    | `/api/projects?includeArchived=true`    |                         | `ProjectView[]`         | Inbox first, then sort order. Each has `stages`, `links`, `counts`, `nextDue`              |
+| POST   | `/api/projects`                         | `CreateProjectRequest`  | `ProjectView` (201)     | `stages: string[]` creates them in order                                                  |
+| POST   | `/api/projects/reorder`                 | `ReorderRequest {ids}`  | `ProjectView[]`         | listed ids first in that order; Inbox stays first                                         |
+| GET    | `/api/projects/:id`                     |                         | `ProjectView`           |                                                                                           |
+| PATCH  | `/api/projects/:id`                     | `UpdateProjectRequest`  | `ProjectView`           | name, color, emoji, description, status (`active` / `paused` / `archived`; not for Inbox) |
+| DELETE | `/api/projects/:id`                     |                         | 204                     | deletes its tasks too (history stays); Inbox refused. The UI should prefer archiving      |
+| GET    | `/api/projects/:id/history`             | query as `/api/history` | `HistoryPage`           | the project's activity                                                                    |
+| POST   | `/api/projects/:id/stages`              | `CreateStageRequest`    | `Stage` (201)           | `index` to insert at a position                                                           |
+| POST   | `/api/projects/:id/stages/reorder`      | `ReorderRequest`        | `Stage[]`               |                                                                                           |
+| PATCH  | `/api/stages/:id`                       | `UpdateStageRequest`    | `Stage`                 | name, note                                                                                |
+| DELETE | `/api/stages/:id`                       |                         | 204                     | its tasks stay in the project without a stage                                             |
+| POST   | `/api/projects/:id/links`               | `AttachmentInput`       | `Attachment` (201)      | a project link (Confluence, Jira epic, Slack channel, URL). Remove with `DELETE /api/attachments/:id` |
+| POST   | `/api/projects/:id/save-as-template`    | `SaveTemplateRequest`   | `Template` (201)        | whole project (`kind: project`) or one `stageId` (`kind: stage`); offsets from `anchorDate` |
+
+## Tasks
+
+| Method | Path                                   | Body                        | Returns              | Notes                                                                                                   |
+| ------ | -------------------------------------- | --------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/tasks?...`                       |                             | `TaskView[]`         | query `TaskListQuery`: `project`, `stage` (id or `none`), `parent` (id or `none` = top level), `status` (comma list), `person`, `dueBefore`, `dueAfter`, `overdue`, `hasDue`, `text`, `includeDone` (default false), `sort` (`due` default, `manual`, `created`, `updated`, `title`), `limit` |
+| POST   | `/api/tasks`                           | `CreateTaskRequest`         | `TaskView` (201)     | default project Inbox. `handles` create unknown people; `@mentions` in title/notes link (and create) people |
+| POST   | `/api/tasks/quick-add`                 | `QuickAddRequest`           | `QuickAddResponse`   | parses the line on the server; `dryRun: true` returns only `parsed` (200) for a preview, else 201 with `task`. The list's `projectId`/`stageId` apply when the line names none. The web app can also preview locally with `parseQuickAdd` from core |
+| POST   | `/api/tasks/bulk`                      | `BulkRequest`               | `BulkResponse {ids}` | `postpone` / `move` / `status` / `delete`, one transaction                                              |
+| GET    | `/api/tasks/:id`                       |                             | `TaskDetail`         | task, project, stage, parent, subtasks, people, comments (oldest first), history (newest first)          |
+| PATCH  | `/api/tasks/:id`                       | `UpdateTaskRequest`         | `TaskView`           | title, notes, status, projectId (clears stage unless `stageId` given), stageId, parentId, dueDate, dueTime (needs a date), reminderAt, recurrence. Completing a repeating task creates the next occurrence |
+| DELETE | `/api/tasks/:id`                       |                             | 204                  | subtasks too; history stays                                                                              |
+| GET    | `/api/tasks/:id/history`               | query as `/api/history`     | `HistoryPage`        |                                                                                                          |
+| POST   | `/api/tasks/:id/complete`              |                             | `TaskView`           | status `done`                                                                                            |
+| POST   | `/api/tasks/:id/reopen`                |                             | `TaskView`           | back to `todo`                                                                                           |
+| POST   | `/api/tasks/:id/postpone`              | `PostponeRequest`           | `TaskView`           | one of `{days}`, `{weeks}`, `{nextMonday: true}`, `{to}`; relative moves count from the due date or today if overdue; `weekendAware` (default true) moves Sat/Sun to Monday |
+| POST   | `/api/tasks/:id/move`                  | `MoveTaskRequest`           | `TaskView`           | `projectId`, `stageId` (null = none), `index` among the new siblings (drag and drop)                     |
+| POST   | `/api/tasks/:id/people`                | `AddPeopleRequest`          | `TaskView`           | `personIds` and/or `handles` (new handles create people)                                                 |
+| DELETE | `/api/tasks/:id/people/:personId`      |                             | `TaskView`           |                                                                                                          |
+| POST   | `/api/tasks/:id/attachments`           | `AttachmentInput`           | `Attachment` (201)   | `{text}` auto-detects a pasted URL, Jira key or `#channel`; or give the fields                           |
+| DELETE | `/api/attachments/:id`                 |                             | 204                  | task or project attachment                                                                               |
+| POST   | `/api/tasks/:id/comments`              | `AddCommentRequest {text}`  | `Comment` (201)      |                                                                                                          |
+| POST   | `/api/tasks/:id/open`                  |                             | 204                  | broadcasts `open_task` (and tells the desktop app to show its window)                                    |
+
+Rules the server enforces: subtasks are one level deep and live in their
+parent's project and stage; a stage must belong to the task's project; a due
+time needs a due date; `@mentions` link people.
+
+## People
+
+| Method | Path               | Body                   | Returns          | Notes                                   |
+| ------ | ------------------ | ---------------------- | ---------------- | --------------------------------------- |
+| GET    | `/api/people`      |                        | `PersonView[]`   | by name, with `openTaskCount`           |
+| POST   | `/api/people`      | `CreatePersonRequest`  | `Person` (201)   | handle made from the name if omitted; 409 when taken |
+| GET    | `/api/people/:id`  |                        | `PersonDetail`   | the person and their open tasks         |
+| PATCH  | `/api/people/:id`  | `UpdatePersonRequest`  | `Person`         |                                         |
+| DELETE | `/api/people/:id`  |                        | 204              | unlinks from tasks                      |
+
+## Templates
+
+| Method | Path                                  | Body                                 | Returns                       | Notes                                                                                     |
+| ------ | ------------------------------------- | ------------------------------------ | ----------------------------- | ----------------------------------------------------------------------------------------- |
+| GET    | `/api/templates`                      |                                      | `TemplateSummary[]`           | the seeded "Feature release" example can be deleted                                       |
+| POST   | `/api/templates`                      | `CreateTemplateRequest`              | `Template` (201)              | `stages: TemplateStage[]` (blueprints with `offsetDays`, `weekend: keep/friday/monday`, `time`, `people` handles, `attachments`, `subtasks`). A stage named `""` = no stage |
+| GET    | `/api/templates/:id`                  |                                      | `Template`                    |                                                                                           |
+| PATCH  | `/api/templates/:id`                  | `UpdateTemplateRequest`              | `Template`                    | any of name, description, kind, stages (replaced whole)                                   |
+| DELETE | `/api/templates/:id`                  |                                      | 204                           |                                                                                           |
+| POST   | `/api/templates/:id/apply`            | `ApplyTemplateRequest`               | `ApplyTemplateResponse` (201) | into `projectId`; with `stageId` all tasks go there, else stages matched by name or created; dates from `anchorDate` |
+| POST   | `/api/templates/:id/create-project`   | `CreateProjectFromTemplateRequest`   | `ApplyTemplateResponse` (201) | new project (name defaults to the template's)                                             |
+
+## History
+
+`GET /api/history?project=&task=&since=&until=&before=&limit=` ->
+`HistoryPage { events, nextBefore }`. Newest first. `since` / `until` take a
+date (whole Warsaw day) or an ISO instant. Page with `before=<nextBefore>`.
+Each `HistoryEvent`: `seq`, `at`, `actor` (`user` / `mcp` / `import`), `kind`
+(`HistoryKind`), `entity`, `entityId`, `projectId`, `taskId`, `summary` (a
+sentence such as "Due date changed from 2026-12-11 to 2026-12-14"), `before`,
+`after`.
+
+## Notifications
+
+| Method | Path                               | Returns             | Notes                                     |
+| ------ | ---------------------------------- | ------------------- | ----------------------------------------- |
+| GET    | `/api/notifications?unread=&limit=`| `NotificationList`  | fired notifications, newest first, plus `unread` count |
+| POST   | `/api/notifications/:id/read`      | 204                 |                                           |
+| POST   | `/api/notifications/read-all`      | `{ marked }`        |                                           |
+
+Kinds: `due` (due date at due time, 09:00 when none), `reminder`,
+`daily_digest` / `overdue_digest` (weekdays at the digest time; `overdue_`
+when anything is overdue; not sent when nothing is due or overdue). The
+scheduler ticks every 30 s; each notification is stored with a unique key so
+it fires once, across restarts too. Only the last 24 h are caught up after
+the app was closed. A due or reminder moment already past when the task was
+last edited does not fire. Quiet weekends silences `due` on Sat/Sun.
+
+## Settings and MCP
+
+| Method | Path              | Body             | Returns     | Notes                                                                                         |
+| ------ | ----------------- | ---------------- | ----------- | --------------------------------------------------------------------------------------------- |
+| GET    | `/api/settings`   |                  | `Settings`  | `appearance`, `notifications {due, reminder, digest, digestTime, quietWeekends}`, `openAtLogin`, `mcp {enabled, allowWrites}` |
+| PATCH  | `/api/settings`   | `SettingsPatch`  | `Settings`  | partial, nested objects merged; unknown keys refused                                          |
+| GET    | `/api/mcp`        |                  | `McpInfo`   | `enabled`, `allowWrites`, `url`, `token`, and `setup.{claudeCode, codex, json}` ready to copy |
+| POST   | `/api/mcp/token`  |                  | `McpInfo`   | New token: clients with the old one are locked out                                            |
+
+`openAtLogin` is only stored here; the desktop app applies it.
+
+## Import and backup
+
+| Method | Path                         | Body                     | Returns            | Notes                                                                                     |
+| ------ | ---------------------------- | ------------------------ | ------------------ | ----------------------------------------------------------------------------------------- |
+| POST   | `/api/import/markdown`       | `ImportMarkdownRequest`  | `ImportReport`     | the Google Doc's Markdown export. `dryRun` defaults to **true** (preview: same counts, nothing written). Idempotent per (project, title, due). Report: `parsed` counts, `created`, `existingTasks`, per-project rows, `skipped` lines with reasons |
+| GET    | `/api/backup`                |                          | `BackupFile`       | download (`content-disposition: attachment`). Never contains the MCP token               |
+| POST   | `/api/backup/restore`        | `BackupFile`             | `RestoreResponse`  | replaces all data in one transaction (a bad file changes nothing); today's snapshot is refreshed first |
+| GET    | `/api/backup/snapshots`      |                          | `SnapshotInfo[]`   | daily snapshots in `<dataDir>/backups`, newest first, 14 kept                            |
+| POST   | `/api/backup/snapshots`      |                          | `SnapshotInfo` (201) | take (or refresh) today's snapshot now                                                 |
+
+## Data dir
+
+`<dataDir>/taskbook.sqlite` (database), `<dataDir>/mcp-token` (0600),
+`<dataDir>/backups/taskbook-YYYY-MM-DD.json`. Standalone: `./.dev-data`.
+Packaged app: `~/Library/Application Support/Taskbook/`.

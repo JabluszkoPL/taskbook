@@ -1,5 +1,5 @@
 /**
- * `node:sqlite` driver — used by the host, standalone and in Electron's
+ * `node:sqlite` driver - used by the host, standalone and in Electron's
  * main process. Kept in its own entry point (`@taskbook/store/node`) so that bundling
  * the web app never pulls a Node built-in into the browser graph.
  */
@@ -32,7 +32,7 @@ export function openNodeDatabase(path: string): SqliteDriver {
     },
     transaction<T>(fn: () => T): T {
       // Nested calls join the outer transaction rather than starting a second
-      // one — SQLite has no nested BEGIN, and callers do batch at two levels
+      // one - SQLite has no nested BEGIN, and callers do batch at two levels
       // (an import inside a restore, a template apply inside create-project).
       if (depth > 0) return fn();
       depth++;
