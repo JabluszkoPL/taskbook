@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ProjectView } from "@taskbook/contracts";
 import type { ProjectStatus, Stage } from "@taskbook/core";
@@ -7,6 +7,8 @@ import { useTaskActions } from "../../lib/taskActions";
 import { SettingsGroup, SettingsRow } from "../layout/SettingsRows";
 import { AttachmentsField } from "../tasks/AttachmentsField";
 import { Button } from "../ui/Button";
+import { DraftInput } from "../ui/DraftField";
+import { reorderIds, upperHalf } from "../../lib/dnd";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
@@ -26,10 +28,8 @@ export function ProjectSettings({ project }: { project: ProjectView }) {
   const act = useTaskActions();
   const confirm = useConfirm();
   const navigate = useNavigate();
-  const [emoji, setEmoji] = useState(project.emoji);
   const [saveTpl, setSaveTpl] = useState(false);
   const [applyTpl, setApplyTpl] = useState(false);
-  useEffect(() => setEmoji(project.emoji), [project.emoji]);
 
   const update = (patch: Parameters<typeof api.updateProject>[1]) =>
     act.run(api.updateProject(project.id, patch));
@@ -38,17 +38,14 @@ export function ProjectSettings({ project }: { project: ProjectView }) {
     <div className="settings-stack">
       <SettingsGroup title="General" icon="sliders">
         <SettingsRow label="Emoji" htmlFor={`${id}-emoji`}>
-          <input
+          <DraftInput
             id={`${id}-emoji`}
             type="text"
             className="emoji-input"
             maxLength={8}
-            value={emoji}
+            value={project.emoji}
             placeholder="🚀"
-            onChange={(e) => setEmoji(e.target.value)}
-            onBlur={() =>
-              emoji !== project.emoji && void update({ emoji: emoji.trim() })
-            }
+            onCommit={(v) => update({ emoji: v.trim() })}
           />
         </SettingsRow>
         <SettingsRow label="Color">
@@ -196,7 +193,16 @@ function StagesEditor({ project }: { project: ProjectView }) {
   const confirm = useConfirm();
   const [name, setName] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
+  // Where a dragged stage would land: before/after a row, or at the end.
+  const [over, setOver] = useState<{
+    id: string | null;
+    after: boolean;
+  } | null>(null);
   const stages = project.stages;
+  const endDrag = () => {
+    setDragging(null);
+    setOver(null);
+  };
 
   const reorder = (ids: string[]) =>
     void act.run(api.reorderStages(project.id, ids));
@@ -219,12 +225,41 @@ function StagesEditor({ project }: { project: ProjectView }) {
       }
     >
       {stages.length > 0 && (
-        <ol className="stage-editor" aria-label="Stages">
+        <ol
+          className={
+            "stage-editor" + (over && over.id === null ? " drop-end" : "")
+          }
+          aria-label="Stages"
+          onDragOver={(e) => {
+            if (!dragging) return;
+            e.preventDefault();
+            if (over?.id !== null) setOver({ id: null, after: true });
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            if (!dragging) return;
+            const ids = stages.map((x) => x.id);
+            const next = reorderIds(
+              ids,
+              dragging,
+              over?.id ?? null,
+              over?.after ?? true,
+            );
+            endDrag();
+            if (next.join() !== ids.join()) reorder(next);
+          }}
+        >
           {stages.map((s, i) => (
             <li
               key={s.id}
               className={
-                "stage-edit-row" + (dragging === s.id ? " dragging" : "")
+                "stage-edit-row" +
+                (dragging === s.id ? " dragging" : "") +
+                (over?.id === s.id && dragging !== s.id
+                  ? over.after
+                    ? " drop-after"
+                    : " drop-before"
+                  : "")
               }
               draggable
               onDragStart={(e) => {
@@ -232,19 +267,14 @@ function StagesEditor({ project }: { project: ProjectView }) {
                 e.dataTransfer.effectAllowed = "move";
                 e.dataTransfer.setData("text/plain", s.id);
               }}
-              onDragEnd={() => setDragging(null)}
+              onDragEnd={endDrag}
               onDragOver={(e) => {
-                if (dragging) e.preventDefault();
-              }}
-              onDrop={(e) => {
+                if (!dragging) return;
                 e.preventDefault();
-                if (!dragging || dragging === s.id) return;
-                const ids = stages
-                  .map((x) => x.id)
-                  .filter((x) => x !== dragging);
-                ids.splice(ids.indexOf(s.id), 0, dragging);
-                setDragging(null);
-                reorder(ids);
+                e.stopPropagation();
+                const after = !upperHalf(e);
+                if (over?.id !== s.id || over.after !== after)
+                  setOver({ id: s.id, after });
               }}
             >
               <span className="drag-handle" aria-hidden="true">
@@ -310,34 +340,21 @@ function StagesEditor({ project }: { project: ProjectView }) {
 
 function StageFields({ stage }: { stage: Stage }) {
   const act = useTaskActions();
-  const [name, setName] = useState(stage.name);
-  const [note, setNote] = useState(stage.note);
-  useEffect(() => setName(stage.name), [stage.name]);
-  useEffect(() => setNote(stage.note), [stage.note]);
   return (
     <div className="stage-fields">
-      <input
+      <DraftInput
         type="text"
         aria-label="Stage name"
-        value={name}
-        onChange={(e) => setName(e.target.value)}
-        onBlur={() => {
-          const n = name.trim();
-          if (n && n !== stage.name)
-            void act.run(api.updateStage(stage.id, { name: n }));
-          else setName(stage.name);
-        }}
+        value={stage.name}
+        validate={(v) => (v.trim() ? null : "A stage needs a name.")}
+        onCommit={(v) => act.run(api.updateStage(stage.id, { name: v.trim() }))}
       />
-      <input
+      <DraftInput
         type="text"
         aria-label={`Note for ${stage.name}`}
         placeholder="Note (e.g. a date)"
-        value={note}
-        onChange={(e) => setNote(e.target.value)}
-        onBlur={() =>
-          note !== stage.note &&
-          void act.run(api.updateStage(stage.id, { note }))
-        }
+        value={stage.note}
+        onCommit={(note) => act.run(api.updateStage(stage.id, { note }))}
       />
     </div>
   );

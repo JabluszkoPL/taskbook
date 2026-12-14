@@ -21,6 +21,8 @@ export interface Selection {
   click(id: ID, mods: { shift?: boolean; meta?: boolean }): boolean;
   toggle(id: ID): void;
   clear(): void;
+  /** Drop selected ids that are no longer on screen (a filter changed). */
+  retain(visible: readonly ID[]): void;
 }
 
 const SelectionContext = createContext<Selection | null>(null);
@@ -68,9 +70,23 @@ export function SelectionProvider({ children }: { children: ReactNode }) {
     setIds([]);
   }, []);
 
+  const retain = useCallback((visible: readonly ID[]) => {
+    const keep = new Set(visible);
+    setIds((cur) =>
+      cur.every((id) => keep.has(id)) ? cur : cur.filter((id) => keep.has(id)),
+    );
+  }, []);
+
   const value = useMemo<Selection>(
-    () => ({ ids, has: (id) => ids.includes(id), click, toggle, clear }),
-    [ids, click, toggle, clear],
+    () => ({
+      ids,
+      has: (id) => ids.includes(id),
+      click,
+      toggle,
+      clear,
+      retain,
+    }),
+    [ids, click, toggle, clear, retain],
   );
   return (
     <SelectionContext.Provider value={value}>
@@ -85,6 +101,7 @@ const NO_SELECTION: Selection = {
   click: () => false,
   toggle: () => {},
   clear: () => {},
+  retain: () => {},
 };
 
 export function useSelection(): Selection {

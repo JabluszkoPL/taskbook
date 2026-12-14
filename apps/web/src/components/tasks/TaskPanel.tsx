@@ -23,10 +23,18 @@ import { projectLabel, useAppData } from "../../lib/appData";
 import { isEditable } from "../../lib/dom";
 import { formatInstant, relativeTime, STATUS_LABEL } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
-import { useTaskActions } from "../../lib/taskActions";
+import { useTaskActions, wasDeletedHere } from "../../lib/taskActions";
 import { useQuery } from "../../lib/useQuery";
 import { HistoryList } from "../history/HistoryList";
 import { Button } from "../ui/Button";
+import {
+  checkDate,
+  checkDateTime,
+  DraftInput,
+  MAX_YEAR,
+  MIN_YEAR,
+} from "../ui/DraftField";
+import { useToast } from "../ui/Toast";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { AttachmentsField } from "./AttachmentsField";
@@ -64,11 +72,21 @@ export function TaskPanel({
     "projects",
   ]);
   const act = useTaskActions();
+  const toast = useToast();
   const ref = useRef<HTMLElement>(null);
 
   useEffect(() => {
     ref.current?.focus();
   }, []);
+
+  // Deleted here (row menu, bulk bar, the panel's own button) or elsewhere
+  // (MCP, another window): the task is gone, so is the panel.
+  const gone = q.errorStatus === 404;
+  useEffect(() => {
+    if (!gone) return;
+    if (!wasDeletedHere(taskId)) toast("Task was deleted");
+    onClose();
+  }, [gone, taskId, toast, onClose]);
 
   const onPaste = (e: ClipboardEvent<HTMLElement>) => {
     if (isEditable(e.target)) return;
@@ -102,11 +120,7 @@ export function TaskPanel({
             </IconButton>
           </div>
           <p className="muted">
-            {q.error
-              ? q.error.includes("not found") || q.error.includes("No task")
-                ? "This task no longer exists."
-                : q.error
-              : "Loading…"}
+            {gone ? "This task no longer exists." : (q.error ?? "Loading…")}
           </p>
         </div>
       )}
@@ -124,6 +138,7 @@ function useDraft(value: string): {
   draft: string;
   setDraft: (v: string) => void;
   setEditing: (b: boolean) => void;
+  editing: { readonly current: boolean };
 } {
   const [draft, setDraft] = useState(value);
   const editing = useRef(false);
@@ -133,7 +148,7 @@ function useDraft(value: string): {
   const setEditing = useCallback((b: boolean) => {
     editing.current = b;
   }, []);
-  return { draft, setDraft, setEditing };
+  return { draft, setDraft, setEditing, editing };
 }
 
 function Prop({
@@ -176,6 +191,7 @@ function TaskDetailView({
     detail;
   const app = useAppData();
   const act = useTaskActions();
+  const toast = useToast();
   const { openTask } = useTaskPanel();
   const id = useId();
   const closed = isClosed(task.status);
@@ -211,6 +227,34 @@ function TaskDetailView({
     notes.setEditing(false);
     if (notes.draft !== task.notes) void update({ notes: notes.draft });
   };
+  // Typed but not yet saved (no blur happened): the panel switching to
+  // another task, closing, or the window going away must not lose it.
+  const latest = useRef({ task, title: title.draft, notes: notes.draft });
+  latest.current = { task, title: title.draft, notes: notes.draft };
+  const titleEditing = title.editing;
+  const notesEditing = notes.editing;
+  useEffect(() => {
+    const pendingChanges = (): UpdateTaskRequest | null => {
+      const { task: t, title: tt, notes: nn } = latest.current;
+      const req: UpdateTaskRequest = {};
+      const cleanTitle = tt.replace(/\s+/g, " ").trim();
+      if (titleEditing.current && cleanTitle && cleanTitle !== t.title)
+        req.title = cleanTitle;
+      if (notesEditing.current && nn !== t.notes) req.notes = nn;
+      return Object.keys(req).length ? req : null;
+    };
+    const onUnload = () => {
+      const req = pendingChanges();
+      if (req) api.updateTaskOnUnload(latest.current.task.id, req);
+    };
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      window.removeEventListener("beforeunload", onUnload);
+      const req = pendingChanges();
+      if (req) void api.updateTask(latest.current.task.id, req).catch(() => {});
+    };
+  }, [titleEditing, notesEditing]);
+
   const sendComment = async () => {
     const text = comment.trim();
     if (!text) return;
@@ -317,23 +361,28 @@ function TaskDetailView({
 
           <Prop label="Due" icon="calendar" htmlFor={`${id}-due`}>
             <div className="due-edit">
-              <input
+              <DraftInput
                 id={`${id}-due`}
                 type="date"
                 aria-label="Due date"
+                min={`${MIN_YEAR}-01-01`}
+                max={`${MAX_YEAR}-12-31`}
                 value={task.dueDate ?? ""}
-                onChange={(e) =>
-                  e.target.value && void update({ dueDate: e.target.value })
+                validate={checkDate}
+                onReject={(m) => toast(m, { isError: true })}
+                onCommit={(v) =>
+                  void update(
+                    v ? { dueDate: v } : { dueDate: null, dueTime: null },
+                  )
                 }
               />
-              <input
+              <DraftInput
                 type="time"
                 aria-label="Due time"
                 value={task.dueTime ?? ""}
                 disabled={!task.dueDate}
-                onChange={(e) =>
-                  void update({ dueTime: e.target.value || null })
-                }
+                onReject={(m) => toast(m, { isError: true })}
+                onCommit={(v) => void update({ dueTime: v || null })}
               />
               {task.dueDate && (
                 <IconButton
@@ -371,16 +420,16 @@ function TaskDetailView({
 
           <Prop label="Reminder" icon="bell" htmlFor={`${id}-reminder`}>
             <div className="due-edit">
-              <input
+              <DraftInput
                 id={`${id}-reminder`}
                 type="datetime-local"
+                min={`${MIN_YEAR}-01-01T00:00`}
+                max={`${MAX_YEAR}-12-31T23:59`}
                 value={task.reminderAt ?? ""}
-                onChange={(e) =>
-                  void update({
-                    reminderAt: e.target.value
-                      ? e.target.value.slice(0, 16)
-                      : null,
-                  })
+                validate={checkDateTime}
+                onReject={(m) => toast(m, { isError: true })}
+                onCommit={(v) =>
+                  void update({ reminderAt: v ? v.slice(0, 16) : null })
                 }
               />
               {task.reminderAt && (
@@ -459,6 +508,7 @@ function TaskDetailView({
               defaultWeekday={task.dueDate ? isoWeekday(task.dueDate) : 1}
               defaultDay={dueParts?.day ?? 1}
               onChange={(recurrence) => void update({ recurrence })}
+              onReject={(m) => toast(m, { isError: true })}
             />
           </Prop>
 

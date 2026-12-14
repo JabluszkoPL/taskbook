@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import type { TaskView } from "@taskbook/contracts";
 import {
   parseQuickAdd,
@@ -43,6 +43,10 @@ interface QuickAddProps {
  * host uses): `@name` people, `#project`, `/stage`, dates like `tomorrow`,
  * `fri`, `+3d`, `15.12`, a time, and URLs as attachments. The preview shows
  * what was understood before Enter saves it.
+ *
+ * In a subtask list (`parentId`) the subtask lives in its parent's project
+ * and stage, so `#project` and `/stage` are not read there: the line is
+ * parsed without them and saved with exactly what the preview shows.
  */
 export function QuickAdd({
   projectId = null,
@@ -61,28 +65,53 @@ export function QuickAdd({
   const previewId = useId();
   const [line, setLine] = useState("");
   const [busy, setBusy] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const subtask = parentId !== null;
 
-  const parsed = useMemo(
-    () =>
-      line.trim() ? parseQuickAdd(line, app.quickAddContext(projectId)) : null,
-    [line, app, projectId],
-  );
+  const parsed = useMemo(() => {
+    if (!line.trim()) return null;
+    const ctx = app.quickAddContext(projectId);
+    return parseQuickAdd(
+      line,
+      subtask ? { ...ctx, projects: [], stages: [] } : ctx,
+    );
+  }, [line, app, projectId, subtask]);
   const impliedProject =
-    parsed && !parsed.projectId && projectId ? app.project(projectId) : null;
+    parsed && !subtask && !parsed.projectId && projectId
+      ? app.project(projectId)
+      : null;
+  const impliedStage =
+    parsed &&
+    !subtask &&
+    !parsed.stageId &&
+    stageId &&
+    (!parsed.projectId || parsed.projectId === projectId)
+      ? app.stage(stageId)
+      : undefined;
 
   const submit = async () => {
-    if (!line.trim() || busy) return;
+    if (!line.trim() || busy || !parsed) return;
     setBusy(true);
     try {
-      const res = await api.quickAdd({
-        line,
-        projectId: projectId ?? undefined,
-        stageId,
-        parentId,
-      });
+      const task = subtask
+        ? await api.createTask({
+            title: parsed.title,
+            parentId,
+            dueDate: parsed.dueDate,
+            dueTime: parsed.dueTime,
+            handles: parsed.people.map((p) => p.handle),
+            attachments: parsed.attachments,
+          })
+        : (
+            await api.quickAdd({
+              line,
+              projectId: projectId ?? undefined,
+              stageId,
+              parentId,
+            })
+          ).task;
       setLine("");
-      if (res.task) {
-        const task = res.task;
+      if (task) {
         toast(`Added "${task.title}"`, {
           action: { label: "Open", onClick: () => openTask(task.id) },
         });
@@ -92,6 +121,9 @@ export function QuickAdd({
       toast(errorMessage(err), { isError: true });
     } finally {
       setBusy(false);
+      // Keep typing here: focus must never fall to <body>, where the next
+      // "n" would open the quick-add dialog.
+      if (inputRef.current?.isConnected) inputRef.current.focus();
     }
   };
 
@@ -100,13 +132,15 @@ export function QuickAdd({
       <div className="quick-add-row">
         <Icon name="plus" size={16} className="quick-add-icon" />
         <input
+          ref={inputRef}
           type="text"
           aria-label={label}
+          aria-busy={busy || undefined}
           aria-describedby={parsed ? previewId : undefined}
           placeholder={placeholder}
           value={line}
           autoFocus={autoFocus}
-          disabled={busy}
+          readOnly={busy}
           onChange={(e) => setLine(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
@@ -140,6 +174,12 @@ export function QuickAdd({
             <span className="token token-project token-implied">
               <Icon name="folder" size={12} />
               {projectLabel(impliedProject)}
+            </span>
+          )}
+          {impliedStage && (
+            <span className="token token-stage token-implied">
+              <Icon name="layers" size={12} />
+              {impliedStage.name}
             </span>
           )}
           {parsed.tokens.map((t, i) => (

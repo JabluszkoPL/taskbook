@@ -1,0 +1,193 @@
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import { dispatchLiveEvent, invalidate } from "../../lib/live";
+import { renderApp } from "../../test/render";
+import { detail, task } from "../../test/fixtures";
+
+const T = task({
+  id: "t1",
+  title: "Send the retro form",
+  projectId: "alpha",
+  dueDate: "2026-12-15",
+});
+const U = task({ id: "t2", title: "Another task" });
+
+function setup(extra = {}) {
+  return renderApp("/?task=t1", {
+    "GET /api/tasks/:id": (_req, p) => detail(p.id === "t2" ? U : T),
+    "PATCH /api/tasks/:id": (req) => ({ ...T, ...(req.body as object) }),
+    "POST /api/tasks/:id/comments": () => ({ status: 201, body: {} }),
+    ...extra,
+  });
+}
+
+describe("task panel: values are committed, not every keystroke", () => {
+  it("saves a typed due date once, on blur (no 0002 / 0027 saves)", async () => {
+    const { server } = setup();
+    const due = await screen.findByLabelText("Due date");
+    due.focus();
+    for (const v of ["0002-12-15", "0020-12-15", "0202-12-15", "2027-12-15"])
+      fireEvent.change(due, { target: { value: v } });
+    expect(server.called("PATCH /api/tasks/t1")).toHaveLength(0);
+    fireEvent.blur(due);
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")).toHaveLength(1),
+    );
+    expect(server.called("PATCH /api/tasks/t1")[0]!.body).toEqual({
+      dueDate: "2027-12-15",
+    });
+  });
+
+  it("refuses a year outside 2000-2100 and reverts", async () => {
+    const { server } = setup();
+    const due = await screen.findByLabelText("Due date");
+    due.focus();
+    fireEvent.change(due, { target: { value: "1999-12-15" } });
+    fireEvent.blur(due);
+    expect(
+      await screen.findByText("Pick a year from 2000 to 2100."),
+    ).toBeInTheDocument();
+    expect(due).toHaveValue("2026-12-15");
+    expect(server.called("PATCH /api/tasks/t1")).toHaveLength(0);
+  });
+
+  it("clears the due date (and time) when emptied", async () => {
+    const { server } = setup();
+    const due = await screen.findByLabelText("Due date");
+    due.focus();
+    fireEvent.change(due, { target: { value: "" } });
+    fireEvent.keyDown(due, { key: "Enter" });
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")[0]?.body).toEqual({
+        dueDate: null,
+        dueTime: null,
+      }),
+    );
+  });
+
+  it("saves the reminder on blur only", async () => {
+    const { server } = setup();
+    const rem = await screen.findByLabelText("Reminder");
+    rem.focus();
+    fireEvent.change(rem, { target: { value: "0002-12-15T09:30" } });
+    fireEvent.change(rem, { target: { value: "2026-12-15T09:30" } });
+    expect(server.called("PATCH /api/tasks/t1")).toHaveLength(0);
+    fireEvent.blur(rem);
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")[0]?.body).toEqual({
+        reminderAt: "2026-12-15T09:30",
+      }),
+    );
+  });
+
+  it("saves a monthly repeat day on blur, not per digit", async () => {
+    const { user, server } = setup();
+    await user.selectOptions(await screen.findByLabelText("Repeat"), "monthly");
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")).toHaveLength(1),
+    );
+    server.on("GET /api/tasks/:id", () =>
+      detail({ ...T, recurrence: { kind: "monthly", day: 15 } }),
+    );
+    act(() => invalidate(["tasks"]));
+    const day = await screen.findByLabelText("Day of month");
+    await waitFor(() => expect(day).toHaveValue(15));
+    await user.clear(day);
+    await user.type(day, "28");
+    expect(server.called("PATCH /api/tasks/t1")).toHaveLength(1);
+    fireEvent.blur(day);
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")[1]?.body).toEqual({
+        recurrence: { kind: "monthly", day: 28 },
+      }),
+    );
+  });
+});
+
+describe("task panel: lifecycle", () => {
+  it("closes with a toast when the task is deleted elsewhere", async () => {
+    const { server } = setup();
+    await screen.findByRole("dialog", { name: "Task details" });
+    server.on("GET /api/tasks/:id", () => ({
+      status: 404,
+      body: { error: { code: "not_found", message: "No task t1." } },
+    }));
+    act(() =>
+      dispatchLiveEvent({
+        type: "change",
+        actor: "mcp",
+        entities: ["tasks"],
+        taskIds: ["t1"],
+        projectIds: [],
+        at: "",
+      }),
+    );
+    expect(await screen.findByText("Task was deleted")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Task details" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
+  it("closes quietly after deleting the task from the panel itself", async () => {
+    const { user } = setup({
+      "DELETE /api/tasks/:id": () => ({ status: 204 }),
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Delete task" }),
+    );
+    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Task details" }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Task was deleted")).not.toBeInTheDocument();
+  });
+
+  it("saves a title still being typed when another task opens", async () => {
+    const { user, server } = setup();
+    const title = await screen.findByRole("textbox", { name: "Title" });
+    await user.clear(title);
+    await user.type(title, "Send the survey");
+    act(() => dispatchLiveEvent({ type: "open_task", taskId: "t2" }));
+    await waitFor(() =>
+      expect(screen.getByRole("textbox", { name: "Title" })).toHaveValue(
+        "Another task",
+      ),
+    );
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")[0]?.body).toEqual({
+        title: "Send the survey",
+      }),
+    );
+  });
+
+  it("saves notes being typed when the page unloads", async () => {
+    const { user, server } = setup();
+    const notes = await screen.findByRole("combobox", { name: "Notes" });
+    await user.type(notes, "half a thought");
+    act(() => {
+      window.dispatchEvent(new Event("beforeunload"));
+    });
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")[0]?.body).toEqual({
+        notes: "half a thought",
+      }),
+    );
+  });
+
+  it("sends a comment with Cmd+Enter even while the @ list is open", async () => {
+    const { user, server } = setup();
+    const box = await screen.findByRole("combobox", { name: "Add a comment" });
+    await user.type(box, "Thanks @ma");
+    expect(screen.getByRole("listbox", { name: "People" })).toBeInTheDocument();
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/t1/comments")).toHaveLength(1),
+    );
+    expect(server.called("POST /api/tasks/t1/comments")[0]!.body).toEqual({
+      text: "Thanks @ma",
+    });
+  });
+});

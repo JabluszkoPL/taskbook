@@ -24,6 +24,22 @@ export function postponeLabel(by: PostponeBy): string {
   return shortDate(by.to);
 }
 
+/**
+ * Tasks this page deleted in the last few seconds, so the open panel can
+ * close quietly instead of announcing "Task was deleted" a second time.
+ */
+const deletedHere = new Map<ID, number>();
+
+export function markDeletedHere(ids: readonly ID[]): void {
+  const now = Date.now();
+  for (const id of ids) deletedHere.set(id, now);
+}
+
+export function wasDeletedHere(id: ID): boolean {
+  const at = deletedHere.get(id);
+  return at !== undefined && Date.now() - at < 10_000;
+}
+
 export function useTaskActions() {
   const toast = useToast();
   const confirm = useConfirm();
@@ -75,6 +91,7 @@ export function useTaskActions() {
           danger: true,
         });
         if (!ok) return false;
+        markDeletedHere([task.id]);
         return (await run(api.deleteTask(task.id), "Task deleted")) !== null;
       },
     };

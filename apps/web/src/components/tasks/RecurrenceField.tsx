@@ -4,6 +4,7 @@ import {
   WEEKDAY_NAMES,
   type Recurrence,
 } from "@taskbook/core";
+import { checkWhole, DraftInput } from "../ui/DraftField";
 
 type Kind = "none" | Recurrence["kind"];
 
@@ -14,6 +15,8 @@ interface RecurrenceFieldProps {
   defaultWeekday?: number;
   /** Day of month of the due date, the default for "monthly". */
   defaultDay?: number;
+  /** A number typed out of range (the field then reverts). */
+  onReject?: (message: string) => void;
 }
 
 /** None / every day / weekly on weekdays / monthly on day N / every N days. */
@@ -22,6 +25,7 @@ export function RecurrenceField({
   onChange,
   defaultWeekday = 1,
   defaultDay = 1,
+  onReject,
 }: RecurrenceFieldProps) {
   const id = useId();
   const kind: Kind = value?.kind ?? "none";
@@ -73,31 +77,29 @@ export function RecurrenceField({
         </div>
       )}
       {value?.kind === "monthly" && (
-        <input
+        <DraftInput
           type="number"
           min={1}
           max={31}
           aria-label="Day of month"
           className="num-input"
-          value={value.day}
-          onChange={(e) => {
-            const day = Number(e.target.value);
-            if (day >= 1 && day <= 31) onChange({ kind: "monthly", day });
-          }}
+          value={String(value.day)}
+          validate={checkWhole(1, 31)}
+          onReject={onReject}
+          onCommit={(v) => onChange({ kind: "monthly", day: Number(v) })}
         />
       )}
       {value?.kind === "every_n_days" && (
-        <input
+        <DraftInput
           type="number"
           min={1}
           max={365}
           aria-label="Number of days"
           className="num-input"
-          value={value.n}
-          onChange={(e) => {
-            const n = Number(e.target.value);
-            if (n >= 1 && n <= 365) onChange({ kind: "every_n_days", n });
-          }}
+          value={String(value.n)}
+          validate={checkWhole(1, 365)}
+          onReject={onReject}
+          onCommit={(v) => onChange({ kind: "every_n_days", n: Number(v) })}
         />
       )}
       {value && (

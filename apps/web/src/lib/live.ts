@@ -94,17 +94,18 @@ const EVENT_TYPES: LiveEvent["type"][] = [
   "settings",
 ];
 
-/**
- * Open the event stream once per page. EventSource reconnects by itself;
- * every `hello` after the first means we may have missed events.
- */
-export function connectLive(): () => void {
-  if (typeof EventSource === "undefined") {
-    setStatus("offline");
-    return () => {};
-  }
-  if (source) return () => {};
-  let connectedBefore = false;
+/** Reconnect delays after the stream closes for good: 1 s doubling to 30 s. */
+export function reconnectDelay(attempt: number): number {
+  return Math.min(30_000, 1000 * 2 ** Math.max(0, attempt));
+}
+
+let wanted = false;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+let attempt = 0;
+let connectedBefore = false;
+
+function open(): void {
+  if (!wanted || source) return;
   const es = new EventSource(EVENTS_PATH);
   source = es;
   for (const type of EVENT_TYPES) {
@@ -117,15 +118,48 @@ export function connectLive(): () => void {
       }
       if (event.type === "hello") {
         setStatus("live");
+        attempt = 0;
         if (connectedBefore) invalidate(ALL_ENTITIES);
         connectedBefore = true;
       }
       dispatchLiveEvent(event);
     });
   }
-  es.onerror = () => setStatus("offline");
+  es.onerror = () => {
+    setStatus("offline");
+    // EventSource retries a dropped connection by itself, but gives up for
+    // good after a non-200 answer (the dev proxy's 500 while the host
+    // restarts). Then open a new one, backing off.
+    if (es.readyState === EventSource.CLOSED) {
+      es.close();
+      if (source === es) source = null;
+      if (wanted && !retryTimer) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          open();
+        }, reconnectDelay(attempt++));
+      }
+    }
+  };
+}
+
+/**
+ * Open the event stream once per page and keep it open. Every `hello` after
+ * the first means events may have been missed, so everything is refetched.
+ */
+export function connectLive(): () => void {
+  if (typeof EventSource === "undefined") {
+    setStatus("offline");
+    return () => {};
+  }
+  if (wanted) return () => {};
+  wanted = true;
+  open();
   return () => {
-    es.close();
-    if (source === es) source = null;
+    wanted = false;
+    if (retryTimer) clearTimeout(retryTimer);
+    retryTimer = null;
+    source?.close();
+    source = null;
   };
 }

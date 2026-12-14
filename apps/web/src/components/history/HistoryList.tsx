@@ -102,6 +102,20 @@ interface HistoryFeedProps {
 }
 
 /** A paged history feed that stays live ("Load older" for more). */
+/**
+ * Fold a fresh first page into what is already on screen: history is
+ * append-only, so only events newer than the newest one shown are added
+ * (on top); pages loaded with "Load older" stay.
+ */
+export function mergeNewest(
+  shown: readonly HistoryEvent[],
+  firstPage: readonly HistoryEvent[],
+): HistoryEvent[] {
+  const newest = shown.reduce((m, e) => Math.max(m, e.seq), -Infinity);
+  const fresh = firstPage.filter((e) => e.seq > newest);
+  return fresh.length ? [...fresh, ...shown] : [...shown];
+}
+
 export function HistoryFeed({
   load,
   queryKey,
@@ -113,19 +127,30 @@ export function HistoryFeed({
     () => load({ limit: String(pageSize) }),
     ["history"],
   );
-  const [older, setOlder] = useState<HistoryEvent[]>([]);
-  const [next, setNext] = useState<number | null>(null);
+  const [shown, setShown] = useState<{
+    key: string;
+    events: HistoryEvent[];
+    next: number | null;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    setOlder([]);
-    setNext(first.data?.nextBefore ?? null);
-  }, [first.data]);
+    const page = first.data;
+    if (!page) return;
+    setShown((cur) =>
+      cur && cur.key === queryKey
+        ? { ...cur, events: mergeNewest(cur.events, page.events) }
+        : { key: queryKey, events: page.events, next: page.nextBefore },
+    );
+  }, [first.data, queryKey]);
 
-  if (first.loading) return <p className="muted">Loading…</p>;
-  if (first.error) return <p className="muted">{first.error}</p>;
-  const events = [...(first.data?.events ?? []), ...older];
+  const current = shown?.key === queryKey ? shown : null;
+  if (!current) {
+    if (first.error) return <p className="muted">{first.error}</p>;
+    return <p className="muted">Loading…</p>;
+  }
+  const { events, next } = current;
   if (!events.length)
     return (
       <EmptyState
@@ -151,8 +176,20 @@ export function HistoryFeed({
                   before: String(next),
                   limit: String(pageSize),
                 });
-                setOlder((o) => [...o, ...page.events]);
-                setNext(page.nextBefore);
+                setShown((cur) =>
+                  cur && cur.key === queryKey
+                    ? {
+                        key: queryKey,
+                        events: [
+                          ...cur.events,
+                          ...page.events.filter(
+                            (e) => !cur.events.some((x) => x.id === e.id),
+                          ),
+                        ],
+                        next: page.nextBefore,
+                      }
+                    : cur,
+                );
               } catch (err) {
                 setError(errorMessage(err));
               } finally {

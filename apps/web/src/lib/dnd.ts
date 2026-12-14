@@ -63,3 +63,22 @@ export function insertIndex(
   const at = rest.indexOf(beforeId);
   return at < 0 ? rest.length : at;
 }
+
+/**
+ * A list's ids after moving `moving` before or after `target` (or to the
+ * end when `target` is null). Unchanged when dropped onto itself.
+ */
+export function reorderIds(
+  ids: readonly string[],
+  moving: string,
+  target: string | null,
+  after: boolean,
+): string[] {
+  if (target === moving) return [...ids];
+  const rest = ids.filter((id) => id !== moving);
+  if (target === null) return [...rest, moving];
+  const at = rest.indexOf(target);
+  if (at < 0) return [...rest, moving];
+  rest.splice(after ? at + 1 : at, 0, moving);
+  return rest;
+}

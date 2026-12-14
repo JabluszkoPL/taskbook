@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
   attachmentLabel,
@@ -196,9 +196,7 @@ export function TemplatePage() {
         <p className="muted">{error ?? "Loading…"}</p>
       </Page>
     );
-  return (
-    <TemplateEditor key={`${data.id}:${data.updatedAt}`} template={data} />
-  );
+  return <TemplateEditor key={data.id} template={data} />;
 }
 
 type Draft = Pick<Template, "name" | "description" | "kind" | "stages">;
@@ -221,6 +219,27 @@ function TemplateEditor({ template }: { template: Template }) {
     stages: structuredClone(template.stages),
   }));
   const [dirty, setDirty] = useState(false);
+  // Bumped whenever the draft is replaced from the server, so rows that
+  // keep their own uncontrolled text (subtasks, links) start over too.
+  const [version, setVersion] = useState(0);
+  const fromServer = (t: Template): Draft => ({
+    name: t.name,
+    description: t.description,
+    kind: t.kind,
+    stages: structuredClone(t.stages),
+  });
+  // A newer copy from the host (our save coming back, an MCP edit): take it
+  // only when nothing here is unsaved, so typing is never overwritten.
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  const seen = useRef(template.updatedAt);
+  useEffect(() => {
+    if (template.updatedAt === seen.current) return;
+    seen.current = template.updatedAt;
+    if (dirtyRef.current) return;
+    setDraft(fromServer(template));
+    setVersion((v) => v + 1);
+  }, [template]);
   const [fromTpl, setFromTpl] = useState(false);
   const [applyTpl, setApplyTpl] = useState(false);
 
@@ -417,7 +436,7 @@ function TemplateEditor({ template }: { template: Template }) {
               <tbody>
                 {stage.tasks.map((t, ti) => (
                   <BlueprintRow
-                    key={ti}
+                    key={`${version}-${ti}`}
                     task={t}
                     index={ti}
                     count={stage.tasks.length}

@@ -81,6 +81,13 @@ export function MentionTextarea({
         setActive((i) => (i + step + items.length) % items.length);
         return;
       }
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+        // Cmd/Ctrl+Enter is the field's own action (send a comment), even
+        // with the list open: close the list and let it through.
+        setDismissed(mention?.start ?? null);
+        onKeyDown?.(e);
+        return;
+      }
       if (e.key === "Enter" || e.key === "Tab") {
         e.preventDefault();
         pick(items[Math.min(active, items.length - 1)]!);

@@ -154,6 +154,8 @@ textarea.project-desc {
   padding: 4px 6px;
   margin-left: -7px;
   min-height: 30px;
+  overflow: hidden;
+  line-height: 1.5;
 }
 textarea.project-desc:hover {
   border-color: var(--border);
@@ -260,6 +262,13 @@ textarea.project-desc:focus {
 }
 .board-col-head h2 {
   font-size: 15px;
+}
+.board-col.drop-end .board-cards::after {
+  content: "";
+  display: block;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 .board-cards {
   list-style: none;
@@ -480,6 +489,33 @@ textarea.project-desc:focus {
 }
 .stage-edit-row.dragging {
   opacity: 0.5;
+}
+.stage-edit-row {
+  position: relative;
+}
+.stage-edit-row.drop-before::before,
+.stage-edit-row.drop-after::after,
+.stage-editor.drop-end::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.stage-edit-row.drop-before::before {
+  top: -1px;
+}
+.stage-edit-row.drop-after::after {
+  bottom: -1px;
+}
+.stage-editor {
+  position: relative;
+  padding-bottom: 6px;
+}
+.stage-editor.drop-end::after {
+  bottom: 2px;
 }
 .stage-fields {
   flex: 1;

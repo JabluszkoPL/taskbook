@@ -109,6 +109,15 @@ export const ATTACHMENT_KIND_LABEL: Record<AttachmentKind, string> = {
   link: "Link",
 };
 
+/**
+ * Only links that open something harmless become clickable: http(s),
+ * mailto and slack. Anything else (javascript:, data:, file:...) is shown as
+ * plain text.
+ */
+export function safeHref(url: string): string {
+  return /^(https?:\/\/|mailto:|slack:)/i.test(url.trim()) ? url.trim() : "";
+}
+
 /** One attachment as a chip that opens its URL; optionally removable. */
 export function AttachmentChip({
   attachment,
@@ -117,7 +126,7 @@ export function AttachmentChip({
   attachment: AttachmentData;
   onRemove?: () => void;
 }) {
-  const href = attachmentHref(attachment);
+  const href = safeHref(attachmentHref(attachment));
   const label = attachmentLabel(attachment);
   const body = (
     <>
@@ -125,7 +134,7 @@ export function AttachmentChip({
       <span className="att-label">{label}</span>
     </>
   );
-  const title = `${ATTACHMENT_KIND_LABEL[attachment.kind]}: ${href || label}`;
+  const title = `${ATTACHMENT_KIND_LABEL[attachment.kind]}: ${href || attachment.url || label}`;
   return (
     <span className={`att-chip att-${attachment.kind}`}>
       {href ? (

@@ -10,6 +10,8 @@ import { useQuery } from "../lib/useQuery";
 import { personColor } from "../components/tasks/bits";
 import { TaskList } from "../components/tasks/TaskList";
 import { Button } from "../components/ui/Button";
+import { DraftInput } from "../components/ui/DraftField";
+import { useToast } from "../components/ui/Toast";
 import { useConfirm } from "../components/ui/ConfirmDialog";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Icon } from "../components/ui/Icon";
@@ -187,44 +189,29 @@ function PersonView({ detail }: { detail: PersonDetail }) {
   const { person, openTasks } = detail;
   const id = useId();
   const act = useTaskActions();
+  const toast = useToast();
   const confirm = useConfirm();
   const navigate = useNavigate();
-  const [form, setForm] = useState({
-    name: person.name,
-    handle: person.handle,
-    slackHandle: person.slackHandle,
-    email: person.email,
-    note: person.note,
-  });
-  useEffect(() => {
-    setForm({
-      name: person.name,
-      handle: person.handle,
-      slackHandle: person.slackHandle,
-      email: person.email,
-      note: person.note,
-    });
-  }, [person]);
-
-  const commit = (key: keyof typeof form) => {
-    const value = form[key].trim();
-    if (value === person[key]) return;
-    if (key === "name" && !value)
-      return setForm((f) => ({ ...f, name: person.name }));
-    void act.run(api.updatePerson(person.id, { [key]: value })).then((r) => {
-      if (!r) setForm((f) => ({ ...f, [key]: person[key] }));
-    });
-  };
-  const field = (key: keyof typeof form, label: string, placeholder = "") => (
+  type Key = "name" | "handle" | "slackHandle" | "email" | "note";
+  const field = (key: Key, label: string, placeholder = "") => (
     <div className="field">
       <label htmlFor={`${id}-${key}`}>{label}</label>
-      <input
+      <DraftInput
         id={`${id}-${key}`}
         type={key === "email" ? "email" : "text"}
-        value={form[key]}
+        value={person[key]}
         placeholder={placeholder}
-        onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
-        onBlur={() => commit(key)}
+        validate={
+          key === "name" || key === "handle"
+            ? (v) => (v.trim() ? null : `${label} can't be empty.`)
+            : undefined
+        }
+        onReject={(m) => toast(m, { isError: true })}
+        onCommit={(v) =>
+          v.trim() === person[key]
+            ? true
+            : act.run(api.updatePerson(person.id, { [key]: v.trim() }))
+        }
       />
     </div>
   );

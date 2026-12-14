@@ -1,4 +1,11 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  type KeyboardEvent,
+  type ReactNode,
+  type SyntheticEvent,
+} from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./Icon";
 
 interface ModalProps {
@@ -14,17 +21,22 @@ interface ModalProps {
   children: ReactNode;
 }
 
+const FOCUSABLE =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+/** Keep React-tree events inside the dialog from reaching its owner (a row, a card). */
+const stop = (e: SyntheticEvent) => e.stopPropagation();
+
 /**
- * Accessible modal.
+ * Accessible modal (adapted from Planner).
  *
- * Closing rules (deliberate - this exact area shipped broken in the POC):
- *  - A genuine click on the backdrop closes it. We detect that with
- *    `e.target === e.currentTarget` on the backdrop's own onClick, so a click
- *    that merely *bubbles up* from content inside the panel does NOT close it.
- *  - We intentionally do NOT call stopPropagation() on the panel: that would
- *    also silently swallow clicks on buttons inside the panel if any consumer
- *    relies on bubbling (the bug that made the POC's Import/Cancel dead).
- *  - Escape closes it, and focus returns to whatever was focused before open.
+ * - Portalled to <body>, so a transformed or stacked parent (the bulk bar, a
+ *   draggable row, the task panel) can neither squeeze nor clip it, and
+ *   events inside it never reach that parent's handlers.
+ * - A genuine click on the backdrop closes it (`target === currentTarget`).
+ * - Escape closes it; Tab and Shift-Tab stay inside it (focus trap).
+ * - Opening focuses the first control; closing returns focus to whatever had
+ *   it before (the opener), when that is still on the page.
  */
 export function Modal({
   open,
@@ -37,53 +49,70 @@ export function Modal({
 }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
   const previouslyFocused = useRef<HTMLElement | null>(null);
-
-  // Keep the latest onClose in a ref so the focus/keydown effect below can
-  // depend on `open` alone. Consumers routinely pass an inline arrow for
-  // onClose, so if the effect depended on it directly it would re-run on every
-  // parent re-render - re-focusing the first focusable element and yanking any
-  // scrollable content inside the panel back to the top (e.g. the dependency
-  // picker jumping up each time a checkbox is toggled).
+  // The latest onClose, so the effect below depends on `open` alone (an
+  // inline onClose would otherwise re-run it and steal focus on re-render).
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
-
     previouslyFocused.current = document.activeElement as HTMLElement | null;
-
-    // Move focus into the panel (first focusable, else the panel itself).
     const panel = panelRef.current;
-    if (panel) {
-      const focusable = panel.querySelector<HTMLElement>(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])',
-      );
-      (focusable ?? panel).focus();
+    if (panel && !panel.contains(document.activeElement)) {
+      const first = panel.querySelector<HTMLElement>(FOCUSABLE);
+      (first ?? panel).focus();
     }
-
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onCloseRef.current();
-      }
-    }
-    document.addEventListener("keydown", onKeyDown);
-
     return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      // Restore focus to the element that had it before the modal opened.
-      previouslyFocused.current?.focus?.();
+      const prev = previouslyFocused.current;
+      if (prev?.isConnected) prev.focus();
     };
   }, [open]);
 
   if (!open) return null;
 
-  return (
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (e.key === "Escape") {
+      e.preventDefault();
+      onCloseRef.current();
+      return;
+    }
+    if (e.key !== "Tab") return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    const list = [...panel.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    if (!list.length) {
+      e.preventDefault();
+      panel.focus();
+      return;
+    }
+    const first = list[0]!;
+    const last = list[list.length - 1]!;
+    const active = document.activeElement;
+    if (e.shiftKey && (active === first || active === panel)) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  };
+
+  return createPortal(
     <div
       className="modal-backdrop"
       onClick={(e) => {
+        e.stopPropagation();
         if (e.target === e.currentTarget) onClose();
       }}
+      onMouseDown={stop}
+      onPointerDown={stop}
+      onDoubleClick={stop}
+      onDragStart={stop}
+      onDragOver={stop}
+      onDrop={stop}
+      onPaste={stop}
+      onKeyDown={onKeyDown}
     >
       <div
         className={className ? `modal ${className}` : "modal"}
@@ -97,7 +126,7 @@ export function Modal({
         {subtitle && <div className="modal-subtitle">{subtitle}</div>}
         {children}
         {/* Last in the DOM so opening still focuses the first real control;
-            positioned into the corner by CSS. Escape closes it too. */}
+            positioned into the corner by CSS. */}
         <button
           type="button"
           className="modal-close"
@@ -108,6 +137,7 @@ export function Modal({
           <Icon name="x" size={16} />
         </button>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

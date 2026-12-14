@@ -1,10 +1,11 @@
-import { useId } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { TaskListQuery, TaskView } from "@taskbook/contracts";
 import { TASK_SORTS, TASK_STATUSES, type TaskSort } from "@taskbook/core";
 import { api } from "../lib/api";
 import { projectLabel, useAppData } from "../lib/appData";
 import { plural, STATUS_LABEL } from "../lib/format";
+import { useSelection } from "../lib/selection";
 import { useQuery } from "../lib/useQuery";
 import { QuickAdd } from "../components/tasks/QuickAdd";
 import { TaskList } from "../components/tasks/TaskList";
@@ -21,6 +22,10 @@ const SORT_LABEL: Record<TaskSort, string> = {
   updated: "Recently changed",
   title: "Title",
 };
+
+/** The most tasks one list shows. */
+const LIMIT = 500;
+export const SEARCH_DELAY_MS = 200;
 
 const FILTER_KEYS = [
   "project",
@@ -60,15 +65,40 @@ export function AllTasksPage() {
     includeDone: get("includeDone") === "true" ? "true" : undefined,
     sort: (get("sort") as TaskSort) || "due",
     parent: get("subtasks") === "true" ? undefined : "none",
-    limit: "500",
+    limit: String(LIMIT),
   };
   const key = JSON.stringify(query);
-  const { data, loading, error } = useQuery<TaskView[]>(
+  const { data, loading, error, stale } = useQuery<TaskView[]>(
     `tasks:${key}`,
     () => api.tasks(query),
     ["tasks", "projects", "people"],
+    { keepPrevious: true },
   );
   const filtered = FILTER_KEYS.some((k) => params.has(k));
+
+  // Typing in the search box updates the URL (and the query) after a pause.
+  const urlText = get("text");
+  const [text, setText] = useState(urlText);
+  const typing = useRef(false);
+  useEffect(() => {
+    if (!typing.current) setText(urlText);
+  }, [urlText]);
+  useEffect(() => {
+    if (!typing.current) return;
+    const t = setTimeout(() => {
+      typing.current = false;
+      if (text !== urlText) set("text", text);
+    }, SEARCH_DELAY_MS);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [text]);
+
+  // Rows that left the list (a filter changed) can't stay selected.
+  const selection = useSelection();
+  const { retain } = selection;
+  useEffect(() => {
+    if (data && !stale) retain(data.map((t) => t.id));
+  }, [data, stale, retain]);
 
   return (
     <Page>
@@ -84,8 +114,11 @@ export function AllTasksPage() {
             type="search"
             aria-label="Search title and notes"
             placeholder="Search…"
-            value={get("text")}
-            onChange={(e) => set("text", e.target.value)}
+            value={text}
+            onChange={(e) => {
+              typing.current = true;
+              setText(e.target.value);
+            }}
           />
         </div>
         <select
@@ -199,6 +232,11 @@ export function AllTasksPage() {
       </div>
       {error && <Callout tone="danger">{error}</Callout>}
       {loading && <p className="muted">Loading…</p>}
+      {data && data.length >= LIMIT && (
+        <p className="muted list-limit" role="status">
+          Showing the first {LIMIT} tasks. Narrow the filters to see the rest.
+        </p>
+      )}
       {data && (
         <TaskList
           label="Tasks"

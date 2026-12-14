@@ -53,28 +53,35 @@ export function CommandPalette({
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
   const [active, setActive] = useState(0);
-  const [results, setResults] = useState<SearchResults | null>(null);
+  // Search results and the query they answer: results for an older query
+  // are never shown or run (typing fast and pressing Enter would otherwise
+  // open the previous query's top hit).
+  const [found, setFound] = useState<{ q: string; r: SearchResults } | null>(
+    null,
+  );
+  const [enterPending, setEnterPending] = useState(false);
+  const results = found && found.q === query.trim() ? found.r : null;
+  const searching = query.trim() !== "" && results === null;
 
   useEffect(() => {
     if (!open) return;
     setQuery("");
     setActive(0);
-    setResults(null);
+    setFound(null);
+    setEnterPending(false);
     const prev = document.activeElement as HTMLElement | null;
     return () => prev?.focus?.();
   }, [open]);
 
   useEffect(() => {
     const q = query.trim();
-    if (!open || !q) {
-      setResults(null);
-      return;
-    }
+    if (!open || !q) return;
     let live = true;
+    const empty: SearchResults = { tasks: [], projects: [], people: [] };
     const t = setTimeout(() => {
       api.search(q, 8).then(
-        (r) => live && setResults(r),
-        () => live && setResults(null),
+        (r) => live && setFound({ q, r }),
+        () => live && setFound({ q, r: empty }),
       );
     }, 120);
     return () => {
@@ -207,13 +214,22 @@ export function CommandPalette({
       ?.scrollIntoView?.({ block: "nearest" });
   }, [active, listId]);
 
-  if (!open) return null;
-
   const run = (item: PaletteItem | undefined) => {
     if (!item) return;
     onClose();
     item.run();
   };
+
+  // Enter while the search for the current text is still on its way: run
+  // the top item of the fresh results as soon as they arrive.
+  useEffect(() => {
+    if (!enterPending || searching) return;
+    setEnterPending(false);
+    run(items[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enterPending, searching]);
+
+  if (!open) return null;
 
   let lastGroup = "";
   return (
@@ -248,6 +264,7 @@ export function CommandPalette({
             onChange={(e) => {
               setQuery(e.target.value);
               setActive(0);
+              setEnterPending(false);
             }}
             onKeyDown={(e) => {
               if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -257,7 +274,8 @@ export function CommandPalette({
                 setActive((i) => (i + step + items.length) % items.length);
               } else if (e.key === "Enter") {
                 e.preventDefault();
-                run(items[active]);
+                if (searching) setEnterPending(true);
+                else run(items[active]);
               } else if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();

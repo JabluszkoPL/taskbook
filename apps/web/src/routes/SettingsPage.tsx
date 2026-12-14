@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { Appearance, NotificationSettings } from "@taskbook/core";
 import { api } from "../lib/api";
@@ -15,6 +15,7 @@ import { McpSection } from "../components/layout/McpSection";
 import { SettingsGroup, SettingsRow } from "../components/layout/SettingsRows";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
+import { DraftInput } from "../components/ui/DraftField";
 import { Icon, type IconName } from "../components/ui/Icon";
 import { Page, PageHeader } from "../components/ui/Page";
 import { Segmented } from "../components/ui/Segmented";
@@ -184,9 +185,7 @@ function NotificationsSection() {
   const app = useAppData();
   const act = useTaskActions();
   const n = app.settings.notifications;
-  const [digestTime, setDigestTime] = useState(n.digestTime);
   const [permission, setPermission] = useState(browserNotificationPermission());
-  useEffect(() => setDigestTime(n.digestTime), [n.digestTime]);
   const patch = (p: Partial<NotificationSettings>) =>
     void act.run(api.patchSettings({ notifications: p }));
 
@@ -225,15 +224,13 @@ function NotificationsSection() {
           "On weekdays: what is overdue and due today.",
         )}
         <SettingsRow label="Digest time" htmlFor={`${id}-time`}>
-          <input
+          <DraftInput
             id={`${id}-time`}
             type="time"
-            value={digestTime}
+            value={n.digestTime}
             disabled={!n.digest}
-            onChange={(e) => setDigestTime(e.target.value)}
-            onBlur={() =>
-              digestTime && digestTime !== n.digestTime && patch({ digestTime })
-            }
+            validate={(v) => (v ? null : "The digest needs a time.")}
+            onCommit={(digestTime) => patch({ digestTime })}
           />
         </SettingsRow>
         {sw(

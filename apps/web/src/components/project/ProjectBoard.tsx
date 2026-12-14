@@ -146,11 +146,20 @@ export function ProjectBoard({
             key={col.key}
             role="listitem"
             className={
-              "board-col" + (over?.col === col.key ? " drop-target" : "")
+              "board-col" +
+              (over?.col === col.key ? " drop-target" : "") +
+              (mode === "stage" && over?.col === col.key && over.before === null
+                ? " drop-end"
+                : "")
             }
             aria-label={`${col.title}, ${col.tasks.length} tasks`}
             onDragOver={(e) => {
-              if (acceptTaskDrop(e) && over?.col !== col.key)
+              // Over the column but not over a card (cards stop the event):
+              // empty space below the cards appends at the end.
+              if (
+                acceptTaskDrop(e) &&
+                (over?.col !== col.key || over.before !== null)
+              )
                 setOver({ col: col.key, before: null });
             }}
             onDragLeave={(e) => {
@@ -175,7 +184,11 @@ export function ProjectBoard({
                   key={t.id}
                   task={t}
                   menu={cardMenu(t, col)}
-                  dropBefore={over?.col === col.key && over.before === t.id}
+                  dropBefore={
+                    mode === "stage" &&
+                    over?.col === col.key &&
+                    over.before === t.id
+                  }
                   onDragOverCard={(top) =>
                     setOver({
                       col: col.key,
@@ -240,6 +253,7 @@ function BoardCard({
       }}
       onDragOver={(e) => {
         if (!acceptTaskDrop(e)) return;
+        e.stopPropagation();
         onDragOverCard(upperHalf(e));
       }}
       onClick={(e) => {

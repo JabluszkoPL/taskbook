@@ -4,7 +4,7 @@ import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { STATUS_LABEL } from "../../lib/format";
 import { useSelection } from "../../lib/selection";
-import { useTaskActions } from "../../lib/taskActions";
+import { markDeletedHere, useTaskActions } from "../../lib/taskActions";
 import { Button } from "../ui/Button";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Menu, type MenuItem } from "../ui/Menu";
@@ -101,6 +101,7 @@ export function BulkBar() {
             confirmLabel: "Delete",
             danger: true,
           });
+          if (ok) markDeletedHere(ids);
           if (
             ok &&
             (await act.run(api.bulk({ ids, action: "delete" }), "Deleted"))

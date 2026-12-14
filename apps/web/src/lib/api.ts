@@ -193,6 +193,19 @@ export const api = {
   updateTask: (id: ID, req: UpdateTaskRequest) =>
     patch<TaskView>(`/api/tasks/${enc(id)}`, req),
   deleteTask: (id: ID) => del(`/api/tasks/${enc(id)}`),
+  /** Fire-and-forget save while the page unloads (survives the unload). */
+  updateTaskOnUnload: (id: ID, req: UpdateTaskRequest): void => {
+    try {
+      void fetch(`/api/tasks/${enc(id)}`, {
+        method: "PATCH",
+        keepalive: true,
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(req),
+      }).catch(() => {});
+    } catch {
+      // The page is going away; nothing else to do.
+    }
+  },
   completeTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/complete`),
   reopenTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/reopen`),
   postpone: (id: ID, req: PostponeRequest) =>

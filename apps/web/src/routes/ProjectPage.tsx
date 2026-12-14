@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type { ProjectView, TaskView } from "@taskbook/contracts";
 import { api } from "../lib/api";
@@ -13,6 +12,8 @@ import { ProjectSettings } from "../components/project/ProjectSettings";
 import { HistoryFeed } from "../components/history/HistoryList";
 import { AttachmentChip } from "../components/tasks/bits";
 import { Badge } from "../components/ui/Badge";
+import { DraftInput, DraftTextarea } from "../components/ui/DraftField";
+import { useToast } from "../components/ui/Toast";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Page, PageHeader } from "../components/ui/Page";
 import { ViewTabs, type ViewDef } from "../components/ui/ViewTabs";
@@ -113,11 +114,7 @@ const STATUS_TONE = {
 
 function ProjectHeader({ project }: { project: ProjectView }) {
   const act = useTaskActions();
-  const [name, setName] = useState(project.name);
-  const [desc, setDesc] = useState(project.description);
-  useEffect(() => setName(project.name), [project.name]);
-  useEffect(() => setDesc(project.description), [project.description]);
-
+  const toast = useToast();
   const save = (patch: { name?: string; description?: string }) =>
     void act.run(api.updateProject(project.id, patch));
 
@@ -129,23 +126,15 @@ function ProjectHeader({ project }: { project: ProjectView }) {
         project.isInbox ? (
           <h1 className="page-title">{project.name}</h1>
         ) : (
-          <input
+          <DraftInput
             className="page-title-input"
             aria-label="Project name"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onBlur={() => {
-              const n = name.trim();
-              if (n && n !== project.name) save({ name: n });
-              else setName(project.name);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-              if (e.key === "Escape") {
-                setName(project.name);
-                e.currentTarget.blur();
-              }
-            }}
+            value={project.name}
+            validate={(v) => (v.trim() ? null : "A project needs a name.")}
+            onReject={(m) => toast(m, { isError: true })}
+            onCommit={(v) =>
+              v.trim() !== project.name && save({ name: v.trim() })
+            }
           />
         )
       }
@@ -172,16 +161,14 @@ function ProjectHeader({ project }: { project: ProjectView }) {
           ))}
         </div>
       )}
-      <textarea
+      <DraftTextarea
         className="project-desc"
         aria-label="Project description"
         placeholder="Add a description…"
-        rows={desc ? Math.min(6, desc.split("\n").length) : 1}
-        value={desc}
-        onChange={(e) => setDesc(e.target.value)}
-        onBlur={() => {
-          if (desc !== project.description) save({ description: desc });
-        }}
+        rows={1}
+        autoGrow
+        value={project.description}
+        onCommit={(description) => save({ description })}
       />
     </PageHeader>
   );
