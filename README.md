@@ -65,6 +65,20 @@ pnpm build:web
   arrows move, `Space` / `Cmd`-click / `Shift`-click select for bulk actions,
   `F2` rename, `Esc` clears the selection, then closes the panel.
 
+## Mac app
+
+```bash
+pnpm dev:desktop     # Electron against the dev servers (data in ./.dev-data)
+pnpm build:mac       # builds apps/web (if present), then the unsigned app:
+                     # apps/desktop/release/Taskbook-<version>-universal.dmg
+```
+
+The app runs the host in its main process on `127.0.0.1:5291` with data in
+`~/Library/Application Support/Taskbook`, stays in the menu bar when the window
+closes, shows native notifications and applies the Open at login setting.
+Installing an unsigned build: [apps/desktop/FOR-TESTERS.md](apps/desktop/FOR-TESTERS.md).
+Icons are drawn by `pnpm --filter @taskbook/desktop icons`.
+
 ## Docs
 
 - [docs/API.md](docs/API.md) - REST endpoints and live events (SSE)

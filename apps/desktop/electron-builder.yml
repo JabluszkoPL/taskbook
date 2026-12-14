@@ -1,0 +1,45 @@
+appId: dev.taskbook.app
+productName: Taskbook
+copyright: Taskbook contributors
+
+directories:
+  output: release
+  buildResources: build
+
+# dist/     - the bundled main + preload (the host is inside main.cjs)
+# renderer/ - the web app's production build, copied in by copy-renderer.mjs
+# assets/   - the menu-bar icon
+# The host serves renderer/ from inside app.asar: Electron's fs reads it.
+files:
+  - dist/**/*
+  - renderer/**/*
+  - assets/**/*
+  - package.json
+
+# Ad-hoc signs the merged bundle; see the note under `mac.identity`.
+afterPack: afterPack.mjs
+
+mac:
+  category: public.app-category.productivity
+  icon: build/icon.icns
+  # A menu-bar app still has a Dock icon and a window: no LSUIElement.
+
+  # One universal binary (Apple Silicon and Intel), as Planner.
+  target:
+    - target: dmg
+      arch: [universal]
+    - target: zip
+      arch: [universal]
+
+  # No certificate: afterPack.mjs applies an ad-hoc signature instead. Proper
+  # distribution needs a Developer ID Application certificate plus
+  # notarization: put its name here, turn hardenedRuntime on and add a
+  # notarize block.
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+
+dmg:
+  title: Taskbook
+
+publish: null

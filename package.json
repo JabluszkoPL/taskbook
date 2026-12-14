@@ -13,7 +13,7 @@
     "dev": "pnpm --parallel --filter @taskbook/host --filter @taskbook/web dev",
     "dev:host": "pnpm --filter @taskbook/host dev",
     "dev:web": "pnpm --filter @taskbook/web dev",
-    "dev:desktop": "pnpm --filter @taskbook/desktop dev",
+    "dev:desktop": "pnpm --parallel --filter @taskbook/web --filter @taskbook/desktop dev",
     "start:host": "pnpm --filter @taskbook/host start",
     "build": "pnpm -r build",
     "build:web": "pnpm --filter @taskbook/web build",

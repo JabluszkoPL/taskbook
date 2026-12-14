@@ -1,0 +1,28 @@
+{
+  "name": "@taskbook/desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Taskbook for macOS",
+  "author": "Taskbook contributors",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.mjs",
+    "dev": "node build.mjs && TASKBOOK_DEV_URL=${TASKBOOK_DEV_URL:-http://127.0.0.1:5290} electron .",
+    "start": "node build.mjs && node copy-renderer.mjs && electron .",
+    "dist:mac": "node build.mjs && node copy-renderer.mjs && electron-builder --mac --config electron-builder.yml -c.extraMetadata.version=$(node -p \"require('../../package.json').version\") && cp FOR-TESTERS.md release/",
+    "icons": "node scripts/make-icons.mjs",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@taskbook/contracts": "workspace:*",
+    "@taskbook/core": "workspace:*",
+    "@taskbook/host": "workspace:*",
+    "electron": "38.8.6",
+    "electron-builder": "^25.1.8",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.2",
+    "vitest": "^3.2.4"
+  }
+}
