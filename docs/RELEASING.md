@@ -50,3 +50,7 @@ The runner runs as the unprivileged `taskbook-ci` account (no sudo, no Docker
 group), next to Planner's `planner-ci`. Its files and working copies live in
 `/home/taskbook-ci/actions-runner`. As root, from that directory:
 `./svc.sh status`, `./svc.sh stop`, `./svc.sh start`.
+
+To install or replace it, as root on the server:
+`bash scripts/mikrus-runner.sh <registration-token>` (the script says where
+the one-hour token comes from).
