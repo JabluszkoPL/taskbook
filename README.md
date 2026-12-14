@@ -77,6 +77,9 @@ The app runs the host in its main process on `127.0.0.1:5291` with data in
 `~/Library/Application Support/Taskbook`, stays in the menu bar when the window
 closes, shows native notifications and applies the Open at login setting.
 Installing an unsigned build: [apps/desktop/FOR-TESTERS.md](apps/desktop/FOR-TESTERS.md).
+
+Releases: bump `version` in the root `package.json` and push to `main`; CI
+builds and publishes the GitHub release. See [docs/RELEASING.md](docs/RELEASING.md).
 Icons are drawn by `pnpm --filter @taskbook/desktop icons`.
 Under Node 26 Electron's own install step does not unpack its binary;
 apps/desktop's postinstall (`scripts/ensure-electron.mjs`) unpacks it from

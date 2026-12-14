@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Local-first personal to-do app: projects, stages, people, templates, reminders and an MCP endpoint. macOS.",
   "license": "MIT",
+  "repository": "github:JabluszkoPL/taskbook",
   "type": "module",
   "packageManager": "pnpm@11.23.0",
   "engines": {

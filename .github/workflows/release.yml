@@ -1,0 +1,106 @@
+# Publishes a release when the version in the root package.json goes up:
+#
+#   edit "version" in package.json (e.g. 0.1.0 -> 0.2.0)
+#   git commit -am "Release v0.2.0" && git push
+#
+# No tag to push: when main has a version with no v<version> tag yet, this
+# checks and builds on the Mikrus runner, packages the Mac app on GitHub's
+# macOS runner (a .dmg needs macOS), and creates the tag with the release.
+# The Mac app checks this repository's latest release and offers to install
+# it. See docs/RELEASING.md.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    paths: [package.json]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  version:
+    runs-on: [self-hosted, Linux, X64, taskbook]
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      new: ${{ steps.v.outputs.new }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: v
+        run: |
+          VERSION="$(sed -n -E 's/^  "version": "([^"]+)",?$/\1/p' package.json | head -n1)"
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "package.json version '$VERSION' is not X.Y.Z."
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$VERSION" >/dev/null; then
+            echo "v$VERSION is already released; nothing to do."
+            echo "new=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "v$VERSION is new; releasing."
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    needs: version
+    if: needs.version.outputs.new == 'true'
+    runs-on: [self-hosted, Linux, X64, taskbook]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm test
+      - run: pnpm build:web
+
+  mac:
+    needs: [version, check]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:mac
+
+      - name: Publish the GitHub release (creates the tag)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd apps/desktop/release
+          gh release create "v$VERSION" \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Taskbook v$VERSION" \
+            --generate-notes \
+            "Taskbook-$VERSION-universal.dmg" \
+            "Taskbook-$VERSION-universal-mac.zip" \
+            FOR-TESTERS.md

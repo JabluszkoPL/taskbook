@@ -21,6 +21,11 @@ pnpm format
 pnpm --filter @taskbook/store test -- -t "recurrence"
 ```
 
+CI (`.github/workflows/ci.yml`) runs typecheck, lint, format check, tests
+and the web build: main pushes on the Mikrus runner, PRs on GitHub's Ubuntu.
+Bumping the root `package.json` version on main runs `release.yml`, which
+publishes the Mac app as a GitHub release (docs/RELEASING.md).
+
 ## Layout and rules
 
 ```
