@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { TaskView } from "@taskbook/contracts";
+import { useWithLingering } from "../../lib/lingering";
 import { EmptyState } from "../ui/EmptyState";
 import { TaskRow, type TaskRowProps } from "./TaskRow";
 
@@ -14,15 +15,19 @@ interface TaskListProps {
   rowProps?: (task: TaskView) => Partial<TaskRowProps>;
 }
 
-/** A plain list of task rows. */
+/**
+ * A plain list of task rows. A task completed here keeps its row for a
+ * while (lib/lingering.ts) though the data has dropped it.
+ */
 export function TaskList({
-  tasks,
+  tasks: data,
   label,
   showProject = true,
   showStage = false,
   empty,
   rowProps,
 }: TaskListProps) {
+  const tasks = useWithLingering(data);
   if (!tasks.length) {
     return typeof empty === "string" ? (
       <EmptyState compact title={empty} />

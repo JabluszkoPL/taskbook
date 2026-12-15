@@ -2,7 +2,7 @@
  * Small pieces every task surface shares: the done checkbox, the due label,
  * the repeat chip, people avatars, attachment chips and the status badge.
  */
-import type { MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { PreviousOccurrence, TaskView } from "@taskbook/contracts";
 import {
   attachmentHref,
@@ -35,6 +35,7 @@ export function TaskCheck({
   repeating?: boolean;
 }) {
   const closed = isClosed(status);
+  const burst = useDoneBurst(status);
   return (
     <button
       type="button"
@@ -52,7 +53,11 @@ export function TaskCheck({
             ? "Mark this occurrence done (X); the next one is created"
             : "Mark done (X)"
       }
-      className={`task-check status-${status}${repeating ? " repeating" : ""}`}
+      className={
+        `task-check status-${status}` +
+        (repeating ? " repeating" : "") +
+        (burst ? " just-done" : "")
+      }
       onClick={(e) => {
         e.stopPropagation();
         onToggle();
@@ -61,7 +66,46 @@ export function TaskCheck({
       {status === "done" && <Icon name="check" size={12} />}
       {status === "cancelled" && <Icon name="x" size={12} />}
       {repeating && !closed && <Icon name="repeat" size={10} />}
+      {burst > 0 && <Sparkles key={burst} />}
     </button>
+  );
+}
+
+/** How long the check's pop and sparkles run (tasks.css matches it). */
+export const BURST_MS = 900;
+const SPARKS = 8;
+
+/**
+ * A counter that ticks when the status turns to done while the check is on
+ * screen (a click, X, the menu, or another window), and drops back to 0
+ * when the burst is over. A row that mounts already done stays quiet.
+ */
+function useDoneBurst(status: TaskStatus): number {
+  const prev = useRef(status);
+  const [burst, setBurst] = useState(0);
+  useEffect(() => {
+    const was = prev.current;
+    prev.current = status;
+    if (status !== "done" || was === "done") return;
+    setBurst((b) => b + 1);
+    const t = setTimeout(() => setBurst(0), BURST_MS);
+    return () => clearTimeout(t);
+  }, [status]);
+  return burst;
+}
+
+function Sparkles() {
+  return (
+    <span className="task-sparkles" aria-hidden="true">
+      <span className="task-sparkle-ring" />
+      {Array.from({ length: SPARKS }, (_, i) => (
+        <span
+          key={i}
+          className="task-sparkle"
+          style={{ ["--a" as string]: `${(360 / SPARKS) * i + 22}deg` }}
+        />
+      ))}
+    </span>
   );
 }
 

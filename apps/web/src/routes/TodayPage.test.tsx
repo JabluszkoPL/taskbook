@@ -114,3 +114,41 @@ describe("repeating tasks on Today", () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("completing on Today", () => {
+  it("celebrates and keeps the done row in place though the agenda drops it", async () => {
+    let done = false;
+    const { user } = renderApp("/", {
+      "GET /api/agenda": () => ({
+        today: TODAY,
+        overdue: done ? [] : [OLD],
+        dueToday: [NOW],
+        upcoming: [],
+        waiting: [],
+        days: 7,
+      }),
+      "POST /api/tasks/:id/complete": () => {
+        done = true;
+        return { ...OLD, status: "done" };
+      },
+    });
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'Mark "Vendor env setup" done',
+      }),
+    );
+    const check = await screen.findByRole("checkbox", {
+      name: 'Reopen "Vendor env setup"',
+    });
+    expect(check).toHaveClass("just-done");
+    expect(check.querySelectorAll(".task-sparkle")).toHaveLength(8);
+    const overdue = screen.getByRole("region", {
+      name: "Overdue - status unknown",
+    });
+    const row = within(overdue).getByRole("listitem", {
+      name: "Vendor env setup",
+    });
+    expect(row).toHaveClass("lingering", "closed");
+    expect(row).not.toHaveClass("leaving");
+  });
+});

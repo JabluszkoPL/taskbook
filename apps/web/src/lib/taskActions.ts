@@ -18,6 +18,7 @@ import { useToast } from "../components/ui/Toast";
 import { api, errorMessage } from "./api";
 import { useAppData } from "./appData";
 import { shortDate } from "./format";
+import { lingering } from "./lingering";
 
 export function postponeLabel(by: PostponeBy, today?: IsoDate): string {
   if ("days" in by) return by.days === 1 ? "+1 day" : `+${by.days} days`;
@@ -71,22 +72,32 @@ export function useTaskActions() {
         return null;
       }
     };
+    /** A task just marked done here stays in its lists for a while. */
+    const linger = (task: TaskView | null) => {
+      if (task?.status === "done") lingering.add(task);
+      return task;
+    };
     return {
       run,
       toggleDone: async (task: Pick<TaskView, "id" | "status">) => {
-        if (isClosed(task.status)) return run(api.reopenTask(task.id));
-        const done = await run(api.completeTask(task.id));
+        if (isClosed(task.status)) {
+          lingering.forget(task.id);
+          return run(api.reopenTask(task.id));
+        }
+        const done = linger(await run(api.completeTask(task.id)));
         const message = done && doneMessage(done, today);
         if (message) toast(message);
         return done;
       },
       complete: async (id: ID) => {
-        const done = await run(api.completeTask(id));
+        const done = linger(await run(api.completeTask(id)));
         if (done) toast(doneMessage(done, today) ?? "Marked done");
         return done;
       },
-      setStatus: (id: ID, status: TaskStatus) =>
-        run(api.updateTask(id, { status })),
+      setStatus: async (id: ID, status: TaskStatus) => {
+        if (status !== "done") lingering.forget(id);
+        return linger(await run(api.updateTask(id, { status })));
+      },
       postpone: (id: ID, by: PostponeBy) =>
         run(api.postpone(id, by), `Postponed: ${postponeLabel(by, today)}`),
       setDue: (id: ID, dueDate: IsoDate | null) =>
@@ -114,6 +125,7 @@ export function useTaskActions() {
         });
         if (!ok) return false;
         markDeletedHere([task.id]);
+        lingering.forget(task.id);
         return (await run(api.deleteTask(task.id), "Task deleted")) !== null;
       },
     };

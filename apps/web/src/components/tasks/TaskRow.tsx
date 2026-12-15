@@ -9,6 +9,7 @@ import { isClosed, type TaskStatus } from "@taskbook/core";
 import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { focusSiblingRow } from "../../lib/dom";
+import { lingering, useLingeringEntry } from "../../lib/lingering";
 import { STATUS_LABEL } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
 import { useSelection } from "../../lib/selection";
@@ -75,6 +76,7 @@ export function TaskRow({
   const project = app.project(task.projectId);
   const stage = app.stage(task.stageId);
   const selected = selection.has(task.id);
+  const linger = useLingeringEntry(task.id);
 
   const commitRename = () => {
     setRenaming(false);
@@ -134,6 +136,8 @@ export function TaskRow({
         "task-row" +
         (closed ? " closed" : "") +
         (task.recurrence ? " repeating" : "") +
+        (linger ? " lingering" : "") +
+        (linger?.leaving ? " leaving" : "") +
         (selected ? " selected" : "") +
         (openId === task.id ? " open" : "") +
         (dropIndicator ? ` drop-${dropIndicator}` : "")
@@ -155,6 +159,8 @@ export function TaskRow({
         openTask(task.id);
       }}
       onKeyDown={onKeyDown}
+      onMouseEnter={() => lingering.hover(task.id, true)}
+      onMouseLeave={() => lingering.hover(task.id, false)}
       {...dragProps}
     >
       {dragProps?.draggable && (

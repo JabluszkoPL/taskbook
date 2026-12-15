@@ -10,6 +10,7 @@ import {
   startTaskDrag,
   upperHalf,
 } from "../../lib/dnd";
+import { useLingeringEntries } from "../../lib/lingering";
 import { useTaskActions } from "../../lib/taskActions";
 import { QuickAdd } from "../tasks/QuickAdd";
 import { TaskRow } from "../tasks/TaskRow";
@@ -98,6 +99,7 @@ export function ProjectList({
 }) {
   const act = useTaskActions();
   const [showDone, setShowDone] = useState(false);
+  const live = useLingeringEntries();
   const [collapsed, toggle, setAll] = useCollapsed(project.id);
   const [over, setOver] = useState<{
     group: string;
@@ -221,7 +223,7 @@ export function ProjectList({
 
       {groups.map((group) => {
         const visible = group.all.filter(
-          (t) => showDone || !isClosed(t.status),
+          (t) => showDone || !isClosed(t.status) || live.has(t.id),
         );
         const open = group.all.filter((t) => !isClosed(t.status)).length;
         const isCollapsed = collapsed.has(group.key);

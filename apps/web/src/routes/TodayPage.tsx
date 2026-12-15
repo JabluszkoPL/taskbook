@@ -1,6 +1,7 @@
-import type { AgendaView } from "@taskbook/contracts";
+import type { AgendaView, TaskView } from "@taskbook/contracts";
 import { api } from "../lib/api";
 import { useAppData } from "../lib/appData";
+import { useWithLingering } from "../lib/lingering";
 import { longDate, plural, weekdayShort, shortDate } from "../lib/format";
 import { useQuery } from "../lib/useQuery";
 import { QuickAdd } from "../components/tasks/QuickAdd";
@@ -8,6 +9,8 @@ import { TaskList, TaskSection } from "../components/tasks/TaskList";
 import { Callout } from "../components/ui/Callout";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Page, PageHeader } from "../components/ui/Page";
+
+const NONE: TaskView[] = [];
 
 /**
  * Today: first what is overdue (status unknown), then what is
@@ -21,6 +24,9 @@ export function TodayPage() {
     ["tasks", "projects", "people"],
   );
 
+  // Sections that hide when empty stay while a task completed here lingers.
+  const overdue = useWithLingering(data?.overdue ?? NONE);
+  const waiting = useWithLingering(data?.waiting ?? NONE);
   const upcomingCount =
     data?.upcoming.reduce((n, d) => n + d.tasks.length, 0) ?? 0;
 
@@ -46,14 +52,14 @@ export function TodayPage() {
       {error && !data && <Callout tone="danger">{error}</Callout>}
       {data && (
         <div className="stack agenda">
-          {data.overdue.length > 0 && (
+          {overdue.length > 0 && (
             <TaskSection
               id="sec-overdue"
               title="Overdue - status unknown"
               count={data.overdue.length}
               tone="danger"
             >
-              <TaskList label="Overdue - status unknown" tasks={data.overdue} />
+              <TaskList label="Overdue - status unknown" tasks={overdue} />
             </TaskSection>
           )}
           <TaskSection
@@ -95,13 +101,13 @@ export function TodayPage() {
               ))
             )}
           </TaskSection>
-          {data.waiting.length > 0 && (
+          {waiting.length > 0 && (
             <TaskSection
               id="sec-waiting"
               title="Waiting"
               count={data.waiting.length}
             >
-              <TaskList label="Waiting" tasks={data.waiting} />
+              <TaskList label="Waiting" tasks={waiting} />
             </TaskSection>
           )}
         </div>
