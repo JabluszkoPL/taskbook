@@ -33,8 +33,22 @@ import {
   Tray,
   type MenuItemConstructorOptions,
 } from "electron";
-import { readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { execFile, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import {
+  accessSync,
+  constants as fsConstants,
+  createWriteStream,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { promisify } from "node:util";
 import { DEFAULT_HOST_PORT } from "@taskbook/contracts";
 import { startHost, type Notifier, type RunningHost } from "@taskbook/host";
 import { CHANNELS, QUICK_ADD_EVENT } from "./ipc";
@@ -56,13 +70,18 @@ import {
   automaticChecks,
   CHECK_INTERVAL_MS,
   checkForUpdate,
+  downloadProgress,
   FIRST_CHECK_DELAY_MS,
   githubRepoSlug,
   initialUpdateState,
+  installPlan,
   releasesPageUrl,
   shouldNotify,
+  SWAP_SCRIPT,
   updateDialog,
   updateMenuItem,
+  type InstallPlan,
+  type LatestRelease,
   type UpdateState,
 } from "./updates";
 import {
@@ -399,9 +418,10 @@ function applyLoginItemChange(): void {
  * New versions are GitHub releases (see ./updates). The app asks GitHub
  * FIRST_CHECK_DELAY_MS after launch and then every CHECK_INTERVAL_MS; the app
  * menu and the menu-bar menu always have the update line, and an automatic
- * check that finds a new version posts one notification per version. The
- * download opens in the default browser: the builds are ad-hoc signed, so
- * the new app is installed by hand, as the first time (FOR-TESTERS.md).
+ * check that finds a new version posts one notification per version.
+ * "Install and Restart" downloads the release's .zip, checks it, and quits
+ * while a detached script swaps the new bundle in and opens it (installUpdate).
+ * Where the app cannot replace itself the download opens in the browser.
  */
 let update: UpdateState = initialUpdateState(VERSION);
 let updateRun: Promise<UpdateState> | null = null;
@@ -435,6 +455,8 @@ function setUpdate(next: UpdateState): void {
 function checkUpdates(): Promise<UpdateState> {
   if (!UPDATE_REPO) return Promise.resolve(update);
   if (updateRun) return updateRun;
+  // A running install owns the state until it quits or fails.
+  if (installing()) return Promise.resolve(update);
   const previous = update;
   setUpdate({ ...update, status: "checking" });
   updateRun = checkForUpdate({
@@ -449,6 +471,7 @@ function checkUpdates(): Promise<UpdateState> {
         next.status === "error" && previous.status === "available"
           ? { ...previous, checkedAt: next.checkedAt }
           : next;
+      if (installing()) return update;
       log(
         `update check: ${kept.status}${kept.latest ? ` (${kept.latest.version})` : ""}${next.message ? ` - ${next.message}` : ""}`,
       );
@@ -489,7 +512,7 @@ async function checkUpdatesFromMenu(): Promise<void> {
 
 async function showUpdateDialog(state: UpdateState): Promise<void> {
   if (!UPDATE_REPO) return;
-  const d = updateDialog(state);
+  const d = updateDialog(state, canInstall(state.latest));
   const options: Electron.MessageBoxOptions = {
     type: d.type,
     message: d.message,
@@ -504,7 +527,8 @@ async function showUpdateDialog(state: UpdateState): Promise<void> {
     ? await dialog.showMessageBox(parent, options)
     : await dialog.showMessageBox(options);
   const action = d.actions[response];
-  if (action === "download") downloadUpdate();
+  if (action === "install") void installUpdate();
+  else if (action === "download") downloadUpdate();
   else if (action === "notes" && state.latest)
     void shell.openExternal(state.latest.pageUrl);
   else if (action === "releases")
@@ -517,16 +541,180 @@ function downloadUpdate(): void {
   if (url) void shell.openExternal(url);
 }
 
+function installing(): boolean {
+  return update.status === "downloading" || update.status === "installing";
+}
+
+/** Whether this copy can replace itself with `latest` (see installPlan). */
+function planInstall(latest: LatestRelease | null): InstallPlan {
+  return installPlan({
+    platform: process.platform,
+    packaged: app.isPackaged,
+    execPath: process.execPath,
+    latest,
+    writable: (bundlePath) => {
+      try {
+        accessSync(bundlePath, fsConstants.W_OK);
+        accessSync(dirname(bundlePath), fsConstants.W_OK);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+  });
+}
+
+function canInstall(latest: LatestRelease | null): boolean {
+  return planInstall(latest).kind === "install";
+}
+
+const run = promisify(execFile);
+
+/** Stream `url` to `file`, hashing it and reporting progress as it comes. */
+async function downloadArchive(
+  url: string,
+  file: string,
+  expectedSize: number | null,
+  onProgress: (progress: number | null) => void,
+): Promise<{ size: number; sha256: string }> {
+  const res = await net.fetch(url);
+  if (!res.ok || !res.body) throw new Error(`GitHub answered ${res.status}.`);
+  const total = Number(res.headers.get("content-length")) || expectedSize;
+  const hash = createHash("sha256");
+  const out = createWriteStream(file);
+  const reader = res.body.getReader();
+  let received = 0;
+  let shown: number | null = -1;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      hash.update(value);
+      if (!out.write(value)) await once(out, "drain");
+      const p = downloadProgress(received, total);
+      const pct = p === null ? null : Math.floor(p * 100);
+      if (pct !== shown) {
+        shown = pct;
+        onProgress(p);
+      }
+    }
+  } finally {
+    await new Promise<void>((done, fail) => {
+      out.end((err?: Error | null) => (err ? fail(err) : done()));
+    });
+  }
+  return { size: received, sha256: hash.digest("hex") };
+}
+
+/**
+ * Download the release's .zip, unpack and check it, then quit and let
+ * SWAP_SCRIPT put it in place of this bundle and open it. Anything that goes
+ * wrong before the quit leaves this copy untouched and says why.
+ */
+async function installUpdate(): Promise<void> {
+  const offered = update;
+  const latest = offered.latest;
+  if (offered.status !== "available" || !latest) return;
+  const plan = planInstall(latest);
+  if (plan.kind !== "install" || !latest.install) {
+    log(
+      `update: cannot replace this copy (${plan.kind === "browser" ? plan.reason : "no archive"}); opening the download`,
+    );
+    downloadUpdate();
+    return;
+  }
+  const archive = latest.install;
+  const work = mkdtempSync(join(tmpdir(), "taskbook-update-"));
+  // Dock icon progress; above 1 is indeterminate, below 0 removes it.
+  const progressBar = (p: number) => {
+    if (window && !window.isDestroyed()) window.setProgressBar(p);
+  };
+  setUpdate({ ...offered, status: "downloading", progress: 0 });
+  try {
+    log(`update: downloading ${archive.url}`);
+    const zip = join(work, archive.name);
+    const got = await downloadArchive(archive.url, zip, archive.size, (p) => {
+      setUpdate({ ...update, progress: p });
+      progressBar(p ?? 2);
+    });
+    if (archive.size !== null && got.size !== archive.size)
+      throw new Error(
+        `The download is ${got.size} bytes; GitHub lists ${archive.size}.`,
+      );
+    if (archive.sha256 !== null && got.sha256 !== archive.sha256)
+      throw new Error("The download does not match GitHub's checksum.");
+
+    setUpdate({ ...update, status: "installing", progress: null });
+    progressBar(2);
+    const unpacked = join(work, "unpacked");
+    await run("/usr/bin/ditto", ["-x", "-k", zip, unpacked]);
+    rmSync(zip, { force: true });
+    const bundles = readdirSync(unpacked).filter((n) => n.endsWith(".app"));
+    if (bundles.length !== 1)
+      throw new Error("The download does not hold exactly one app.");
+    const staged = join(unpacked, bundles[0]!);
+    const { stdout } = await run("/usr/bin/plutil", [
+      "-extract",
+      "CFBundleShortVersionString",
+      "raw",
+      join(staged, "Contents", "Info.plist"),
+    ]);
+    if (stdout.trim() !== latest.version)
+      throw new Error(
+        `The download is version ${stdout.trim()}, not ${latest.version}.`,
+      );
+    await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", staged]);
+    // Written by this app, not a browser, so normally not quarantined; make
+    // sure Gatekeeper does not stop the relaunch anyway.
+    await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", staged]).catch(
+      () => undefined,
+    );
+
+    log(`update: installing ${latest.version} over ${plan.bundlePath}`);
+    spawn(
+      "/bin/sh",
+      [
+        "-c",
+        SWAP_SCRIPT,
+        "taskbook-update",
+        String(process.pid),
+        plan.bundlePath,
+        staged,
+        work,
+        "1",
+      ],
+      { detached: true, stdio: "ignore" },
+    ).unref();
+    app.quit();
+  } catch (err) {
+    const message = (err as Error).message || String(err);
+    log(`update: install failed: ${message}`);
+    rmSync(work, { recursive: true, force: true });
+    progressBar(-1);
+    setUpdate({ ...offered, progress: null });
+    const { response } = await dialog.showMessageBox({
+      type: "warning",
+      message: `Taskbook ${latest.version} could not be installed`,
+      detail: `${message}\n\nThis version keeps running. Try again from the menu, or download the update in your browser.`,
+      buttons: ["OK", "Download in Browser"],
+      defaultId: 0,
+      cancelId: 0,
+    });
+    if (response === 1) downloadUpdate();
+  }
+}
+
 /** The update line for both menus; nothing without a repository to ask. */
 function updateMenuItems(): MenuItemConstructorOptions[] {
   if (!UPDATE_REPO) return [];
-  const item = updateMenuItem(update);
+  const item = updateMenuItem(update, canInstall(update.latest));
   return [
     {
       label: item.label,
       enabled: item.action !== "none",
       click: () => {
-        if (item.action === "download") void showUpdateDialog(update);
+        if (item.action === "offer") void showUpdateDialog(update);
         else if (item.action === "check") void checkUpdatesFromMenu();
       },
     },

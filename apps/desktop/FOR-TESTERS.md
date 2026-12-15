@@ -50,11 +50,14 @@ xattr -dr com.apple.quarantine /Applications/Taskbook.app
   about 30 seconds after it starts and then every 6 hours, and posts a
   notification once when it finds a new version.
 - **Taskbook -> Check for Updates…** (or the same line in the menu-bar menu)
-  checks right away. When a new version is out the line reads **Download
-  Taskbook X.Y.Z…**: **Download** opens the new `.dmg` in your browser.
-- To install it, quit Taskbook, open the `.dmg` and drag Taskbook into
-  Applications, replacing the old one. Your data is not touched. If macOS
-  blocks the new version, allow it once more as in **Install** above.
+  checks right away. When a new version is out the line reads **Install
+  Taskbook X.Y.Z…**: **Install and Restart** downloads it (the menu shows the
+  progress), checks it against GitHub's checksum, replaces the app in
+  Applications and opens the new version. Your data is not touched.
+- If Taskbook cannot replace itself (opened straight from the `.dmg`, or kept
+  in a folder it cannot write to) the line reads **Download Taskbook
+  X.Y.Z…** and opens the `.dmg` in your browser: quit Taskbook, open it and
+  drag Taskbook into Applications, replacing the old one.
 - The check only asks GitHub for the latest release; nothing about you or
   your tasks is sent.
 

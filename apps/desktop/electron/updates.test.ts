@@ -1,11 +1,27 @@
+import { spawn } from "node:child_process";
 import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import {
+  appBundleFromExecPath,
   automaticChecks,
   checkForUpdate,
+  downloadProgress,
   githubRepoSlug,
   initialUpdateState,
+  installPlan,
   isNewerVersion,
   parseLatestRelease,
   shouldNotify,
+  SWAP_SCRIPT,
   updateDialog,
   updateMenuItem,
   type UpdateState,
@@ -13,6 +29,7 @@ import {
 
 const REPO = "example/taskbook";
 const DL = `https://github.com/${REPO}/releases/download/v0.2.0`;
+const SHA = "ab".repeat(32);
 
 function release(overrides: Record<string, unknown> = {}) {
   return {
@@ -24,6 +41,8 @@ function release(overrides: Record<string, unknown> = {}) {
       {
         name: "Taskbook-0.2.0-universal-mac.zip",
         browser_download_url: `${DL}/Taskbook-0.2.0-universal-mac.zip`,
+        size: 194_722_656,
+        digest: `sha256:${SHA.toUpperCase()}`,
       },
       {
         name: "Taskbook-0.2.0-universal.dmg",
@@ -77,7 +96,35 @@ describe("latest release", () => {
       pageUrl: `https://github.com/${REPO}/releases/tag/v0.2.0`,
       downloadUrl: `${DL}/Taskbook-0.2.0-universal.dmg`,
       downloadName: "Taskbook-0.2.0-universal.dmg",
+      install: {
+        name: "Taskbook-0.2.0-universal-mac.zip",
+        url: `${DL}/Taskbook-0.2.0-universal-mac.zip`,
+        size: 194_722_656,
+        sha256: SHA,
+      },
     });
+  });
+
+  it("installs from the Mac zip only, size and digest when GitHub has them", () => {
+    const dmgOnly = parseLatestRelease(
+      release({ assets: [release().assets[1]] }),
+      REPO,
+    );
+    expect(dmgOnly?.install).toBeNull();
+    const bare = parseLatestRelease(
+      release({
+        assets: [
+          {
+            name: "Taskbook-0.2.0-universal-mac.zip",
+            browser_download_url: `${DL}/Taskbook-0.2.0-universal-mac.zip`,
+            size: -1,
+            digest: "md5:abc",
+          },
+        ],
+      }),
+      REPO,
+    );
+    expect(bare?.install).toMatchObject({ size: null, sha256: null });
   });
 
   it("falls back to the Mac zip, then to the release page", () => {
@@ -112,6 +159,7 @@ describe("latest release", () => {
     );
     expect(parsed?.pageUrl).toBe(`https://github.com/${REPO}/releases`);
     expect(parsed?.downloadUrl).toBe(`https://github.com/${REPO}/releases`);
+    expect(parsed?.install).toBeNull();
   });
 
   it("rejects drafts, prereleases and unreadable tags", () => {
@@ -247,7 +295,21 @@ describe("menus, notifications and dialogs", () => {
     ).toEqual({ label: "Checking for Updates…", action: "none" });
     expect(updateMenuItem(available)).toEqual({
       label: "Download Taskbook 0.2.0…",
-      action: "download",
+      action: "offer",
+    });
+    expect(updateMenuItem(available, true)).toEqual({
+      label: "Install Taskbook 0.2.0…",
+      action: "offer",
+    });
+    expect(
+      updateMenuItem({ ...available, status: "downloading", progress: 0.426 }),
+    ).toEqual({ label: "Downloading Taskbook 0.2.0… 42%", action: "none" });
+    expect(
+      updateMenuItem({ ...available, status: "downloading", progress: null }),
+    ).toEqual({ label: "Downloading Taskbook 0.2.0…", action: "none" });
+    expect(updateMenuItem({ ...available, status: "installing" })).toEqual({
+      label: "Installing Taskbook 0.2.0…",
+      action: "none",
     });
   });
 
@@ -264,6 +326,11 @@ describe("menus, notifications and dialogs", () => {
     expect(d.detail).toContain("Taskbook-0.2.0-universal.dmg");
     expect(d.actions).toEqual(["download", "notes", "close"]);
 
+    const install = updateDialog(available, true);
+    expect(install.buttons[0]).toBe("Install and Restart");
+    expect(install.actions).toEqual(["install", "notes", "close"]);
+    expect(install.detail).toContain("195 MB");
+
     const upToDate = updateDialog({
       ...initialUpdateState("0.2.0"),
       status: "up-to-date",
@@ -278,3 +345,121 @@ describe("menus, notifications and dialogs", () => {
     expect(failed).toMatchObject({ type: "warning", detail: "offline" });
   });
 });
+
+describe("installing in place", () => {
+  const latest = parseLatestRelease(release(), REPO)!;
+  const EXEC = "/Applications/Taskbook.app/Contents/MacOS/Taskbook";
+  const plan = (overrides: Partial<Parameters<typeof installPlan>[0]>) =>
+    installPlan({
+      platform: "darwin",
+      packaged: true,
+      execPath: EXEC,
+      latest,
+      writable: () => true,
+      ...overrides,
+    });
+
+  it("finds the bundle from the executable", () => {
+    expect(appBundleFromExecPath(EXEC)).toBe("/Applications/Taskbook.app");
+    expect(
+      appBundleFromExecPath(
+        "/Users/me/Apps/My Taskbook.app/Contents/MacOS/Taskbook",
+      ),
+    ).toBe("/Users/me/Apps/My Taskbook.app");
+    expect(appBundleFromExecPath("/usr/local/bin/electron")).toBeNull();
+  });
+
+  it("replaces a writable installed copy", () => {
+    expect(plan({})).toEqual({
+      kind: "install",
+      bundlePath: "/Applications/Taskbook.app",
+    });
+  });
+
+  it("falls back to the browser when it cannot", () => {
+    const reason = (o: Partial<Parameters<typeof installPlan>[0]>) => {
+      const p = plan(o);
+      return p.kind === "browser" ? p.reason : null;
+    };
+    expect(reason({ platform: "linux" })).toBe("not-mac");
+    expect(reason({ packaged: false })).toBe("not-packaged");
+    expect(
+      reason({ latest: parseLatestRelease(release({ assets: [] }), REPO) }),
+    ).toBe("no-archive");
+    expect(reason({ execPath: "/usr/bin/electron" })).toBe("no-bundle");
+    expect(
+      reason({ execPath: "/Volumes/Taskbook/Taskbook.app/Contents/MacOS/Taskbook" }),
+    ).toBe("disk-image");
+    expect(
+      reason({
+        execPath:
+          "/private/var/folders/x/AppTranslocation/ABC/d/Taskbook.app/Contents/MacOS/Taskbook",
+      }),
+    ).toBe("translocated");
+    expect(reason({ writable: () => false })).toBe("not-writable");
+  });
+
+  it("reports download progress", () => {
+    expect(downloadProgress(50, 200)).toBe(0.25);
+    expect(downloadProgress(300, 200)).toBe(1);
+    expect(downloadProgress(10, null)).toBeNull();
+    expect(downloadProgress(10, 0)).toBeNull();
+  });
+});
+
+describe("SWAP_SCRIPT", () => {
+  let root: string;
+  beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "taskbook-swap-"));
+  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+  function bundle(path: string, version: string) {
+    mkdirSync(join(path, "Contents"), { recursive: true });
+    writeFileSync(join(path, "Contents", "version"), version);
+  }
+
+  function swap(pid: number, target: string, staged: string, work: string) {
+    return new Promise<number | null>((resolve) => {
+      spawn(
+        "/bin/sh",
+        ["-c", SWAP_SCRIPT, "swap", String(pid), target, staged, work, "0"],
+        { stdio: "ignore" },
+      ).on("exit", resolve);
+    });
+  }
+
+  it("waits for the app to exit, then swaps the bundle in", async () => {
+    const target = join(root, "Apps", "My Taskbook.app");
+    const work = join(root, "work");
+    const staged = join(work, "unpacked", "Taskbook.app");
+    bundle(target, "0.1.0");
+    bundle(staged, "0.2.0");
+    const app = spawn("sleep", ["0.3"]);
+    const started = Date.now();
+    expect(await swap(app.pid!, target, staged, work)).toBe(0);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
+    expect(readFileSync(join(target, "Contents", "version"), "utf8")).toBe(
+      "0.2.0",
+    );
+    expect(existsSync(work)).toBe(false);
+    const leftovers = readdirSyncSafe(join(root, "Apps"));
+    expect(leftovers).toEqual(["My Taskbook.app"]);
+  });
+
+  it("puts the old bundle back when the new one is missing", async () => {
+    const target = join(root, "Taskbook.app");
+    const work = join(root, "work");
+    bundle(target, "0.1.0");
+    mkdirSync(work);
+    await swap(999_999, target, join(work, "gone.app"), work);
+    expect(readFileSync(join(target, "Contents", "version"), "utf8")).toBe(
+      "0.1.0",
+    );
+    expect(existsSync(work)).toBe(false);
+  });
+});
+
+function readdirSyncSafe(dir: string): string[] {
+  return existsSync(dir) ? readdirSync(dir).sort() : [];
+}

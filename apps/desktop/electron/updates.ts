@@ -4,9 +4,13 @@
  * Taskbook is released as GitHub releases tagged `v<semver>` on the
  * repository named in the root package.json's `repository` field. The Mac app
  * asks GitHub for the latest release now and then; when it is newer than the
- * running version the menus offer to download it, and the download opens in
- * the default browser. Nothing is installed in place: the builds are ad-hoc
- * signed, so the user drags the new app into Applications as the first time.
+ * running version the menus offer to install it. Installing downloads the
+ * release's Mac .zip, checks it (size, GitHub's sha256 digest, version,
+ * signature), quits, swaps the new bundle in for the running one and opens it
+ * (SWAP_SCRIPT). Electron's own autoUpdater needs a Developer ID signature,
+ * which the ad-hoc signed builds do not have. When the app cannot replace
+ * itself (run from the disk image, translocated, or a folder it cannot write)
+ * the download opens in the default browser instead.
  *
  * Everything here is free of Electron and does no I/O except through the
  * `fetch` it is handed, so it can be tested. main.ts carries it out.
@@ -129,6 +133,17 @@ export interface LatestRelease {
   downloadUrl: string;
   /** Name of the file `downloadUrl` fetches; null when it is the page. */
   downloadName: string | null;
+  /** The Mac .zip an in-place install unpacks; null when there is none. */
+  install: ReleaseArchive | null;
+}
+
+export interface ReleaseArchive {
+  name: string;
+  url: string;
+  /** Bytes, as GitHub reports them; null when unknown. */
+  size: number | null;
+  /** Lower-case hex sha256 from GitHub's asset digest; null when absent. */
+  sha256: string | null;
 }
 
 /**
@@ -153,7 +168,7 @@ export function parseLatestRelease(
 
   const repoPrefix = `https://github.com/${repoSlug}/`;
   const downloadPrefix = `${repoPrefix}releases/download/`;
-  const assets: { name: string; url: string }[] = [];
+  const assets: ReleaseArchive[] = [];
   if (Array.isArray(r.assets)) {
     for (const a of r.assets) {
       if (typeof a !== "object" || a === null) continue;
@@ -164,7 +179,20 @@ export function parseLatestRelease(
           ? v.browser_download_url
           : "";
       if (!name || !url.startsWith(downloadPrefix)) continue;
-      assets.push({ name, url });
+      const size =
+        typeof v.size === "number" && Number.isSafeInteger(v.size) && v.size > 0
+          ? v.size
+          : null;
+      const digest =
+        typeof v.digest === "string"
+          ? /^sha256:([0-9a-f]{64})$/i.exec(v.digest.trim())
+          : null;
+      assets.push({
+        name,
+        url,
+        size,
+        sha256: digest ? digest[1]!.toLowerCase() : null,
+      });
     }
   }
 
@@ -172,16 +200,15 @@ export function parseLatestRelease(
   const pageUrl = htmlUrl.startsWith(repoPrefix)
     ? htmlUrl
     : releasesPageUrl(repoSlug);
-  const build =
-    assets.find((a) => /\.dmg$/i.test(a.name)) ??
-    assets.find((a) => /-mac\.zip$/i.test(a.name)) ??
-    null;
+  const zip = assets.find((a) => /-mac\.zip$/i.test(a.name)) ?? null;
+  const build = assets.find((a) => /\.dmg$/i.test(a.name)) ?? zip;
   return {
     version,
     tag,
     pageUrl,
     downloadUrl: build?.url ?? pageUrl,
     downloadName: build?.name ?? null,
+    install: zip,
   };
 }
 
@@ -189,7 +216,15 @@ export function parseLatestRelease(
 
 export type UpdateStatus =
   /** Not checked yet. */
-  "idle" | "checking" | "up-to-date" | "available" | "error";
+  | "idle"
+  | "checking"
+  | "up-to-date"
+  | "available"
+  /** Fetching `latest.install`; `progress` says how far. */
+  | "downloading"
+  /** Downloaded and checked; quitting so the new bundle can replace this. */
+  | "installing"
+  | "error";
 
 export interface UpdateState {
   status: UpdateStatus;
@@ -200,6 +235,8 @@ export interface UpdateState {
   message: string | null;
   /** ISO time of the last finished check. */
   checkedAt: string | null;
+  /** 0..1 while "downloading" with a known size, else null. */
+  progress: number | null;
 }
 
 export function initialUpdateState(currentVersion: string): UpdateState {
@@ -209,6 +246,7 @@ export function initialUpdateState(currentVersion: string): UpdateState {
     latest: null,
     message: null,
     checkedAt: null,
+    progress: null,
   };
 }
 
@@ -314,21 +352,131 @@ export async function checkForUpdate(input: {
     : done({ status: "up-to-date" });
 }
 
+/* --------------------------------- install -------------------------------- */
+
+/** `/Applications/Taskbook.app` from its executable's path; null outside one. */
+export function appBundleFromExecPath(execPath: string): string | null {
+  const m = /^(\/.+?\.app)\/Contents\/MacOS\/[^/]+$/.exec(execPath);
+  return m ? m[1]! : null;
+}
+
+export type InstallPlan =
+  | { kind: "install"; bundlePath: string }
+  | {
+      kind: "browser";
+      reason:
+        | "not-mac"
+        | "not-packaged"
+        | "no-archive"
+        | "no-bundle"
+        | "disk-image"
+        | "translocated"
+        | "not-writable";
+    };
+
+/**
+ * Whether "Install" can replace the running app, or has to hand the download
+ * to the browser. `writable` is asked only for a bundle that passed the rest:
+ * it says whether the bundle and the folder holding it can be changed.
+ */
+export function installPlan(input: {
+  platform: string;
+  packaged: boolean;
+  execPath: string;
+  latest: LatestRelease | null;
+  writable: (bundlePath: string) => boolean;
+}): InstallPlan {
+  const browser = (reason: Extract<InstallPlan, { kind: "browser" }>["reason"]) =>
+    ({ kind: "browser", reason }) as const;
+  if (input.platform !== "darwin") return browser("not-mac");
+  if (!input.packaged) return browser("not-packaged");
+  if (!input.latest?.install) return browser("no-archive");
+  const bundlePath = appBundleFromExecPath(input.execPath);
+  if (!bundlePath) return browser("no-bundle");
+  // Started straight from the .dmg, or from Downloads under Gatekeeper's
+  // App Translocation (a random read-only copy): nothing there to replace.
+  if (bundlePath.startsWith("/Volumes/")) return browser("disk-image");
+  if (bundlePath.includes("/AppTranslocation/")) return browser("translocated");
+  if (!input.writable(bundlePath)) return browser("not-writable");
+  return { kind: "install", bundlePath };
+}
+
+/** Download progress as a whole percentage, or null when the size is unknown. */
+export function downloadProgress(
+  received: number,
+  total: number | null,
+): number | null {
+  if (!total || total <= 0) return null;
+  return Math.min(1, Math.max(0, received / total));
+}
+
+/**
+ * Swaps the new bundle in once the running app has exited. Run detached as
+ * `sh -c SWAP_SCRIPT sh <pid> <target> <staged> <workDir> <relaunch>`:
+ *
+ * - waits (up to a minute) for `<pid>` to end, so nothing has the old bundle
+ *   open and the port and data are free;
+ * - moves the old bundle aside, moves `<staged>` to `<target>`, and only then
+ *   deletes the old one; if the move fails the old bundle goes back;
+ * - deletes `<workDir>` (the download) and, when `<relaunch>` is 1, opens
+ *   `<target>`, whichever version ended up there.
+ *
+ * Arguments are positional, never spliced into the script, so paths with
+ * spaces or quotes are safe.
+ */
+export const SWAP_SCRIPT = `
+pid="$1"; target="$2"; staged="$3"; work="$4"; relaunch="$5"
+i=0
+while kill -0 "$pid" 2>/dev/null; do
+  i=$((i + 1))
+  if [ "$i" -gt 600 ]; then rm -rf "$work"; exit 1; fi
+  sleep 0.1
+done
+backup="$target.old-$$"
+if mv "$target" "$backup"; then
+  if mv "$staged" "$target"; then
+    rm -rf "$backup"
+  else
+    mv "$backup" "$target"
+  fi
+fi
+rm -rf "$work"
+if [ "$relaunch" = "1" ]; then open "$target"; fi
+`;
+
 /* ----------------------------------- UI ----------------------------------- */
 
-/** The update line in the app menu and the menu-bar menu. */
-export function updateMenuItem(state: UpdateState): {
+/**
+ * The update line in the app menu and the menu-bar menu. `canInstall` says
+ * whether the app can replace itself (installPlan); "offer" opens the dialog.
+ */
+export function updateMenuItem(
+  state: UpdateState,
+  canInstall = false,
+): {
   label: string;
-  action: "check" | "download" | "none";
+  action: "check" | "offer" | "none";
 } {
+  const version = state.latest?.version ?? "";
   switch (state.status) {
     case "checking":
       return { label: "Checking for Updates…", action: "none" };
+    case "downloading":
+      return {
+        label:
+          `Downloading Taskbook ${version}…` +
+          (state.progress === null
+            ? ""
+            : ` ${Math.floor(state.progress * 100)}%`),
+        action: "none",
+      };
+    case "installing":
+      return { label: `Installing Taskbook ${version}…`, action: "none" };
     case "available":
       return state.latest
         ? {
-            label: `Download Taskbook ${state.latest.version}…`,
-            action: "download",
+            label: `${canInstall ? "Install" : "Download"} Taskbook ${version}…`,
+            action: "offer",
           }
         : { label: "Check for Updates…", action: "check" };
     default:
@@ -358,11 +506,30 @@ export interface UpdateDialog {
   detail: string;
   /** Button labels, first is the default; `actions` matches them by index. */
   buttons: string[];
-  actions: ("download" | "notes" | "releases" | "close")[];
+  actions: ("install" | "download" | "notes" | "releases" | "close")[];
+}
+
+function megabytes(bytes: number | null): string {
+  return bytes ? ` (${Math.round(bytes / 1_000_000)} MB)` : "";
 }
 
 /** What a check from the menu shows when it finishes. */
-export function updateDialog(state: UpdateState): UpdateDialog {
+export function updateDialog(
+  state: UpdateState,
+  canInstall = false,
+): UpdateDialog {
+  if (state.status === "available" && state.latest && canInstall) {
+    return {
+      type: "info",
+      message: `Taskbook ${state.latest.version} is available`,
+      detail:
+        `You have ${state.currentVersion}. Install and Restart downloads it` +
+        `${megabytes(state.latest.install?.size ?? null)}, replaces this copy ` +
+        "of Taskbook and opens the new one. Your data stays where it is.",
+      buttons: ["Install and Restart", "Release Notes", "Later"],
+      actions: ["install", "notes", "close"],
+    };
+  }
   if (state.status === "available" && state.latest) {
     const file = state.latest.downloadName;
     return {

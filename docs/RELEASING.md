@@ -37,6 +37,15 @@ does.
 from the root `package.json` `repository` field (`JabluszkoPL/taskbook`). A
 fork that changes the field updates from its own releases.
 
+**Install and Restart** downloads the release's `Taskbook-<v>-universal-mac.zip`
+(so every release needs it, with that name), checks its size and GitHub's
+sha256 digest, unpacks it with `ditto`, checks the bundle's version and
+ad-hoc signature, then quits; a detached `sh` script (`SWAP_SCRIPT`) waits for
+the old process to end, swaps the bundle in place and opens it. Electron's
+`autoUpdater` is not used: it needs a Developer ID signature. A copy run from
+the disk image, a translocated copy or one in a folder the user cannot write
+opens the `.dmg` in the browser instead.
+
 ## CI on Mikrus
 
 [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs the same checks
