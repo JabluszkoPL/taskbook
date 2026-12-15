@@ -1,25 +1,31 @@
 import { useState } from "react";
-import type { PostponeBy } from "@taskbook/core";
+import type { IsoDate, PostponeBy } from "@taskbook/core";
 import type { TaskView } from "@taskbook/contracts";
+import { useAppData } from "../../lib/appData";
 import { useTaskActions } from "../../lib/taskActions";
 import { Icon } from "../ui/Icon";
 import { Menu } from "../ui/Menu";
 import { DatePickModal } from "./DatePickModal";
 
 /** The quick postpone choices, in menu and button order. */
-export const POSTPONE_CHOICES: { label: string; by: PostponeBy }[] = [
-  { label: "+1 day", by: { days: 1 } },
-  { label: "+1 week", by: { weeks: 1 } },
-  { label: "Next Monday", by: { nextMonday: true } },
-];
+export function postponeChoices(
+  today: IsoDate,
+): { label: string; by: PostponeBy }[] {
+  return [
+    { label: "Today", by: { to: today } },
+    { label: "+1 day", by: { days: 1 } },
+    { label: "+1 week", by: { weeks: 1 } },
+  ];
+}
 
-/** A clock button with +1 day / +1 week / Next Monday / Pick date. */
+/** A clock button with Today / +1 day / +1 week / Pick date. */
 export function PostponeMenu({
   task,
 }: {
   task: Pick<TaskView, "id" | "title" | "dueDate">;
 }) {
   const actions = useTaskActions();
+  const { today } = useAppData();
   const [picking, setPicking] = useState(false);
   return (
     <>
@@ -28,7 +34,7 @@ export function PostponeMenu({
         title="Postpone"
         trigger={<Icon name="clock" size={15} />}
         items={[
-          ...POSTPONE_CHOICES.map((c) => ({
+          ...postponeChoices(today).map((c) => ({
             label: c.label,
             onSelect: () => void actions.postpone(task.id, c.by),
           })),

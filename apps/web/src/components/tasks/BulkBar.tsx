@@ -9,7 +9,7 @@ import { Button } from "../ui/Button";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { DatePickModal } from "./DatePickModal";
-import { POSTPONE_CHOICES } from "./PostponeMenu";
+import { postponeChoices } from "./PostponeMenu";
 
 /**
  * Shown while rows are selected (Cmd/Shift-click): postpone, move, set
@@ -65,7 +65,7 @@ export function BulkBar() {
         className="btn small"
         trigger={<span>Postpone</span>}
         items={[
-          ...POSTPONE_CHOICES.map((c) => ({
+          ...postponeChoices(app.today).map((c) => ({
             label: c.label,
             onSelect: () => void postpone(c.by),
           })),

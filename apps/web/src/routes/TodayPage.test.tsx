@@ -61,43 +61,6 @@ describe("Today", () => {
     ).toBeInTheDocument();
   });
 
-  it("confirms an overdue task done", async () => {
-    const { user, server } = setup();
-    await user.click(
-      await screen.findByRole("button", { name: "Confirm done" }),
-    );
-    await waitFor(() =>
-      expect(server.called("POST /api/tasks/t-old/complete")).toHaveLength(1),
-    );
-  });
-
-  it("closes an overdue task as cancelled", async () => {
-    const { user, server } = setup();
-    const triage = await screen.findByRole("group", {
-      name: 'Triage "Vendor env setup"',
-    });
-    await user.click(within(triage).getByRole("button", { name: "Close" }));
-    await waitFor(() =>
-      expect(server.called("PATCH /api/tasks/t-old")[0]?.body).toEqual({
-        status: "cancelled",
-      }),
-    );
-  });
-
-  it("reschedules an overdue task to a picked day", async () => {
-    const { user, server } = setup();
-    await user.click(await screen.findByRole("button", { name: "Reschedule" }));
-    const dialog = await screen.findByRole("dialog", {
-      name: 'Reschedule "Vendor env setup"',
-    });
-    await user.click(within(dialog).getByRole("button", { name: "Tomorrow" }));
-    await waitFor(() =>
-      expect(server.called("POST /api/tasks/t-old/postpone")[0]?.body).toEqual({
-        to: "2026-12-15",
-      }),
-    );
-  });
-
   it("toggles the focused task done with X", async () => {
     const { user, server } = setup();
     const row = await screen.findByRole("listitem", { name: "Meet art team" });

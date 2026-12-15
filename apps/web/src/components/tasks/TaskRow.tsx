@@ -32,7 +32,7 @@ export interface TaskRowProps {
   showProject?: boolean;
   /** Show the stage name. */
   showStage?: boolean;
-  /** Extra buttons on the right, e.g. overdue triage. */
+  /** Extra buttons on the right. */
   actions?: ReactNode;
   /** Extra menu items, e.g. Move up / Move to stage. */
   menuItems?: MenuItem[];

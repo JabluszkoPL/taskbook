@@ -19,11 +19,12 @@ import { api, errorMessage } from "./api";
 import { useAppData } from "./appData";
 import { shortDate } from "./format";
 
-export function postponeLabel(by: PostponeBy): string {
+export function postponeLabel(by: PostponeBy, today?: IsoDate): string {
   if ("days" in by) return by.days === 1 ? "+1 day" : `+${by.days} days`;
   if ("weeks" in by) return by.weeks === 1 ? "+1 week" : `+${by.weeks} weeks`;
   if ("nextMonday" in by) return "Next Monday";
-  return shortDate(by.to);
+  if (by.to === today) return "Today";
+  return shortDate(by.to, today);
 }
 
 /**
@@ -87,7 +88,7 @@ export function useTaskActions() {
       setStatus: (id: ID, status: TaskStatus) =>
         run(api.updateTask(id, { status })),
       postpone: (id: ID, by: PostponeBy) =>
-        run(api.postpone(id, by), `Postponed: ${postponeLabel(by)}`),
+        run(api.postpone(id, by), `Postponed: ${postponeLabel(by, today)}`),
       setDue: (id: ID, dueDate: IsoDate | null) =>
         run(
           api.updateTask(

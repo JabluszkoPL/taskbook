@@ -110,9 +110,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   `+3d`, `in 2 weeks`, `YYYY-MM-DD`, `DD.MM`, Polish `dziś`, `jutro`,
   `pojutrze`; `📅 YYYY-MM-DD`; time `HH:MM` or `15:00`; URLs -> attachments.
   Show a live preview of what was parsed before saving.
-- **Views** (Planner-style sidebar): Today (first "Overdue - status unknown"
-  with per-row Confirm done / Reschedule / Close, then Today, then the next 7
-  days), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
+- **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
+  then Today, then the next 7 days), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
   person, status, has due, text search; sort), Projects (cards with counts and
   next deadline), Project page, People (person page = their open tasks),
   Templates, History (global activity feed, filter by project / date),

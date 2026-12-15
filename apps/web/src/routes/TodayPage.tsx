@@ -3,7 +3,6 @@ import { api } from "../lib/api";
 import { useAppData } from "../lib/appData";
 import { longDate, plural, weekdayShort, shortDate } from "../lib/format";
 import { useQuery } from "../lib/useQuery";
-import { OverdueActions } from "../components/tasks/OverdueActions";
 import { QuickAdd } from "../components/tasks/QuickAdd";
 import { TaskList, TaskSection } from "../components/tasks/TaskList";
 import { Callout } from "../components/ui/Callout";
@@ -11,7 +10,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Page, PageHeader } from "../components/ui/Page";
 
 /**
- * Today: first what is overdue (status unknown, triage each), then what is
+ * Today: first what is overdue (status unknown), then what is
  * due today, then the next 7 days, then what is waiting on others.
  */
 export function TodayPage() {
@@ -54,15 +53,7 @@ export function TodayPage() {
               count={data.overdue.length}
               tone="danger"
             >
-              <p className="section-hint">
-                Nothing is assumed done. Confirm each one, reschedule it or
-                close it.
-              </p>
-              <TaskList
-                label="Overdue - status unknown"
-                tasks={data.overdue}
-                rowProps={(t) => ({ actions: <OverdueActions task={t} /> })}
-              />
+              <TaskList label="Overdue - status unknown" tasks={data.overdue} />
             </TaskSection>
           )}
           <TaskSection
@@ -80,7 +71,7 @@ export function TodayPage() {
                   title="Nothing due today"
                   message={
                     data.overdue.length
-                      ? "Triage the overdue items above."
+                      ? "Check the overdue items above."
                       : "Enjoy it, or add something."
                   }
                 />

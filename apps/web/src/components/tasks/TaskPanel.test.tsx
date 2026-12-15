@@ -39,15 +39,13 @@ describe("task panel", () => {
     const { user, server } = setup();
     const group = await screen.findByRole("group", { name: "Postpone" });
     await user.click(within(group).getByRole("button", { name: "+1 day" }));
-    await user.click(
-      within(group).getByRole("button", { name: "Next Monday" }),
-    );
+    await user.click(within(group).getByRole("button", { name: "Today" }));
     await waitFor(() =>
       expect(server.called("POST /api/tasks/t1/postpone")).toHaveLength(2),
     );
     expect(
       server.called("POST /api/tasks/t1/postpone").map((c) => c.body),
-    ).toEqual([{ days: 1 }, { nextMonday: true }]);
+    ).toEqual([{ days: 1 }, { to: "2026-12-14" }]);
   });
 
   it("changes status and stage", async () => {
@@ -108,6 +106,35 @@ describe("task panel", () => {
     );
     expect(server.called("POST /api/tasks/t1/attachments")[0]!.body).toEqual({
       text: "https://acme.slack.com/archives/C0C1SBQSPC4/p1796813696961559",
+    });
+  });
+
+  it("turns a link pasted into the title into an attachment", async () => {
+    const { user, server } = setup();
+    const title = await screen.findByRole("textbox", { name: "Title" });
+    await user.click(title);
+    await user.paste("https://docs.google.com/document/d/abc/edit");
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/t1/attachments")[0]?.body).toEqual({
+        text: "https://docs.google.com/document/d/abc/edit",
+      }),
+    );
+    expect(title).toHaveValue("Send the retro form");
+    await user.keyboard("{Enter}");
+    expect(server.called("PATCH /api/tasks/t1")).toHaveLength(0);
+  });
+
+  it("moves a link typed into the title to the attachments", async () => {
+    const { user, server } = setup();
+    const title = await screen.findByRole("textbox", { name: "Title" });
+    await user.type(title, " https://example.com/brief now{Enter}");
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")[0]?.body).toEqual({
+        title: "Send the retro form now",
+      }),
+    );
+    expect(server.called("POST /api/tasks/t1/attachments")[0]?.body).toEqual({
+      text: "https://example.com/brief",
     });
   });
 

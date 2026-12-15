@@ -10,7 +10,7 @@ interface TaskListProps {
   showProject?: boolean;
   showStage?: boolean;
   empty?: ReactNode;
-  /** Per-row extras (overdue triage buttons). */
+  /** Per-row extras (buttons on the right). */
   rowProps?: (task: TaskView) => Partial<TaskRowProps>;
 }
 

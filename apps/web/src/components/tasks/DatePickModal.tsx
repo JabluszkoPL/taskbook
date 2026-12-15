@@ -22,7 +22,7 @@ interface DatePickModalProps {
 
 /**
  * Pick a day: quick choices (weekend-aware) or any date. Used by "Pick
- * date" in the postpone menu and by "Reschedule" on overdue rows.
+ * date" in the postpone menu.
  */
 export function DatePickModal({
   open,

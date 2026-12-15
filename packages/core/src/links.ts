@@ -234,6 +234,23 @@ export function findUrls(text: string): FoundUrl[] {
   return out;
 }
 
+/**
+ * Splits the links out of free text: every URL that makes an attachment
+ * (see {@link detectAttachment}) is cut out, and the rest has its whitespace
+ * collapsed. A task title pasted with a link keeps the words and the link
+ * becomes an attachment.
+ */
+export function takeLinks(text: string): { text: string; urls: string[] } {
+  const urls: string[] = [];
+  let rest = text;
+  for (const found of findUrls(text).reverse()) {
+    if (!detectAttachment(found.url)) continue;
+    urls.unshift(found.url);
+    rest = `${rest.slice(0, found.start)} ${rest.slice(found.end)}`;
+  }
+  return { text: rest.replace(/\s+/g, " ").trim(), urls };
+}
+
 function countOf(s: string, ch: string): number {
   let n = 0;
   for (const c of s) if (c === ch) n++;

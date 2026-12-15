@@ -7,6 +7,7 @@ import {
   urlScheme,
   normalizeAttachment,
   sameAttachment,
+  takeLinks,
 } from "./links";
 
 describe("detectAttachment", () => {
@@ -148,6 +149,28 @@ describe("findUrls", () => {
   it("reports positions", () => {
     const [u] = findUrls("go https://a.com now");
     expect(u).toEqual({ url: "https://a.com", start: 3, end: 16 });
+  });
+});
+
+describe("takeLinks", () => {
+  it("cuts the links out and keeps the words", () => {
+    expect(
+      takeLinks("Write to Economy in https://docs.google.com/d/abc, today"),
+    ).toEqual({
+      text: "Write to Economy in , today",
+      urls: ["https://docs.google.com/d/abc"],
+    });
+  });
+
+  it("returns empty text for a bare link and nothing for plain text", () => {
+    expect(takeLinks(" https://a.com/x ")).toEqual({
+      text: "",
+      urls: ["https://a.com/x"],
+    });
+    expect(takeLinks("Plan  the launch")).toEqual({
+      text: "Plan the launch",
+      urls: [],
+    });
   });
 });
 

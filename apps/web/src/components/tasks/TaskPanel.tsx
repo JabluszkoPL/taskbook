@@ -15,6 +15,7 @@ import {
   detectAttachment,
   isClosed,
   isoWeekday,
+  takeLinks,
   TASK_STATUSES,
   type ID,
 } from "@taskbook/core";
@@ -23,6 +24,7 @@ import { projectLabel, useAppData } from "../../lib/appData";
 import { isEditable } from "../../lib/dom";
 import {
   formatInstant,
+  plural,
   relativeTime,
   shortDate,
   STATUS_LABEL,
@@ -47,7 +49,7 @@ import { DueBadge, previousDate, TaskCheck } from "./bits";
 import { DatePickModal } from "./DatePickModal";
 import { MentionTextarea } from "./MentionTextarea";
 import { PeopleField } from "./PeopleField";
-import { POSTPONE_CHOICES } from "./PostponeMenu";
+import { postponeChoices } from "./PostponeMenu";
 import { QuickAdd } from "./QuickAdd";
 import { RecurrenceField } from "./RecurrenceField";
 
@@ -217,6 +219,29 @@ function TaskDetailView({
   const update = (req: UpdateTaskRequest) =>
     act.run(api.updateTask(task.id, req));
 
+  // Links in the title (pasted or typed) become attachments.
+  const addLinks = (urls: string[]) => {
+    if (!urls.length) return;
+    void act.run(
+      Promise.all(urls.map((text) => api.addAttachment(task.id, { text }))),
+      urls.length === 1 ? "Link added" : `${plural(urls.length, "link")} added`,
+    );
+  };
+  const pasteIntoTitle = (e: ClipboardEvent<HTMLTextAreaElement>) => {
+    const { text, urls } = takeLinks(e.clipboardData.getData("text/plain"));
+    if (!urls.length) return;
+    e.preventDefault();
+    addLinks(urls);
+    if (!text) return;
+    const el = e.currentTarget;
+    const start = el.selectionStart;
+    const caret = start + text.length;
+    title.setDraft(
+      el.value.slice(0, start) + text + el.value.slice(el.selectionEnd),
+    );
+    requestAnimationFrame(() => el.setSelectionRange(caret, caret));
+  };
+
   const cancelTitle = useRef(false);
   const commitTitle = () => {
     title.setEditing(false);
@@ -224,9 +249,10 @@ function TaskDetailView({
       cancelTitle.current = false;
       return;
     }
-    const t = title.draft.replace(/\s+/g, " ").trim();
-    if (!t) title.setDraft(task.title);
-    else if (t !== task.title) void update({ title: t });
+    const { text: t, urls } = takeLinks(title.draft);
+    addLinks(urls);
+    title.setDraft(t || task.title);
+    if (t && t !== task.title) void update({ title: t });
   };
   const commitNotes = () => {
     notes.setEditing(false);
@@ -239,24 +265,32 @@ function TaskDetailView({
   const titleEditing = title.editing;
   const notesEditing = notes.editing;
   useEffect(() => {
-    const pendingChanges = (): UpdateTaskRequest | null => {
+    // Closing the window cannot add attachments, so links stay in the title.
+    const pendingChanges = (withLinks: boolean): UpdateTaskRequest | null => {
       const { task: t, title: tt, notes: nn } = latest.current;
       const req: UpdateTaskRequest = {};
-      const cleanTitle = tt.replace(/\s+/g, " ").trim();
+      const cleanTitle = withLinks
+        ? tt.replace(/\s+/g, " ").trim()
+        : takeLinks(tt).text;
       if (titleEditing.current && cleanTitle && cleanTitle !== t.title)
         req.title = cleanTitle;
       if (notesEditing.current && nn !== t.notes) req.notes = nn;
       return Object.keys(req).length ? req : null;
     };
+    const pendingLinks = () =>
+      titleEditing.current ? takeLinks(latest.current.title).urls : [];
     const onUnload = () => {
-      const req = pendingChanges();
+      const req = pendingChanges(true);
       if (req) api.updateTaskOnUnload(latest.current.task.id, req);
     };
     window.addEventListener("beforeunload", onUnload);
     return () => {
       window.removeEventListener("beforeunload", onUnload);
-      const req = pendingChanges();
-      if (req) void api.updateTask(latest.current.task.id, req).catch(() => {});
+      const req = pendingChanges(false);
+      const taskId = latest.current.task.id;
+      if (req) void api.updateTask(taskId, req).catch(() => {});
+      for (const text of pendingLinks())
+        void api.addAttachment(taskId, { text }).catch(() => {});
     };
   }, [titleEditing, notesEditing]);
 
@@ -330,6 +364,7 @@ function TaskDetailView({
             value={title.draft}
             onFocus={() => title.setEditing(true)}
             onChange={(e) => title.setDraft(e.target.value)}
+            onPaste={pasteIntoTitle}
             onBlur={commitTitle}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -402,7 +437,7 @@ function TaskDetailView({
             </div>
             {!closed && (
               <div className="postpone-row" role="group" aria-label="Postpone">
-                {POSTPONE_CHOICES.map((c) => (
+                {postponeChoices(app.today).map((c) => (
                   <Button
                     key={c.label}
                     small

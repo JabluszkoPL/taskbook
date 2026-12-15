@@ -145,7 +145,7 @@ export function AppShell() {
   return (
     <>
       <TitleBar />
-      <div className={"app-shell" + (taskId ? " with-panel" : "")}>
+      <div className="app-shell">
         <Sidebar
           onNewTask={() => setQuickOpen(true)}
           onSearch={() => setPaletteOpen(true)}
