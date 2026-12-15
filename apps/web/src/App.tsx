@@ -8,7 +8,6 @@ import { AppDataProvider } from "./lib/appData";
 import { SelectionProvider } from "./lib/selection";
 import { AllTasksPage } from "./routes/AllTasksPage";
 import { HistoryPage } from "./routes/HistoryPage";
-import { NotificationsPage } from "./routes/NotificationsPage";
 import { PeoplePage, PersonPage } from "./routes/PeoplePage";
 import { ProjectPage } from "./routes/ProjectPage";
 import { ProjectsPage } from "./routes/ProjectsPage";
@@ -33,7 +32,6 @@ export function AppRoutes() {
         <Route path="templates" element={<TemplatesPage />} />
         <Route path="templates/:id" element={<TemplatePage />} />
         <Route path="history" element={<HistoryPage />} />
-        <Route path="notifications" element={<NotificationsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/:section" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

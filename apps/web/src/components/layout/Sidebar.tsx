@@ -23,7 +23,7 @@ interface SidebarProps {
 
 /**
  * Navigation, Planner-style: brand, New task and Search, the views, the
- * projects list (collapsible), and at the bottom notifications and settings.
+ * projects list (collapsible), and settings at the bottom.
  */
 export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
   const { pathname } = useLocation();
@@ -205,22 +205,6 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
       <div className="sidebar-spacer" />
 
       <div className="sidebar-footer">
-        <NavLink
-          to="/notifications"
-          icon="bell"
-          label="Notifications"
-          active={pathname === "/notifications"}
-          small
-        >
-          {app.unread > 0 && (
-            <span
-              className="sidebar-count accent"
-              aria-label={`${app.unread} unread`}
-            >
-              {app.unread}
-            </span>
-          )}
-        </NavLink>
         <NavLink
           to="/settings"
           icon="settings"

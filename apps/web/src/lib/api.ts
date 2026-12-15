@@ -31,7 +31,6 @@ import type {
   ImportReport,
   McpInfo,
   MoveTaskRequest,
-  NotificationList,
   PersonDetail,
   PersonView,
   PostponeRequest,
@@ -252,14 +251,8 @@ export const api = {
   /* history and notifications */
   history: (query: HistoryQuery = {}) =>
     get<HistoryPage>("/api/history", { ...query }),
-  notifications: (query: { unread?: boolean; limit?: number } = {}) =>
-    get<NotificationList>("/api/notifications", query),
   markRead: (id: ID) =>
     post<void>(`/api/notifications/${enc(id)}/read`, undefined, [
-      "notifications",
-    ]),
-  markAllRead: () =>
-    post<{ marked: number }>("/api/notifications/read-all", undefined, [
       "notifications",
     ]),
 

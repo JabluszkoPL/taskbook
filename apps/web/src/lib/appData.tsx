@@ -1,6 +1,6 @@
 /**
  * The app-wide data every screen needs: projects (with stages and counts),
- * people, template summaries, settings, today's date and the unread count.
+ * people, template summaries, settings and today's date.
  * Loaded from `GET /api/bootstrap` and kept fresh by lib/live.ts.
  */
 import {
@@ -37,7 +37,6 @@ export interface AppData {
   people: PersonView[];
   templates: TemplateSummary[];
   settings: Settings;
-  unread: number;
   project(id: ID | null | undefined): ProjectView | undefined;
   person(id: ID): PersonView | undefined;
   stage(id: ID | null | undefined): Stage | undefined;
@@ -67,7 +66,6 @@ export function buildAppData(
     people: boot.people,
     templates: boot.templates,
     settings: boot.settings,
-    unread: boot.unreadNotifications,
     project: (id) => (id ? projectMap.get(id) : undefined),
     person: (id) => personMap.get(id),
     stage: (id) => (id ? stageMap.get(id) : undefined),

@@ -100,7 +100,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   Beta, Release) that can be deleted.
 - **Notification**: stored rows (id, task, kind `due` / `reminder` /
   `overdue_digest` / `daily_digest`, title, body, fireAt, deliveredAt, readAt)
-  so restarts never duplicate and the app has an in-app notification centre.
+  so restarts never duplicate. They reach the user only as system
+  notifications (native in the Mac app, browser ones otherwise).
 
 ## Features
 
