@@ -10,7 +10,8 @@ import {
   startTaskDrag,
   upperHalf,
 } from "../../lib/dnd";
-import { useLingeringEntries } from "../../lib/lingering";
+import { useAppData } from "../../lib/appData";
+import { useLingeringDay, useLingeringEntries } from "../../lib/lingering";
 import { useTaskActions } from "../../lib/taskActions";
 import { QuickAdd } from "../tasks/QuickAdd";
 import { TaskRow } from "../tasks/TaskRow";
@@ -100,6 +101,7 @@ export function ProjectList({
   const act = useTaskActions();
   const [showDone, setShowDone] = useState(false);
   const live = useLingeringEntries();
+  useLingeringDay(useAppData().today);
   const [collapsed, toggle, setAll] = useCollapsed(project.id);
   const [over, setOver] = useState<{
     group: string;

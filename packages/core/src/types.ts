@@ -320,12 +320,24 @@ export interface McpSettings {
   allowWrites: boolean;
 }
 
+/**
+ * What a list does with a task the user just marked done there:
+ * `countdown` keeps the row for 10 s with a countdown, then collapses it;
+ * `untilTomorrow` keeps it, checked, until the day changes.
+ */
+export type DoneTasksMode = "countdown" | "untilTomorrow";
+export const DONE_TASKS_MODES: readonly DoneTasksMode[] = [
+  "countdown",
+  "untilTomorrow",
+];
+
 /** Everything the user can change in Settings, except the MCP token. */
 export interface Settings {
   appearance: Appearance;
   notifications: NotificationSettings;
   openAtLogin: boolean;
   mcp: McpSettings;
+  doneTasks: DoneTasksMode;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -339,6 +351,7 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   openAtLogin: false,
   mcp: { enabled: true, allowWrites: true },
+  doneTasks: "countdown",
 };
 
 /** Default due time used for reminders when a task has a date but no time. */

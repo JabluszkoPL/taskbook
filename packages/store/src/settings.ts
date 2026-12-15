@@ -7,8 +7,10 @@
 import type { SettingsPatch } from "@taskbook/contracts";
 import {
   DEFAULT_SETTINGS,
+  DONE_TASKS_MODES,
   isClockTime,
   type Appearance,
+  type DoneTasksMode,
   type Settings,
 } from "@taskbook/core";
 import { badRequest } from "./context";
@@ -69,6 +71,11 @@ export function applySettingsPatch(
         break;
       case "openAtLogin":
         next.openAtLogin = bool(value, "openAtLogin");
+        break;
+      case "doneTasks":
+        if (!DONE_TASKS_MODES.includes(value as DoneTasksMode))
+          throw badRequest("doneTasks must be countdown or untilTomorrow.");
+        next.doneTasks = value as DoneTasksMode;
         break;
       case "notifications": {
         if (typeof value !== "object" || value === null)

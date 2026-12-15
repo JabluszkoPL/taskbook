@@ -60,7 +60,8 @@ export function doneMessage(
 export function useTaskActions() {
   const toast = useToast();
   const confirm = useConfirm();
-  const { today } = useAppData();
+  const { today, settings } = useAppData();
+  const mode = settings.doneTasks;
   return useMemo(() => {
     const run = async <T>(p: Promise<T>, ok?: string): Promise<T | null> => {
       try {
@@ -74,16 +75,22 @@ export function useTaskActions() {
     };
     /** A task just marked done here stays in its lists for a while. */
     const linger = (task: TaskView | null) => {
-      if (task?.status === "done") lingering.add(task);
+      if (task?.status === "done") lingering.add(task, mode, today);
+      return task;
+    };
+    /** Reopened here: a lingering row stays put, now as an open task. */
+    const reopen = async (id: ID, p: Promise<TaskView>) => {
+      lingering.reopen(id);
+      const task = await run(p);
+      if (task) lingering.reopen(id, task);
+      else lingering.forget(id);
       return task;
     };
     return {
       run,
       toggleDone: async (task: Pick<TaskView, "id" | "status">) => {
-        if (isClosed(task.status)) {
-          lingering.forget(task.id);
-          return run(api.reopenTask(task.id));
-        }
+        if (isClosed(task.status))
+          return reopen(task.id, api.reopenTask(task.id));
         const done = linger(await run(api.completeTask(task.id)));
         const message = done && doneMessage(done, today);
         if (message) toast(message);
@@ -95,8 +102,12 @@ export function useTaskActions() {
         return done;
       },
       setStatus: async (id: ID, status: TaskStatus) => {
-        if (status !== "done") lingering.forget(id);
-        return linger(await run(api.updateTask(id, { status })));
+        if (status === "done")
+          return linger(await run(api.updateTask(id, { status })));
+        if (!isClosed(status))
+          return reopen(id, api.updateTask(id, { status }));
+        lingering.forget(id);
+        return run(api.updateTask(id, { status }));
       },
       postpone: (id: ID, by: PostponeBy) =>
         run(api.postpone(id, by), `Postponed: ${postponeLabel(by, today)}`),
@@ -129,5 +140,5 @@ export function useTaskActions() {
         return (await run(api.deleteTask(task.id), "Task deleted")) !== null;
       },
     };
-  }, [toast, confirm, today]);
+  }, [toast, confirm, today, mode]);
 }

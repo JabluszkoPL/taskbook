@@ -25,8 +25,8 @@ export function TodayPage() {
   );
 
   // Sections that hide when empty stay while a task completed here lingers.
-  const overdue = useWithLingering(data?.overdue ?? NONE);
-  const waiting = useWithLingering(data?.waiting ?? NONE);
+  const overdue = useWithLingering(data?.overdue ?? NONE, "today:overdue");
+  const waiting = useWithLingering(data?.waiting ?? NONE, "today:waiting");
   const upcomingCount =
     data?.upcoming.reduce((n, d) => n + d.tasks.length, 0) ?? 0;
 

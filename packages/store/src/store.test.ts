@@ -1079,6 +1079,16 @@ describe("settings and notifications", () => {
     ).toThrow(/token/);
   });
 
+  it("keeps done tasks for a countdown unless told to keep them all day", () => {
+    expect(store.settings().doneTasks).toBe("countdown");
+    store.updateSettings({ doneTasks: "untilTomorrow" });
+    expect(store.settings().doneTasks).toBe("untilTomorrow");
+    expect(() =>
+      store.updateSettings({ doneTasks: "forever" } as never),
+    ).toThrow(/doneTasks must be countdown or untilTomorrow/);
+    expect(store.settings().doneTasks).toBe("untilTomorrow");
+  });
+
   it("never stores the same notification twice", () => {
     const n = {
       taskId: "t1",

@@ -1,5 +1,9 @@
 import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
   useState,
+  type CSSProperties,
   type HTMLAttributes,
   type KeyboardEvent,
   type ReactNode,
@@ -9,7 +13,7 @@ import { isClosed, type TaskStatus } from "@taskbook/core";
 import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { focusSiblingRow } from "../../lib/dom";
-import { lingering, useLingeringEntry } from "../../lib/lingering";
+import { LINGER_MS, secondsLeft, useLingeringEntry } from "../../lib/lingering";
 import { STATUS_LABEL } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
 import { useSelection } from "../../lib/selection";
@@ -77,6 +81,16 @@ export function TaskRow({
   const stage = app.stage(task.stageId);
   const selected = selection.has(task.id);
   const linger = useLingeringEntry(task.id);
+  const phase = linger?.phase;
+  const rowRef = useRef<HTMLLIElement>(null);
+  // Collapsing animates from the row's measured height down to nothing.
+  const [collapseFrom, setCollapseFrom] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    setCollapseFrom(
+      phase === "leaving" ? (rowRef.current?.offsetHeight ?? 0) : null,
+    );
+  }, [phase]);
+  const leaving = phase === "leaving" && collapseFrom !== null;
 
   const commitRename = () => {
     setRenaming(false);
@@ -132,12 +146,14 @@ export function TaskRow({
 
   return (
     <li
+      ref={rowRef}
       className={
         "task-row" +
         (closed ? " closed" : "") +
         (task.recurrence ? " repeating" : "") +
-        (linger ? " lingering" : "") +
-        (linger?.leaving ? " leaving" : "") +
+        (phase && phase !== "reopened" ? " lingering" : "") +
+        (phase === "counting" ? " counting" : "") +
+        (leaving ? " leaving" : "") +
         (selected ? " selected" : "") +
         (openId === task.id ? " open" : "") +
         (dropIndicator ? ` drop-${dropIndicator}` : "")
@@ -159,10 +175,16 @@ export function TaskRow({
         openTask(task.id);
       }}
       onKeyDown={onKeyDown}
-      onMouseEnter={() => lingering.hover(task.id, true)}
-      onMouseLeave={() => lingering.hover(task.id, false)}
+      style={
+        leaving
+          ? ({ "--row-h": `${collapseFrom}px` } as CSSProperties)
+          : undefined
+      }
       {...dragProps}
     >
+      {phase === "counting" && linger?.endsAt != null && (
+        <LingerBar key={linger.endsAt} endsAt={linger.endsAt} />
+      )}
       {dragProps?.draggable && (
         <span className="drag-handle" aria-hidden="true" title="Drag to move">
           <Icon name="grip" size={14} />
@@ -245,6 +267,9 @@ export function TaskRow({
         </span>
       </div>
       <div className="task-side">
+        {phase === "counting" && linger?.endsAt != null && (
+          <LingerCountdown endsAt={linger.endsAt} />
+        )}
         <DueBadge date={task.dueDate} time={task.dueTime} closed={closed} />
         <PeopleAvatars ids={task.personIds} />
       </div>
@@ -254,5 +279,38 @@ export function TaskRow({
         <Menu label={`More actions for "${task.title}"`} items={items} />
       </div>
     </li>
+  );
+}
+
+/**
+ * The highlight behind a row counting down: it shrinks from the right over
+ * LINGER_MS. A row shown again mid-countdown starts it part-way through.
+ */
+function LingerBar({ endsAt }: { endsAt: number }) {
+  const [style] = useState<CSSProperties>(() => ({
+    animationDuration: `${LINGER_MS}ms`,
+    animationDelay: `${Math.min(0, endsAt - Date.now() - LINGER_MS)}ms`,
+  }));
+  return <span className="task-linger-bar" aria-hidden="true" style={style} />;
+}
+
+/** The seconds left before a done row leaves its list. */
+function LingerCountdown({ endsAt }: { endsAt: number }) {
+  const [left, setLeft] = useState(() => secondsLeft(endsAt));
+  useEffect(() => {
+    const tick = () => setLeft(secondsLeft(endsAt));
+    tick();
+    const t = setInterval(tick, 250);
+    return () => clearInterval(t);
+  }, [endsAt]);
+  return (
+    <span
+      className="task-countdown"
+      role="timer"
+      title={`Done. Hides in ${left} s; reopen it to keep it`}
+      aria-label={`Hides in ${left} seconds`}
+    >
+      {left}s
+    </span>
   );
 }

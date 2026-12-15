@@ -949,7 +949,9 @@ textarea.title-input.closed {
 }
 
 /* --- completing: the check pops, sparkles fly, the row lingers ---
-   Timings match BURST_MS (bits.tsx) and LEAVE_MS (lib/lingering.ts). */
+   Timings match BURST_MS (bits.tsx), LINGER_MS (set inline on the bar) and
+   LEAVE_MS (lib/lingering.ts): the row counts down 10 s under a highlight
+   that shrinks right to left, then collapses upward over 2 s. */
 .task-check {
   position: relative;
 }
@@ -996,14 +998,39 @@ textarea.title-input.closed {
   text-decoration-color: var(--muted);
   animation: title-strike 500ms ease-out;
 }
-.task-row.lingering {
-  transition:
-    opacity 400ms ease,
-    transform 400ms ease;
+.task-row.counting {
+  isolation: isolate;
+}
+.task-linger-bar {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--ok-bg);
+  pointer-events: none;
+  animation-name: linger-bar;
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+.task-countdown {
+  min-width: 2.4em;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  color: var(--ok);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 .task-row.leaving {
-  opacity: 0;
-  transform: translateX(8px);
+  overflow: hidden;
+  min-height: 0;
+  pointer-events: none;
+  animation: row-collapse 2000ms cubic-bezier(0.45, 0, 0.55, 1) forwards;
+}
+.task-row.leaving + .task-row {
+  border-top-color: transparent;
 }
 @keyframes check-pop {
   0% {
@@ -1050,6 +1077,30 @@ textarea.title-input.closed {
     opacity: 0;
   }
 }
+@keyframes linger-bar {
+  from {
+    clip-path: inset(0 0 0 0);
+  }
+  to {
+    clip-path: inset(0 100% 0 0);
+  }
+}
+@keyframes row-collapse {
+  from {
+    height: var(--row-h);
+  }
+  to {
+    height: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+    opacity: 0;
+  }
+}
+@keyframes row-fade {
+  to {
+    opacity: 0;
+  }
+}
 @keyframes title-strike {
   from {
     text-decoration-color: transparent;
@@ -1064,7 +1115,12 @@ textarea.title-input.closed {
   .task-sparkles {
     display: none;
   }
+  /* No moving bar: a still highlight, and the countdown says the rest. */
+  .task-linger-bar {
+    animation: none;
+  }
+  /* No collapse: the row fades where it is, then the list closes up. */
   .task-row.leaving {
-    transform: none;
+    animation: row-fade 2000ms linear forwards;
   }
 }

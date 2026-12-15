@@ -1,31 +1,59 @@
 /**
- * Tasks completed on this page in the last moments. A list keeps such a row
- * where it was, checked, instead of dropping it on the next refetch: the
- * row stays until LINGER_MS pass with the pointer off it (hovering holds
- * it), then fades out over LEAVE_MS.
+ * Tasks marked done on this page. A list keeps such a row where it was,
+ * checked, instead of dropping it on the next refetch. What happens next
+ * follows the `doneTasks` setting:
+ *
+ * - `countdown` (default): the row counts down LINGER_MS from the moment it
+ *   was marked done, with a shrinking highlight and the seconds left, then
+ *   collapses over LEAVE_MS and is gone. Hovering does not pause it: the
+ *   pointer is on the row right after the click.
+ * - `untilTomorrow`: the row stays until the app's day changes.
+ *
+ * Reopening a lingering task stops its clock and keeps the row in place, as
+ * an open task, until the list's own data has it back (REOPENED_MS at most).
  */
-import { useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { TaskView } from "@taskbook/contracts";
-import type { ID } from "@taskbook/core";
+import type { DoneTasksMode, ID, IsoDate } from "@taskbook/core";
+import { useAppData } from "./appData";
 
-export const LINGER_MS = 30_000;
-export const LEAVE_MS = 400;
+export const LINGER_MS = 10_000;
+export const LEAVE_MS = 2_000;
+export const REOPENED_MS = 5_000;
+
+export type LingerPhase =
+  /** Done, counting down to `endsAt`. */
+  | "counting"
+  /** Collapsing: removed LEAVE_MS later. */
+  | "leaving"
+  /** Done, kept until the day changes. */
+  | "kept"
+  /** Reopened: shown as an open task until the list's data has it. */
+  | "reopened";
 
 export interface Lingering {
-  /** The task as completing returned it. */
+  /** The task as completing (or reopening) returned it. */
   task: TaskView;
-  /** Fading out: removed LEAVE_MS later. */
-  leaving: boolean;
+  phase: LingerPhase;
+  /** `counting`: when the row starts to leave, in epoch ms. */
+  endsAt: number | null;
+  /** The app's day it was marked done on. */
+  day: IsoDate;
 }
 
 let entries: ReadonlyMap<ID, Lingering> = new Map();
 const timers = new Map<ID, ReturnType<typeof setTimeout>>();
-const hovered = new Set<ID>();
 const listeners = new Set<() => void>();
+/** What each list showed last, so a list mounted again puts rows back. */
+const shown = new Map<string, readonly TaskView[]>();
 
 function set(next: Map<ID, Lingering>): void {
   entries = next;
   for (const l of listeners) l();
+}
+
+function put(id: ID, e: Lingering): void {
+  set(new Map(entries).set(id, e));
 }
 
 function clearTimer(id: ID): void {
@@ -34,44 +62,65 @@ function clearTimer(id: ID): void {
   timers.delete(id);
 }
 
-function schedule(id: ID): void {
+function after(id: ID, ms: number, fn: () => void): void {
   clearTimer(id);
   timers.set(
     id,
     setTimeout(() => {
-      const e = entries.get(id);
-      if (!e) return;
-      set(new Map(entries).set(id, { ...e, leaving: true }));
-      timers.set(
-        id,
-        setTimeout(() => forget(id), LEAVE_MS),
-      );
-    }, LINGER_MS),
+      timers.delete(id);
+      fn();
+    }, ms),
   );
 }
 
+function leave(id: ID): void {
+  const e = entries.get(id);
+  if (!e || e.phase !== "counting") return;
+  put(id, { ...e, phase: "leaving", endsAt: null });
+  after(id, LEAVE_MS, () => forget(id));
+}
+
 export const lingering = {
-  /** A task this page just completed: keep it in its lists for a while. */
-  add(task: TaskView): void {
-    set(new Map(entries).set(task.id, { task, leaving: false }));
-    if (!hovered.has(task.id)) schedule(task.id);
+  /** A task this page just marked done: keep it in its lists for a while. */
+  add(task: TaskView, mode: DoneTasksMode, today: IsoDate): void {
+    if (mode === "untilTomorrow") {
+      clearTimer(task.id);
+      put(task.id, { task, phase: "kept", endsAt: null, day: today });
+      return;
+    }
+    put(task.id, {
+      task,
+      phase: "counting",
+      endsAt: Date.now() + LINGER_MS,
+      day: today,
+    });
+    after(task.id, LINGER_MS, () => leave(task.id));
   },
 
-  /** The pointer entered or left a task row: hold or restart the clock. */
-  hover(id: ID, over: boolean): void {
-    if (over) hovered.add(id);
-    else hovered.delete(id);
+  /**
+   * Reopening (or another open status) was asked for: stop the clock and
+   * keep the row in place. Pass the task once the host returns it.
+   */
+  reopen(id: ID, task?: TaskView): void {
     const e = entries.get(id);
     if (!e) return;
-    if (over) {
-      clearTimer(id);
-      if (e.leaving) set(new Map(entries).set(id, { ...e, leaving: false }));
-    } else {
-      schedule(id);
-    }
+    put(id, { ...e, task: task ?? e.task, phase: "reopened", endsAt: null });
+    after(id, REOPENED_MS, () => forget(id));
   },
 
-  /** Reopened or deleted: the list's own data decides again. */
+  /** The app's day is `today`: rows kept from an earlier day go. */
+  newDay(today: IsoDate): void {
+    const stale = [...entries.values()].filter((e) => e.day < today);
+    if (!stale.length) return;
+    const next = new Map(entries);
+    for (const e of stale) {
+      clearTimer(e.task.id);
+      next.delete(e.task.id);
+    }
+    set(next);
+  },
+
+  /** Deleted, or reopening failed: the list's own data decides again. */
   forget,
 
   get(id: ID): Lingering | undefined {
@@ -80,8 +129,8 @@ export const lingering = {
 
   /** Tests: drop everything. */
   reset(): void {
-    for (const id of timers.keys()) clearTimer(id);
-    hovered.clear();
+    for (const id of [...timers.keys()]) clearTimer(id);
+    shown.clear();
     set(new Map());
   },
 };
@@ -111,6 +160,16 @@ export function useLingeringEntry(id: ID): Lingering | undefined {
   return useLingeringEntries().get(id);
 }
 
+/** Drops rows kept from an earlier day once the app's day changes. */
+export function useLingeringDay(today: IsoDate): void {
+  useEffect(() => lingering.newDay(today), [today]);
+}
+
+/** Whole seconds left before a counting row leaves (at least 1). */
+export function secondsLeft(endsAt: number, now = Date.now()): number {
+  return Math.max(1, Math.ceil((endsAt - now) / 1000));
+}
+
 /**
  * `tasks` plus the lingering tasks this list showed last time and its data
  * no longer has, each back at the place it had. Pure, for tests.
@@ -130,14 +189,24 @@ export function mergeLingering(
   return out;
 }
 
-/** A list's tasks with its just-completed ones kept in place. */
-export function useWithLingering(tasks: readonly TaskView[]): TaskView[] {
+/**
+ * A list's tasks with its just-completed ones kept in place. `key` names
+ * the list, so the rows come back when it is shown again (another page and
+ * back).
+ */
+export function useWithLingering(
+  tasks: readonly TaskView[],
+  key?: string,
+): TaskView[] {
   const live = useLingeringEntries();
-  const previous = useRef<readonly TaskView[]>([]);
+  useLingeringDay(useAppData().today);
+  const previous = useRef<readonly TaskView[] | null>(null);
+  previous.current ??= (key !== undefined && shown.get(key)) || [];
   const merged = useMemo(
-    () => mergeLingering(tasks, previous.current, live),
+    () => mergeLingering(tasks, previous.current ?? [], live),
     [tasks, live],
   );
   previous.current = merged;
+  if (key !== undefined) shown.set(key, merged);
   return merged;
 }

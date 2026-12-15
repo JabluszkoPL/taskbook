@@ -166,7 +166,7 @@ was set does not fire; other edits (notes, title) don't affect it. Quiet weekend
 
 | Method | Path              | Body             | Returns     | Notes                                                                                         |
 | ------ | ----------------- | ---------------- | ----------- | --------------------------------------------------------------------------------------------- |
-| GET    | `/api/settings`   |                  | `Settings`  | `appearance`, `notifications {due, reminder, digest, digestTime, quietWeekends}`, `openAtLogin`, `mcp {enabled, allowWrites}` |
+| GET    | `/api/settings`   |                  | `Settings`  | `appearance`, `notifications {due, reminder, digest, digestTime, quietWeekends}`, `openAtLogin`, `mcp {enabled, allowWrites}`, `doneTasks` (`countdown` \| `untilTomorrow`) |
 | PATCH  | `/api/settings`   | `SettingsPatch`  | `Settings`  | partial, nested objects merged; unknown keys refused                                          |
 | GET    | `/api/mcp`        |                  | `McpInfo`   | `enabled`, `allowWrites`, `url`, `token`, and `setup.{claudeCode, codex, json}` ready to copy |
 | POST   | `/api/mcp/token`  |                  | `McpInfo`   | New token: clients with the old one are locked out                                            |

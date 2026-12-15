@@ -1,6 +1,10 @@
 import { useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import type { Appearance, NotificationSettings } from "@taskbook/core";
+import type {
+  Appearance,
+  DoneTasksMode,
+  NotificationSettings,
+} from "@taskbook/core";
 import { api } from "../lib/api";
 import { useAppData } from "../lib/appData";
 import { hostBridge, setOpenAtLogin } from "../lib/hostBridge";
@@ -121,6 +125,29 @@ function GeneralSection() {
               ),
               ariaLabel: "Dark",
             },
+          ]}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Done tasks"
+        hint={
+          <p className="settings-hint">
+            {app.settings.doneTasks === "countdown"
+              ? "A task you mark done stays in its list for 10 seconds, with a countdown, then slides away."
+              : "A task you mark done stays in its list, checked, until midnight."}
+          </p>
+        }
+      >
+        <Segmented<DoneTasksMode>
+          label="Done tasks"
+          size="sm"
+          value={app.settings.doneTasks}
+          onChange={(doneTasks) =>
+            void act.run(api.patchSettings({ doneTasks }))
+          }
+          options={[
+            { value: "countdown", label: "Hide after 10 s" },
+            { value: "untilTomorrow", label: "Keep until tomorrow" },
           ]}
         />
       </SettingsRow>

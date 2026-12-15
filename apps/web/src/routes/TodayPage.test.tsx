@@ -1,6 +1,8 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import { DEFAULT_SETTINGS } from "@taskbook/core";
+import { LEAVE_MS, LINGER_MS } from "../lib/lingering";
 import { renderApp } from "../test/render";
-import { task, TODAY } from "../test/fixtures";
+import { bootstrap, task, TODAY } from "../test/fixtures";
 
 const OLD = task({
   id: "t-old",
@@ -149,6 +151,134 @@ describe("completing on Today", () => {
       name: "Vendor env setup",
     });
     expect(row).toHaveClass("lingering", "closed");
+    expect(row).not.toHaveClass("leaving");
+  });
+});
+
+describe("a done row on Today", () => {
+  beforeEach(() => {
+    // Timers fake too (setup.ts fakes only Date), still moving on their own
+    // so user-event works.
+    vi.useRealTimers();
+    vi.useFakeTimers({
+      now: new Date("2026-12-14T10:00:00Z"),
+      shouldAdvanceTime: true,
+      toFake: [
+        "Date",
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+      ],
+    });
+  });
+
+  /** Today with OLD overdue; completing drops it from the agenda. */
+  function completing(settings = DEFAULT_SETTINGS) {
+    let status: "todo" | "done" = "todo";
+    const out = renderApp(
+      "/",
+      {
+        "GET /api/agenda": () => ({
+          today: TODAY,
+          overdue: status === "done" ? [] : [OLD],
+          dueToday: [NOW],
+          upcoming: [],
+          waiting: [],
+          days: 7,
+        }),
+        "POST /api/tasks/:id/complete": () => {
+          status = "done";
+          return { ...OLD, status };
+        },
+        "POST /api/tasks/:id/reopen": () => {
+          status = "todo";
+          return OLD;
+        },
+      },
+      bootstrap({ settings }),
+    );
+    return out;
+  }
+
+  const overdueRow = () =>
+    within(
+      screen.getByRole("region", { name: "Overdue - status unknown" }),
+    ).queryByRole("listitem", { name: "Vendor env setup" });
+
+  it("counts down 10 s under a shrinking highlight, then collapses", async () => {
+    const { user } = completing();
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'Mark "Vendor env setup" done',
+      }),
+    );
+    await screen.findByRole("checkbox", { name: 'Reopen "Vendor env setup"' });
+    const row = overdueRow()!;
+    expect(row).toHaveClass("lingering", "counting");
+    expect(row.querySelector(".task-linger-bar")).toHaveStyle({
+      animationDuration: `${LINGER_MS}ms`,
+    });
+    expect(within(row).getByRole("timer")).toHaveTextContent("10s");
+
+    act(() => vi.advanceTimersByTime(3000));
+    expect(within(row).getByRole("timer")).toHaveTextContent("7s");
+
+    act(() => vi.advanceTimersByTime(LINGER_MS - 3000));
+    expect(row).toHaveClass("leaving");
+    expect(row).not.toHaveClass("counting");
+    expect(within(row).queryByRole("timer")).toBeNull();
+
+    act(() => vi.advanceTimersByTime(LEAVE_MS));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("region", { name: "Overdue - status unknown" }),
+      ).toBeNull(),
+    );
+  });
+
+  it("reopening stops the countdown and keeps the row as an open task", async () => {
+    const { user } = completing();
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'Mark "Vendor env setup" done',
+      }),
+    );
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'Reopen "Vendor env setup"',
+      }),
+    );
+    await screen.findByRole("checkbox", {
+      name: 'Mark "Vendor env setup" done',
+    });
+    const row = overdueRow()!;
+    expect(row).not.toHaveClass("lingering");
+    expect(within(row).queryByRole("timer")).toBeNull();
+
+    act(() => vi.advanceTimersByTime(LINGER_MS + LEAVE_MS));
+    expect(overdueRow()).not.toBeNull();
+    expect(overdueRow()).not.toHaveClass("leaving");
+  });
+
+  it("keeps the done row until tomorrow when the setting says so", async () => {
+    const { user } = completing({
+      ...DEFAULT_SETTINGS,
+      doneTasks: "untilTomorrow",
+    });
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'Mark "Vendor env setup" done',
+      }),
+    );
+    await screen.findByRole("checkbox", { name: 'Reopen "Vendor env setup"' });
+    const row = overdueRow()!;
+    expect(row).toHaveClass("lingering", "closed");
+    expect(row).not.toHaveClass("counting");
+    expect(within(row).queryByRole("timer")).toBeNull();
+
+    act(() => vi.advanceTimersByTime(60 * 60_000));
+    expect(overdueRow()).toBe(row);
     expect(row).not.toHaveClass("leaving");
   });
 });

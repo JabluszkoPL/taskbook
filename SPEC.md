@@ -132,6 +132,12 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   subtasks checklist, recurrence, comments, and the task's history timeline.
 - **Bulk**: multi-select rows (shift/cmd click) -> postpone, move, set status,
   delete.
+- **Done tasks in lists**: a task marked done in a list stays in place,
+  checked. By default (Settings -> General -> Done tasks: "Hide after 10 s")
+  it shows a highlight that shrinks right to left as a progress bar and the
+  seconds left; after 10 s the row collapses upward over 2 s. Hovering does
+  not pause it; reopening the task keeps the row as an open task. "Keep until
+  tomorrow" keeps such rows until the day changes (midnight).
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,
   view; run actions.
 - **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
@@ -166,6 +172,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
 - **Backup**: export / import full JSON; automatic daily JSON snapshot in the
   data dir (keep 14).
 - **Settings**: appearance (system/light/dark), notifications, open at login,
+  done tasks (see below),
   MCP section (like Planner's: enable, allow writes toggle default ON, token,
   New token, copy buttons for Claude Code `claude mcp add --transport http
   --scope local taskbook http://127.0.0.1:5291/mcp --header "Authorization:

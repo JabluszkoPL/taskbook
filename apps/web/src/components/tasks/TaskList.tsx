@@ -27,7 +27,7 @@ export function TaskList({
   empty,
   rowProps,
 }: TaskListProps) {
-  const tasks = useWithLingering(data);
+  const tasks = useWithLingering(data, label);
   if (!tasks.length) {
     return typeof empty === "string" ? (
       <EmptyState compact title={empty} />
