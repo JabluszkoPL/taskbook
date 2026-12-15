@@ -286,8 +286,17 @@ export function startHidden(input: {
 export function relaunchOpenArgs(
   bundlePath: string,
   hidden: boolean,
+  env: Readonly<Record<string, string | undefined>> = {},
 ): string[] {
-  return hidden ? ["-g", bundlePath, "--args", HIDDEN_ARG] : [bundlePath];
+  // A copy started with TASKBOOK_* overrides (a test run on its own data dir
+  // and port) comes back with them, never on the real data.
+  const keep = Object.keys(env)
+    .filter((k) => k.startsWith("TASKBOOK_") && env[k] !== undefined)
+    .sort()
+    .flatMap((k) => ["--env", `${k}=${env[k]}`]);
+  return hidden
+    ? [...keep, "-g", bundlePath, "--args", HIDDEN_ARG]
+    : [...keep, bundlePath];
 }
 
 /** The Dock icon is there while the window is on screen or minimized to the Dock. */

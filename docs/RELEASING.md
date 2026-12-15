@@ -37,11 +37,19 @@ does.
 from the root `package.json` `repository` field (`JabluszkoPL/taskbook`). A
 fork that changes the field updates from its own releases.
 
-**Install and Restart** downloads the release's `Taskbook-<v>-universal-mac.zip`
-(so every release needs it, with that name), checks its size and GitHub's
-sha256 digest, unpacks it with `ditto`, checks the bundle's version and
-ad-hoc signature, then quits; a detached `sh` script (`SWAP_SCRIPT`) waits for
-the old process to end, swaps the bundle in place and opens it. Electron's
+A click on the sidebar's update button (or the update line in the menus)
+downloads the release's `Taskbook-<v>-universal-mac.zip` (so every release
+needs it, with that name), checks its size and GitHub's sha256 digest, unpacks
+it with `ditto` and checks the bundle's version and ad-hoc signature. The
+button then shows a restart icon and asks to restart; on yes the app quits and
+a detached `sh` script (`SWAP_SCRIPT`) waits for the old process to end, swaps
+the bundle in place and opens it (in the background when no window was open).
+
+To try the flow without a release, run a local server that answers
+`/repos/<repo>/releases/latest` and serves the zip, and start the app with
+`TASKBOOK_UPDATE_FEED=http://127.0.0.1:<port>` (loopback only), plus
+`TASKBOOK_DATA_DIR` and `TASKBOOK_PORT` so real data is never touched; a
+relaunch keeps those `TASKBOOK_*` variables. Electron's
 `autoUpdater` is not used: it needs a Developer ID signature. A copy run from
 the disk image, a translocated copy or one in a folder the user cannot write
 opens the `.dmg` in the browser instead.

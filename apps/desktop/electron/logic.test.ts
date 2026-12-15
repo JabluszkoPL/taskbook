@@ -312,6 +312,24 @@ describe("background start", () => {
     expect(relaunchOpenArgs(app, true)).toEqual(["-g", app, "--args", HIDDEN_ARG]);
   });
 
+  it("relaunches with the TASKBOOK_ overrides it was started with", () => {
+    const app = "/tmp/Taskbook.app";
+    expect(
+      relaunchOpenArgs(app, false, {
+        TASKBOOK_PORT: "5392",
+        HOME: "/Users/x",
+        TASKBOOK_DATA_DIR: "/tmp/data dir",
+        TASKBOOK_UPDATES: undefined,
+      }),
+    ).toEqual([
+      "--env",
+      "TASKBOOK_DATA_DIR=/tmp/data dir",
+      "--env",
+      "TASKBOOK_PORT=5392",
+      app,
+    ]);
+  });
+
   it("shows the Dock icon while the window is on screen or in the Dock", () => {
     expect(dockIconVisible(null)).toBe(false);
     expect(dockIconVisible({ visible: false, minimized: false })).toBe(false);

@@ -25,6 +25,7 @@
  *   TASKBOOK_LOGIN_ITEM  `off` never touches the macOS login item
  *   TASKBOOK_UPDATES     `off` never checks GitHub for a new version by itself
  *   TASKBOOK_UPDATE_REPO `owner/repo` to check instead of package.json's
+ *   TASKBOOK_UPDATE_FEED a loopback server standing in for GitHub (tests)
  */
 import {
   app,
@@ -87,6 +88,7 @@ import {
   automaticChecks,
   CHECK_INTERVAL_MS,
   checkForUpdate,
+  downloadFailureMessage,
   downloadProgress,
   FIRST_CHECK_DELAY_MS,
   githubRepoSlug,
@@ -96,10 +98,13 @@ import {
   shouldNotify,
   SWAP_SCRIPT,
   updateDialog,
+  updateFeed,
   updateMenuItem,
+  updateView,
   type InstallPlan,
   type LatestRelease,
   type UpdateState,
+  type UpdateView,
 } from "./updates";
 import {
   readWindowState,
@@ -116,6 +121,7 @@ declare const __TASKBOOK_REPOSITORY__: unknown;
 const UPDATE_REPO = githubRepoSlug(
   process.env.TASKBOOK_UPDATE_REPO || __TASKBOOK_REPOSITORY__,
 );
+const UPDATE_FEED = updateFeed(process.env.TASKBOOK_UPDATE_FEED);
 
 const DEV = !app.isPackaged;
 const DEV_URL = process.env.TASKBOOK_DEV_URL || null;
@@ -365,11 +371,20 @@ async function messageBox(options: MessageBoxOptions): Promise<number | null> {
 }
 
 /** One notification, for when there is nothing else to show it in. */
-function notifyOnce(title: string, body: string): void {
+function notifyOnce(
+  title: string,
+  body: string,
+  onClick?: () => void,
+): void {
   if (!NativeNotification.isSupported()) return;
   const note = new NativeNotification({ title, body });
   liveNotifications.add(note);
-  note.on("close", () => liveNotifications.delete(note));
+  const forget = () => liveNotifications.delete(note);
+  note.on("close", forget);
+  note.on("click", () => {
+    forget();
+    onClick?.();
+  });
   note.show();
 }
 
@@ -508,15 +523,23 @@ function applyLoginItemChange(): void {
 
 /*
  * New versions are GitHub releases (see ./updates). The app asks GitHub
- * FIRST_CHECK_DELAY_MS after launch and then every CHECK_INTERVAL_MS; the app
- * menu and the menu-bar menu always have the update line, and an automatic
- * check that finds a new version posts one notification per version.
- * "Install and Restart" downloads the release's .zip, checks it, and quits
- * while a detached script swaps the new bundle in and opens it (installUpdate).
- * Where the app cannot replace itself the download opens in the browser.
+ * FIRST_CHECK_DELAY_MS after launch and then every CHECK_INTERVAL_MS; an
+ * automatic check that finds a new version posts one notification per version.
+ * The page's sidebar shows an update button (updateView), and the app menu and
+ * the menu-bar menu have the same step as a line:
+ *
+ *   available -> (click) downloading -> ready -> (click, confirm) restart
+ *
+ * startUpdate downloads the release's .zip, checks and unpacks it next to
+ * nothing else; restartToUpdate quits while a detached script swaps the new
+ * bundle in and opens it. A failure leaves this copy as it is, with the reason
+ * on the button and a retry. Where the app cannot replace itself, the click
+ * opens the download in the browser instead.
  */
 let update: UpdateState = initialUpdateState(VERSION);
 let updateRun: Promise<UpdateState> | null = null;
+/** The downloaded and checked bundle waiting for a restart. */
+let staged: { app: string; work: string } | null = null;
 
 /** The version last notified about, kept across launches. */
 function lastNotifiedVersion(): string | null {
@@ -537,33 +560,40 @@ function rememberNotified(version: string): void {
   }
 }
 
+function currentUpdateView(): UpdateView {
+  return updateView(update, canInstall(update.latest));
+}
+
 function setUpdate(next: UpdateState): void {
   update = next;
   Menu.setApplicationMenu(appMenu());
   refreshTray();
+  if (window && !window.isDestroyed())
+    window.webContents.send(CHANNELS.updateChanged, currentUpdateView());
 }
 
 /** One check at a time; a second request joins the running one. */
 function checkUpdates(): Promise<UpdateState> {
   if (!UPDATE_REPO) return Promise.resolve(update);
   if (updateRun) return updateRun;
-  // A running install owns the state until it quits or fails.
-  if (installing()) return Promise.resolve(update);
+  // A download, a waiting restart or a restart owns the state.
+  if (busyUpdating()) return Promise.resolve(update);
   const previous = update;
   setUpdate({ ...update, status: "checking" });
   updateRun = checkForUpdate({
     repo: UPDATE_REPO,
     currentVersion: VERSION,
+    feed: UPDATE_FEED,
     // Electron's net follows the system proxy settings.
     fetch: (url, init) => net.fetch(url, init),
   })
     .then((next) => {
       // A failed check keeps offering a release found earlier.
       const kept =
-        next.status === "error" && previous.status === "available"
-          ? { ...previous, checkedAt: next.checkedAt }
+        next.status === "error" && previous.latest
+          ? { ...previous, status: "available" as const, checkedAt: next.checkedAt }
           : next;
-      if (installing()) return update;
+      if (busyUpdating()) return update;
       log(
         `update check: ${kept.status}${kept.latest ? ` (${kept.latest.version})` : ""}${next.message ? ` - ${next.message}` : ""}`,
       );
@@ -581,57 +611,50 @@ async function checkUpdatesInBackground(): Promise<void> {
   const state = await checkUpdates();
   if (!shouldNotify(state, lastNotifiedVersion()) || !state.latest) return;
   rememberNotified(state.latest.version);
-  if (!NativeNotification.isSupported()) return;
-  const note = new NativeNotification({
-    title: `Taskbook ${state.latest.version} is available`,
-    body: "Click to see what's new and download it.",
-  });
-  liveNotifications.add(note);
-  const forget = () => liveNotifications.delete(note);
-  note.on("click", () => {
-    forget();
-    void showUpdateDialog(update);
-  });
-  note.on("close", forget);
-  note.show();
+  notifyOnce(
+    `Taskbook ${state.latest.version} is available`,
+    "Click to open Taskbook; the update button is in the sidebar.",
+    () => showWindow(),
+  );
 }
 
-/** From a menu: check (if needed) and always say how it went. */
+/**
+ * From a menu: check, then show the window when there is something to update
+ * to (the sidebar button offers it), or say that there is nothing.
+ */
 async function checkUpdatesFromMenu(): Promise<void> {
   const state = await checkUpdates();
-  await showUpdateDialog(state);
+  if (updateView(state).kind !== "none") showWindow();
+  else await showUpdateDialog(state);
 }
 
 async function showUpdateDialog(state: UpdateState): Promise<void> {
   if (!UPDATE_REPO) return;
-  const d = updateDialog(state, canInstall(state.latest));
-  const options: MessageBoxOptions = {
+  const d = updateDialog(state);
+  const response = await messageBox({
     type: d.type,
     message: d.message,
     detail: d.detail,
     buttons: d.buttons,
     defaultId: 0,
     cancelId: d.actions.indexOf("close"),
-  };
-  const response = await messageBox(options);
-  if (response === null) return;
-  const action = d.actions[response];
-  if (action === "install") void installUpdate();
-  else if (action === "download") downloadUpdate();
-  else if (action === "notes" && state.latest)
-    void shell.openExternal(state.latest.pageUrl);
-  else if (action === "releases")
-    void shell.openExternal(releasesPageUrl(UPDATE_REPO));
+  });
+  if (response !== null && d.actions[response] === "releases")
+    void shell.openExternal(releasesPageUrl(UPDATE_REPO, UPDATE_FEED));
 }
 
 /** Hand the build (or the release page) to the default browser. */
-function downloadUpdate(): void {
+function openDownloadInBrowser(): void {
   const url = update.latest?.downloadUrl;
   if (url) void shell.openExternal(url);
 }
 
-function installing(): boolean {
-  return update.status === "downloading" || update.status === "installing";
+function busyUpdating(): boolean {
+  return (
+    update.status === "downloading" ||
+    update.status === "ready" ||
+    update.status === "installing"
+  );
 }
 
 /** Whether this copy can replace itself with `latest` (see installPlan). */
@@ -696,36 +719,38 @@ async function downloadArchive(
   return { size: received, sha256: hash.digest("hex") };
 }
 
+/** Dock icon progress; above 1 is indeterminate, below 0 removes it. */
+function dockProgress(p: number): void {
+  if (window && !window.isDestroyed()) window.setProgressBar(p);
+}
+
 /**
- * Download the release's .zip, unpack and check it, then quit and let
- * SWAP_SCRIPT put it in place of this bundle and open it. Anything that goes
- * wrong before the quit leaves this copy untouched and says why.
+ * Download the release's .zip, check and unpack it, and wait in "ready" for
+ * the restart. Anything that goes wrong leaves this copy untouched and puts
+ * the reason on the update button ("failed"), which offers a retry.
  */
-async function installUpdate(): Promise<void> {
+async function startUpdate(): Promise<void> {
   const offered = update;
   const latest = offered.latest;
-  if (offered.status !== "available" || !latest) return;
+  if (!latest || !["available", "failed", "error"].includes(offered.status))
+    return;
   const plan = planInstall(latest);
   if (plan.kind !== "install" || !latest.install) {
     log(
       `update: cannot replace this copy (${plan.kind === "browser" ? plan.reason : "no archive"}); opening the download`,
     );
-    downloadUpdate();
+    openDownloadInBrowser();
     return;
   }
   const archive = latest.install;
   const work = mkdtempSync(join(tmpdir(), "taskbook-update-"));
-  // Dock icon progress; above 1 is indeterminate, below 0 removes it.
-  const progressBar = (p: number) => {
-    if (window && !window.isDestroyed()) window.setProgressBar(p);
-  };
-  setUpdate({ ...offered, status: "downloading", progress: 0 });
+  setUpdate({ ...offered, status: "downloading", progress: 0, message: null });
   try {
     log(`update: downloading ${archive.url}`);
     const zip = join(work, archive.name);
     const got = await downloadArchive(archive.url, zip, archive.size, (p) => {
       setUpdate({ ...update, progress: p });
-      progressBar(p ?? 2);
+      dockProgress(p ?? 2);
     });
     if (archive.size !== null && got.size !== archive.size)
       throw new Error(
@@ -734,69 +759,94 @@ async function installUpdate(): Promise<void> {
     if (archive.sha256 !== null && got.sha256 !== archive.sha256)
       throw new Error("The download does not match GitHub's checksum.");
 
-    setUpdate({ ...update, status: "installing", progress: null });
-    progressBar(2);
+    dockProgress(2);
     const unpacked = join(work, "unpacked");
     await run("/usr/bin/ditto", ["-x", "-k", zip, unpacked]);
     rmSync(zip, { force: true });
     const bundles = readdirSync(unpacked).filter((n) => n.endsWith(".app"));
     if (bundles.length !== 1)
       throw new Error("The download does not hold exactly one app.");
-    const staged = join(unpacked, bundles[0]!);
+    const stagedApp = join(unpacked, bundles[0]!);
     const { stdout } = await run("/usr/bin/plutil", [
       "-extract",
       "CFBundleShortVersionString",
       "raw",
-      join(staged, "Contents", "Info.plist"),
+      join(stagedApp, "Contents", "Info.plist"),
     ]);
     if (stdout.trim() !== latest.version)
       throw new Error(
         `The download is version ${stdout.trim()}, not ${latest.version}.`,
       );
-    await run("/usr/bin/codesign", ["--verify", "--deep", "--strict", staged]);
+    await run("/usr/bin/codesign", [
+      "--verify",
+      "--deep",
+      "--strict",
+      stagedApp,
+    ]);
     // Written by this app, not a browser, so normally not quarantined; make
     // sure Gatekeeper does not stop the relaunch anyway.
-    await run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", staged]).catch(
-      () => undefined,
-    );
+    await run("/usr/bin/xattr", [
+      "-dr",
+      "com.apple.quarantine",
+      stagedApp,
+    ]).catch(() => undefined);
 
-    // Installed while Taskbook sat in the menu bar: come back the same way.
-    const hidden = !(window && !window.isDestroyed() && window.isVisible());
-    log(
-      `update: installing ${latest.version} over ${plan.bundlePath}${hidden ? " (relaunching in the background)" : ""}`,
-    );
-    spawn(
-      "/bin/sh",
-      [
-        "-c",
-        SWAP_SCRIPT,
-        "taskbook-update",
-        String(process.pid),
-        plan.bundlePath,
-        staged,
-        work,
-        "1",
-        ...relaunchOpenArgs(plan.bundlePath, hidden),
-      ],
-      { detached: true, stdio: "ignore" },
-    ).unref();
-    app.quit();
+    staged = { app: stagedApp, work };
+    dockProgress(-1);
+    log(`update: ${latest.version} is ready; waiting for the restart`);
+    setUpdate({ ...update, status: "ready", progress: null });
+    if (!window || window.isDestroyed() || !window.isVisible())
+      notifyOnce(
+        `Taskbook ${latest.version} is ready`,
+        "Restart Taskbook to finish the update.",
+        () => showWindow(),
+      );
   } catch (err) {
-    const message = (err as Error).message || String(err);
-    log(`update: install failed: ${message}`);
+    const raw = (err as Error).message || String(err);
+    log(`update: download failed: ${raw}`);
+    const message = downloadFailureMessage(raw);
     rmSync(work, { recursive: true, force: true });
-    progressBar(-1);
-    setUpdate({ ...offered, progress: null });
-    const response = await messageBox({
-      type: "warning",
-      message: `Taskbook ${latest.version} could not be installed`,
-      detail: `${message}\n\nThis version keeps running. Try again from the menu, or download the update in your browser.`,
-      buttons: ["OK", "Download in Browser"],
-      defaultId: 0,
-      cancelId: 0,
-    });
-    if (response === 1) downloadUpdate();
+    dockProgress(-1);
+    setUpdate({ ...offered, status: "failed", progress: null, message });
   }
+}
+
+/**
+ * Quit and let SWAP_SCRIPT put the downloaded bundle in place of this one
+ * and open it: in the background when no window is open, so an update
+ * restarted from the menu bar does not pop a window.
+ */
+function restartToUpdate(): void {
+  const plan = planInstall(update.latest);
+  if (update.status !== "ready" || !staged || plan.kind !== "install") return;
+  const hidden = !(window && !window.isDestroyed() && window.isVisible());
+  log(
+    `update: installing ${update.latest?.version} over ${plan.bundlePath}${hidden ? " (relaunching in the background)" : ""}`,
+  );
+  setUpdate({ ...update, status: "installing" });
+  spawn(
+    "/bin/sh",
+    [
+      "-c",
+      SWAP_SCRIPT,
+      "taskbook-update",
+      String(process.pid),
+      plan.bundlePath,
+      staged.app,
+      staged.work,
+      "1",
+      ...relaunchOpenArgs(plan.bundlePath, hidden, process.env),
+    ],
+    { detached: true, stdio: "ignore" },
+  ).unref();
+  app.quit();
+}
+
+/** A quit without the restart drops the download; the next launch offers it again. */
+function dropStagedUpdate(): void {
+  if (!staged || update.status === "installing") return;
+  rmSync(staged.work, { recursive: true, force: true });
+  staged = null;
 }
 
 /** The update line for both menus; nothing without a repository to ask. */
@@ -808,7 +858,8 @@ function updateMenuItems(): MenuItemConstructorOptions[] {
       label: item.label,
       enabled: item.action !== "none",
       click: () => {
-        if (item.action === "offer") void showUpdateDialog(update);
+        if (item.action === "download") void startUpdate();
+        else if (item.action === "restart") restartToUpdate();
         else if (item.action === "check") void checkUpdatesFromMenu();
       },
     },
@@ -978,10 +1029,30 @@ async function boot(): Promise<void> {
 
   appBase = await pickAppBase(host.url);
 
-  ipcMain.handle(CHANNELS.setOpenAtLogin, (event, value: unknown) => {
+  const fromApp = (event: Electron.IpcMainInvokeEvent) => {
     if (!isAppUrl(event.senderFrame?.url ?? "", allowedOrigins())) {
       throw new Error("Not allowed from this page.");
     }
+  };
+  // The sidebar's update button (see the update section above).
+  ipcMain.handle(CHANNELS.updateView, (event) => {
+    fromApp(event);
+    return currentUpdateView();
+  });
+  ipcMain.handle(CHANNELS.updateStart, (event) => {
+    fromApp(event);
+    void startUpdate();
+  });
+  ipcMain.handle(CHANNELS.updateRestart, (event) => {
+    fromApp(event);
+    restartToUpdate();
+  });
+  ipcMain.handle(CHANNELS.updateOpenInBrowser, (event) => {
+    fromApp(event);
+    openDownloadInBrowser();
+  });
+  ipcMain.handle(CHANNELS.setOpenAtLogin, (event, value: unknown) => {
+    fromApp(event);
     if (typeof value !== "boolean" || !host) {
       throw new Error("openAtLogin must be true or false.");
     }
@@ -1044,6 +1115,7 @@ if (!app.requestSingleInstanceLock()) {
     event.preventDefault();
     if (exiting) return;
     exiting = true;
+    dropStagedUpdate();
     const closing = host;
     host = null;
     const timeout = new Promise<void>((r) => setTimeout(r, 3000));

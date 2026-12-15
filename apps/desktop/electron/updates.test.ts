@@ -14,6 +14,7 @@ import {
   appBundleFromExecPath,
   automaticChecks,
   checkForUpdate,
+  downloadFailureMessage,
   downloadProgress,
   githubRepoSlug,
   initialUpdateState,
@@ -23,7 +24,9 @@ import {
   shouldNotify,
   SWAP_SCRIPT,
   updateDialog,
+  updateFeed,
   updateMenuItem,
+  updateView,
   type UpdateState,
 } from "./updates";
 
@@ -294,13 +297,20 @@ describe("menus, notifications and dialogs", () => {
       updateMenuItem({ ...initialUpdateState("0.1.0"), status: "checking" }),
     ).toEqual({ label: "Checking for Updates…", action: "none" });
     expect(updateMenuItem(available)).toEqual({
-      label: "Download Taskbook 0.2.0…",
-      action: "offer",
+      label: "Download Taskbook 0.2.0",
+      action: "download",
     });
     expect(updateMenuItem(available, true)).toEqual({
-      label: "Install Taskbook 0.2.0…",
-      action: "offer",
+      label: "Update to Taskbook 0.2.0",
+      action: "download",
     });
+    expect(updateMenuItem({ ...available, status: "ready" })).toEqual({
+      label: "Restart to Update to 0.2.0",
+      action: "restart",
+    });
+    expect(
+      updateMenuItem({ ...available, status: "failed", message: "x" }),
+    ).toEqual({ label: "Update Failed - Try Again", action: "download" });
     expect(
       updateMenuItem({ ...available, status: "downloading", progress: 0.426 }),
     ).toEqual({ label: "Downloading Taskbook 0.2.0… 42%", action: "none" });
@@ -320,17 +330,44 @@ describe("menus, notifications and dialogs", () => {
     expect(shouldNotify(initialUpdateState("0.1.0"), null)).toBe(false);
   });
 
-  it("offers the download, the notes or nothing", () => {
-    const d = updateDialog(available);
-    expect(d.message).toBe("Taskbook 0.2.0 is available");
-    expect(d.detail).toContain("Taskbook-0.2.0-universal.dmg");
-    expect(d.actions).toEqual(["download", "notes", "close"]);
+  it("drives the sidebar button through the update", () => {
+    expect(updateView(initialUpdateState("0.1.0"))).toEqual({ kind: "none" });
+    expect(
+      updateView({ ...initialUpdateState("0.2.0"), status: "up-to-date" }),
+    ).toEqual({ kind: "none" });
+    expect(updateView(available, true)).toEqual({
+      kind: "available",
+      version: "0.2.0",
+      install: true,
+    });
+    expect(updateView(available)).toMatchObject({ install: false });
+    // A re-check, or a failed one, keeps offering the release found before.
+    expect(updateView({ ...available, status: "checking" }, true)).toMatchObject(
+      { kind: "available" },
+    );
+    expect(updateView({ ...available, status: "error" }, true)).toMatchObject({
+      kind: "available",
+    });
+    expect(
+      updateView({ ...available, status: "downloading", progress: 0.5 }),
+    ).toEqual({ kind: "downloading", version: "0.2.0", progress: 0.5 });
+    expect(updateView({ ...available, status: "ready" })).toEqual({
+      kind: "ready",
+      version: "0.2.0",
+    });
+    expect(updateView({ ...available, status: "installing" })).toEqual({
+      kind: "installing",
+      version: "0.2.0",
+    });
+    expect(
+      updateView({ ...available, status: "failed", message: "Bad checksum." }),
+    ).toEqual({ kind: "failed", version: "0.2.0", message: "Bad checksum." });
+    expect(updateView({ ...available, status: "failed" })).toMatchObject({
+      message: "The update could not be downloaded.",
+    });
+  });
 
-    const install = updateDialog(available, true);
-    expect(install.buttons[0]).toBe("Install and Restart");
-    expect(install.actions).toEqual(["install", "notes", "close"]);
-    expect(install.detail).toContain("195 MB");
-
+  it("says why a menu check found nothing to update to", () => {
     const upToDate = updateDialog({
       ...initialUpdateState("0.2.0"),
       status: "up-to-date",
@@ -343,6 +380,61 @@ describe("menus, notifications and dialogs", () => {
       message: "offline",
     });
     expect(failed).toMatchObject({ type: "warning", detail: "offline" });
+  });
+});
+
+describe("update feed", () => {
+  it("is GitHub unless a loopback override is given", () => {
+    expect(updateFeed(undefined)).toEqual({
+      api: "https://api.github.com",
+      web: "https://github.com",
+    });
+    expect(updateFeed("http://127.0.0.1:5399/whatever")).toEqual({
+      api: "http://127.0.0.1:5399",
+      web: "http://127.0.0.1:5399",
+    });
+    expect(updateFeed("http://localhost:8080")).toMatchObject({
+      api: "http://localhost:8080",
+    });
+    expect(updateFeed("https://evil.example.com")).toMatchObject({
+      api: "https://api.github.com",
+    });
+    expect(updateFeed("file:///tmp/x")).toMatchObject({
+      web: "https://github.com",
+    });
+    expect(updateFeed("not a url")).toMatchObject({ web: "https://github.com" });
+  });
+
+  it("reads releases and downloads from the fake feed only", async () => {
+    const feed = updateFeed("http://127.0.0.1:5399");
+    const local = `http://127.0.0.1:5399/${REPO}/releases/download/v0.2.0`;
+    const body = release({
+      html_url: `http://127.0.0.1:5399/${REPO}/releases/tag/v0.2.0`,
+      assets: [
+        {
+          name: "Taskbook-0.2.0-universal-mac.zip",
+          browser_download_url: `${local}/Taskbook-0.2.0-universal-mac.zip`,
+          size: 10,
+        },
+      ],
+    });
+    expect(parseLatestRelease(body, REPO, feed)?.install?.url).toBe(
+      `${local}/Taskbook-0.2.0-universal-mac.zip`,
+    );
+    // The same body is not trusted against GitHub.
+    expect(parseLatestRelease(body, REPO)?.install).toBeNull();
+    let asked = "";
+    const state = await checkForUpdate({
+      repo: REPO,
+      currentVersion: "0.1.0",
+      feed,
+      fetch: async (url) => {
+        asked = url;
+        return { ok: true, status: 200, json: async () => body };
+      },
+    });
+    expect(asked).toBe(`http://127.0.0.1:5399/repos/${REPO}/releases/latest`);
+    expect(state.status).toBe("available");
   });
 });
 
@@ -397,6 +489,21 @@ describe("installing in place", () => {
       }),
     ).toBe("translocated");
     expect(reason({ writable: () => false })).toBe("not-writable");
+  });
+
+  it("explains a failed download in a sentence", () => {
+    expect(downloadFailureMessage("net::ERR_CONTENT_LENGTH_MISMATCH")).toBe(
+      "The download was interrupted (ERR_CONTENT_LENGTH_MISMATCH). Check the connection and try again.",
+    );
+    expect(
+      downloadFailureMessage("The download does not match GitHub's checksum."),
+    ).toBe("The download does not match GitHub's checksum.");
+    expect(downloadFailureMessage("Command failed: codesign")).toBe(
+      "Command failed: codesign.",
+    );
+    expect(downloadFailureMessage("")).toBe(
+      "The update could not be downloaded.",
+    );
   });
 
   it("reports download progress", () => {

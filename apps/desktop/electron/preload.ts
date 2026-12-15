@@ -2,7 +2,11 @@
  * The context bridge. The page runs with contextIsolation and the sandbox on;
  * this is all it gets from the desktop app:
  *
- *   window.taskbook = { isDesktop: true, version, setOpenAtLogin(b) }
+ *   window.taskbook = { isDesktop: true, version, setOpenAtLogin(b), update }
+ *
+ * `update` drives the sidebar's update button: view() and onChange(cb) give
+ * the state (updates.ts UpdateView), start() downloads, restart() installs
+ * and relaunches, openInBrowser() hands the download to the browser.
  *
  * Everything else (data, settings, notifications, the open_task event) goes
  * through the host's REST API and SSE, exactly as in a browser. The web app
@@ -24,4 +28,18 @@ contextBridge.exposeInMainWorld("taskbook", {
   /** Resolves to the stored value. Same effect as PATCH /api/settings. */
   setOpenAtLogin: (openAtLogin: boolean): Promise<boolean> =>
     ipcRenderer.invoke(CHANNELS.setOpenAtLogin, openAtLogin === true),
+  update: {
+    view: (): Promise<unknown> => ipcRenderer.invoke(CHANNELS.updateView),
+    onChange: (listener: (view: unknown) => void): (() => void) => {
+      const handler = (_event: unknown, view: unknown) => listener(view);
+      ipcRenderer.on(CHANNELS.updateChanged, handler);
+      return () => {
+        ipcRenderer.removeListener(CHANNELS.updateChanged, handler);
+      };
+    },
+    start: (): Promise<void> => ipcRenderer.invoke(CHANNELS.updateStart),
+    restart: (): Promise<void> => ipcRenderer.invoke(CHANNELS.updateRestart),
+    openInBrowser: (): Promise<void> =>
+      ipcRenderer.invoke(CHANNELS.updateOpenInBrowser),
+  },
 });

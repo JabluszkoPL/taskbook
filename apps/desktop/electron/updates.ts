@@ -109,13 +109,52 @@ export function githubRepoSlug(repository: unknown): string | null {
   return null;
 }
 
-/** The one API call the check makes. Fixed host, fixed shape. */
-export function latestReleaseApiUrl(repoSlug: string): string {
-  return `https://api.github.com/repos/${repoSlug}/releases/latest`;
+/**
+ * Where releases are read from: GitHub's API and github.com. Tests point it at
+ * a local fake with TASKBOOK_UPDATE_FEED (see updateFeed).
+ */
+export interface UpdateFeed {
+  api: string;
+  web: string;
 }
 
-export function releasesPageUrl(repoSlug: string): string {
-  return `https://github.com/${repoSlug}/releases`;
+export const GITHUB_FEED: UpdateFeed = {
+  api: "https://api.github.com",
+  web: "https://github.com",
+};
+
+/**
+ * TASKBOOK_UPDATE_FEED=http://127.0.0.1:<port> serves both the API and the
+ * downloads from one local server, to try the update flow without a real
+ * release. Only loopback is accepted, so the override can never send the app
+ * to another host for its code.
+ */
+export function updateFeed(override: string | undefined): UpdateFeed {
+  if (!override) return GITHUB_FEED;
+  try {
+    const url = new URL(override);
+    const loopback = ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname);
+    if (!loopback || (url.protocol !== "http:" && url.protocol !== "https:"))
+      return GITHUB_FEED;
+    return { api: url.origin, web: url.origin };
+  } catch {
+    return GITHUB_FEED;
+  }
+}
+
+/** The one API call the check makes. Fixed host, fixed shape. */
+export function latestReleaseApiUrl(
+  repoSlug: string,
+  feed: UpdateFeed = GITHUB_FEED,
+): string {
+  return `${feed.api}/repos/${repoSlug}/releases/latest`;
+}
+
+export function releasesPageUrl(
+  repoSlug: string,
+  feed: UpdateFeed = GITHUB_FEED,
+): string {
+  return `${feed.web}/${repoSlug}/releases`;
 }
 
 /* -------------------------------- releases -------------------------------- */
@@ -158,6 +197,7 @@ export interface ReleaseArchive {
 export function parseLatestRelease(
   body: unknown,
   repoSlug: string,
+  feed: UpdateFeed = GITHUB_FEED,
 ): LatestRelease | null {
   if (typeof body !== "object" || body === null) return null;
   const r = body as Record<string, unknown>;
@@ -166,7 +206,7 @@ export function parseLatestRelease(
   if (!parseVersion(tag)) return null;
   const version = tag.replace(/^v/, "");
 
-  const repoPrefix = `https://github.com/${repoSlug}/`;
+  const repoPrefix = `${feed.web}/${repoSlug}/`;
   const downloadPrefix = `${repoPrefix}releases/download/`;
   const assets: ReleaseArchive[] = [];
   if (Array.isArray(r.assets)) {
@@ -199,7 +239,7 @@ export function parseLatestRelease(
   const htmlUrl = typeof r.html_url === "string" ? r.html_url : "";
   const pageUrl = htmlUrl.startsWith(repoPrefix)
     ? htmlUrl
-    : releasesPageUrl(repoSlug);
+    : releasesPageUrl(repoSlug, feed);
   const zip = assets.find((a) => /-mac\.zip$/i.test(a.name)) ?? null;
   const build = assets.find((a) => /\.dmg$/i.test(a.name)) ?? zip;
   return {
@@ -222,8 +262,13 @@ export type UpdateStatus =
   | "available"
   /** Fetching `latest.install`; `progress` says how far. */
   | "downloading"
-  /** Downloaded and checked; quitting so the new bundle can replace this. */
+  /** Downloaded, unpacked and checked; waiting for the user to restart. */
+  | "ready"
+  /** Restarting: quitting so the new bundle can replace this one. */
   | "installing"
+  /** The download or its checks failed; `message` says why, `latest` stays. */
+  | "failed"
+  /** The check itself failed. */
   | "error";
 
 export interface UpdateState {
@@ -290,8 +335,10 @@ export async function checkForUpdate(input: {
   repo: string;
   currentVersion: string;
   fetch: Fetch;
+  feed?: UpdateFeed;
   now?: () => Date;
 }): Promise<UpdateState> {
+  const feed = input.feed ?? GITHUB_FEED;
   const now = input.now ?? (() => new Date());
   const base = initialUpdateState(input.currentVersion);
   const done = (patch: Partial<UpdateState>): UpdateState => ({
@@ -301,7 +348,7 @@ export async function checkForUpdate(input: {
   });
   let res: Awaited<ReturnType<Fetch>>;
   try {
-    res = await input.fetch(latestReleaseApiUrl(input.repo), {
+    res = await input.fetch(latestReleaseApiUrl(input.repo, feed), {
       headers: {
         Accept: "application/vnd.github+json",
         "User-Agent": `Taskbook/${input.currentVersion}`,
@@ -340,7 +387,7 @@ export async function checkForUpdate(input: {
   } catch {
     body = null;
   }
-  const latest = parseLatestRelease(body, input.repo);
+  const latest = parseLatestRelease(body, input.repo, feed);
   if (!latest) {
     return done({
       status: "error",
@@ -401,6 +448,19 @@ export function installPlan(input: {
   return { kind: "install", bundlePath };
 }
 
+/**
+ * The reason a download failed, for the update button's tooltip: Chromium's
+ * network codes (net::ERR_...) become a plain sentence with the code kept.
+ */
+export function downloadFailureMessage(raw: string): string {
+  const text = raw.trim();
+  const net = /^net::(ERR_[A-Z_]+)/.exec(text);
+  if (net)
+    return `The download was interrupted (${net[1]}). Check the connection and try again.`;
+  if (!text) return "The update could not be downloaded.";
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
 /** Download progress as a whole percentage, or null when the size is unknown. */
 export function downloadProgress(
   received: number,
@@ -453,14 +513,17 @@ fi
 
 /**
  * The update line in the app menu and the menu-bar menu. `canInstall` says
- * whether the app can replace itself (installPlan); "offer" opens the dialog.
+ * whether the app can replace itself (installPlan). Each line does what it
+ * says, without a dialog in between: "download" fetches the update (or opens
+ * it in the browser when the app cannot replace itself), "restart" installs
+ * the downloaded one and relaunches.
  */
 export function updateMenuItem(
   state: UpdateState,
   canInstall = false,
 ): {
   label: string;
-  action: "check" | "offer" | "none";
+  action: "check" | "download" | "restart" | "none";
 } {
   const version = state.latest?.version ?? "";
   switch (state.status) {
@@ -475,17 +538,65 @@ export function updateMenuItem(
             : ` ${Math.floor(state.progress * 100)}%`),
         action: "none",
       };
+    case "ready":
+      return { label: `Restart to Update to ${version}`, action: "restart" };
     case "installing":
       return { label: `Installing Taskbook ${version}…`, action: "none" };
+    case "failed":
+      return state.latest
+        ? { label: `Update Failed - Try Again`, action: "download" }
+        : { label: "Check for Updates…", action: "check" };
     case "available":
       return state.latest
         ? {
-            label: `${canInstall ? "Install" : "Download"} Taskbook ${version}…`,
-            action: "offer",
+            label: `${canInstall ? "Update to" : "Download"} Taskbook ${version}`,
+            action: "download",
           }
         : { label: "Check for Updates…", action: "check" };
     default:
       return { label: "Check for Updates…", action: "check" };
+  }
+}
+
+/**
+ * What the sidebar's update button shows, sent to the page as is. Nothing
+ * while there is no newer release; then an arrow ("available", a click
+ * downloads, or opens the browser when `install` is false), progress
+ * ("downloading"), a restart icon ("ready", a click asks to restart),
+ * "installing" while quitting, and "failed" with the reason and a retry.
+ */
+export type UpdateView =
+  | { kind: "none" }
+  | { kind: "available"; version: string; install: boolean }
+  | { kind: "downloading"; version: string; progress: number | null }
+  | { kind: "ready"; version: string }
+  | { kind: "installing"; version: string }
+  | { kind: "failed"; version: string; message: string };
+
+export function updateView(state: UpdateState, canInstall = false): UpdateView {
+  const latest = state.latest;
+  if (!latest) return { kind: "none" };
+  const version = latest.version;
+  switch (state.status) {
+    // A later check, even a failed one, keeps offering what an earlier one found.
+    case "available":
+    case "checking":
+    case "error":
+      return { kind: "available", version, install: canInstall };
+    case "downloading":
+      return { kind: "downloading", version, progress: state.progress };
+    case "ready":
+      return { kind: "ready", version };
+    case "installing":
+      return { kind: "installing", version };
+    case "failed":
+      return {
+        kind: "failed",
+        version,
+        message: state.message ?? "The update could not be downloaded.",
+      };
+    default:
+      return { kind: "none" };
   }
 }
 
@@ -511,44 +622,14 @@ export interface UpdateDialog {
   detail: string;
   /** Button labels, first is the default; `actions` matches them by index. */
   buttons: string[];
-  actions: ("install" | "download" | "notes" | "releases" | "close")[];
+  actions: ("releases" | "close")[];
 }
 
-function megabytes(bytes: number | null): string {
-  return bytes ? ` (${Math.round(bytes / 1_000_000)} MB)` : "";
-}
-
-/** What a check from the menu shows when it finishes. */
-export function updateDialog(
-  state: UpdateState,
-  canInstall = false,
-): UpdateDialog {
-  if (state.status === "available" && state.latest && canInstall) {
-    return {
-      type: "info",
-      message: `Taskbook ${state.latest.version} is available`,
-      detail:
-        `You have ${state.currentVersion}. Install and Restart downloads it` +
-        `${megabytes(state.latest.install?.size ?? null)}, replaces this copy ` +
-        "of Taskbook and opens the new one. Your data stays where it is.",
-      buttons: ["Install and Restart", "Release Notes", "Later"],
-      actions: ["install", "notes", "close"],
-    };
-  }
-  if (state.status === "available" && state.latest) {
-    const file = state.latest.downloadName;
-    return {
-      type: "info",
-      message: `Taskbook ${state.latest.version} is available`,
-      detail:
-        `You have ${state.currentVersion}. ` +
-        (file
-          ? `Download opens ${file} in your browser; drag Taskbook from it into Applications to replace this version. Your data stays where it is.`
-          : "Download opens the release page; this release has no Mac build attached yet."),
-      buttons: ["Download", "Release Notes", "Later"],
-      actions: ["download", "notes", "close"],
-    };
-  }
+/**
+ * What "Check for Updates…" shows when there is nothing to update to. A
+ * found update shows no dialog: the sidebar's update button offers it.
+ */
+export function updateDialog(state: UpdateState): UpdateDialog {
   if (state.status === "error") {
     return {
       type: "warning",

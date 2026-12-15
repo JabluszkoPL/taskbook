@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { liveStatus, onLiveStatus } from "../../lib/live";
 import { Icon, type IconName } from "../ui/Icon";
+import { UpdateButton } from "./UpdateButton";
 import "./layout.css";
 
 const OPEN_KEY = "taskbook_sidebar_projects_open_v1";
@@ -23,7 +24,8 @@ interface SidebarProps {
 
 /**
  * Navigation, Planner-style: brand, New task and Search, the views, the
- * projects list (collapsible), and settings at the bottom.
+ * projects list (collapsible), and at the bottom the desktop app's update
+ * button (when there is one) and settings.
  */
 export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
   const { pathname } = useLocation();
@@ -205,6 +207,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
       <div className="sidebar-spacer" />
 
       <div className="sidebar-footer">
+        <UpdateButton />
         <NavLink
           to="/settings"
           icon="settings"

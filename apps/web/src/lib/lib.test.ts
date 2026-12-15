@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { insertIndex } from "./dnd";
 import { dueLabel, dueTone, shortDate } from "./format";
-import { hostBridge, setOpenAtLogin } from "./hostBridge";
+import { hostBridge, parseUpdateView, setOpenAtLogin } from "./hostBridge";
 import { mentionAt, suggestPeople } from "./mention";
 import { monthGrid } from "../components/project/ProjectCalendar";
 import { JESS, MAYA, person } from "../test/fixtures";
@@ -91,5 +91,30 @@ describe("host bridge", () => {
     } finally {
       delete window.taskbook;
     }
+  });
+  it("reads the desktop's update state, nothing when unsure", () => {
+    expect(parseUpdateView(undefined)).toEqual({ kind: "none" });
+    expect(parseUpdateView({ kind: "available" })).toEqual({ kind: "none" });
+    expect(parseUpdateView({ kind: "later", version: "1.0.0" })).toEqual({
+      kind: "none",
+    });
+    expect(
+      parseUpdateView({ kind: "available", version: "1.0.0", install: true }),
+    ).toEqual({ kind: "available", version: "1.0.0", install: true });
+    expect(
+      parseUpdateView({ kind: "downloading", version: "1.0.0", progress: 1.7 }),
+    ).toEqual({ kind: "downloading", version: "1.0.0", progress: 1 });
+    expect(
+      parseUpdateView({ kind: "downloading", version: "1.0.0", progress: "x" }),
+    ).toEqual({ kind: "downloading", version: "1.0.0", progress: null });
+    expect(parseUpdateView({ kind: "ready", version: "1.0.0" })).toEqual({
+      kind: "ready",
+      version: "1.0.0",
+    });
+    expect(parseUpdateView({ kind: "failed", version: "1.0.0" })).toEqual({
+      kind: "failed",
+      version: "1.0.0",
+      message: "The update could not be downloaded.",
+    });
   });
 });

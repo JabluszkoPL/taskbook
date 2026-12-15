@@ -15,6 +15,76 @@ export interface TaskbookHost {
   platform?: string;
   /** Register (or remove) the app as a login item; resolves to the new state. */
   setOpenAtLogin?(on: boolean): Promise<boolean> | boolean | void;
+  /** The in-app update (desktop builds from 0.1.3). */
+  update?: HostUpdate;
+}
+
+/**
+ * The desktop app's update, as the sidebar's update button sees it (the
+ * desktop's updates.ts UpdateView): nothing to do, a newer version to get
+ * (`install` false means it can only open in the browser), downloading,
+ * downloaded and waiting for a restart, restarting, or failed.
+ */
+export type UpdateView =
+  | { kind: "none" }
+  | { kind: "available"; version: string; install: boolean }
+  | { kind: "downloading"; version: string; progress: number | null }
+  | { kind: "ready"; version: string }
+  | { kind: "installing"; version: string }
+  | { kind: "failed"; version: string; message: string };
+
+export interface HostUpdate {
+  view(): Promise<unknown>;
+  /** Called with each new view; returns the unsubscribe. */
+  onChange(listener: (view: unknown) => void): () => void;
+  start(): Promise<void>;
+  restart(): Promise<void>;
+  openInBrowser(): Promise<void>;
+}
+
+const NONE: UpdateView = { kind: "none" };
+
+/**
+ * Check what the desktop sent: anything unexpected (an older or newer build
+ * with another shape) reads as "nothing to show" rather than a broken button.
+ */
+export function parseUpdateView(raw: unknown): UpdateView {
+  if (typeof raw !== "object" || raw === null) return NONE;
+  const v = raw as Record<string, unknown>;
+  const version = typeof v.version === "string" ? v.version : null;
+  if (!version) return NONE;
+  switch (v.kind) {
+    case "available":
+      return { kind: "available", version, install: v.install === true };
+    case "downloading": {
+      const p = v.progress;
+      const progress =
+        typeof p === "number" && Number.isFinite(p)
+          ? Math.min(1, Math.max(0, p))
+          : null;
+      return { kind: "downloading", version, progress };
+    }
+    case "ready":
+    case "installing":
+      return { kind: v.kind, version };
+    case "failed":
+      return {
+        kind: "failed",
+        version,
+        message:
+          typeof v.message === "string" && v.message
+            ? v.message
+            : "The update could not be downloaded.",
+      };
+    default:
+      return NONE;
+  }
+}
+
+/** The bridge's update half, when this desktop build has it. */
+export function hostUpdate(): HostUpdate | null {
+  const update = hostBridge()?.update;
+  return update && typeof update.view === "function" ? update : null;
 }
 
 /**

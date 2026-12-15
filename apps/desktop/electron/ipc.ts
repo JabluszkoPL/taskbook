@@ -5,6 +5,16 @@
 export const CHANNELS = {
   /** Renderer -> main: store `openAtLogin` (main applies it to macOS). */
   setOpenAtLogin: "taskbook:set-open-at-login",
+  /** Renderer -> main: the update button's state now (UpdateView). */
+  updateView: "taskbook:update-view",
+  /** Main -> renderer: the update button's state changed (UpdateView). */
+  updateChanged: "taskbook:update-changed",
+  /** Renderer -> main: download the update (or open it in the browser). */
+  updateStart: "taskbook:update-start",
+  /** Renderer -> main: the user agreed to restart into the downloaded update. */
+  updateRestart: "taskbook:update-restart",
+  /** Renderer -> main: open the release's download in the browser instead. */
+  updateOpenInBrowser: "taskbook:update-open-in-browser",
 } as const;
 
 /** The DOM event main dispatches on the page for "Quick add" (see main.ts). */

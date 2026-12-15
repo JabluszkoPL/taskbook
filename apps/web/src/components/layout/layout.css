@@ -696,3 +696,147 @@
 .sidebar-link.active .version-label {
   color: var(--accent-text);
 }
+
+/*
+ * The update button at the foot of the sidebar (desktop app only): a
+ * coloured round tile with an arrow, progress while downloading, a restart
+ * icon when the download is ready, the danger colour when it failed.
+ */
+.update-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.update-btn {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+}
+.update-btn:disabled {
+  cursor: default;
+}
+.update-btn:disabled:hover {
+  background: transparent;
+}
+.update-btn span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.update-available .update-btn,
+.update-ready .update-btn {
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+.update-tile {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.update-tile .icon {
+  color: inherit;
+}
+.update-available .update-tile {
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.update-failed .update-tile {
+  background: var(--danger);
+}
+.update-failed .update-btn {
+  color: var(--danger);
+}
+.update-browser {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+.update-browser:hover {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+.update-ring-track,
+.update-ring-value {
+  fill: none;
+  stroke-width: 2;
+}
+.update-ring-track {
+  stroke: currentColor;
+  opacity: 0.35;
+}
+.update-ring-value {
+  stroke: currentColor;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: 50% 50%;
+  transition: stroke-dashoffset 0.2s linear;
+}
+.update-ring.spinning {
+  animation: update-spin 1s linear infinite;
+}
+.update-bar {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--accent-soft);
+}
+.update-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  transition: width 0.2s linear;
+}
+.update-bar-fill.indeterminate {
+  width: 30%;
+  animation: update-slide 1.2s ease-in-out infinite;
+}
+@keyframes update-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes update-slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .update-ring.spinning,
+  .update-bar-fill.indeterminate {
+    animation: none;
+  }
+}
+@media (max-width: 760px) {
+  .update-browser,
+  .update-bar {
+    display: none;
+  }
+  /* The collapsed sidebar hides link text, not the tile. */
+  .sidebar-link .update-tile {
+    display: inline-grid;
+  }
+}
