@@ -7,9 +7,13 @@
 import type { SettingsPatch } from "@taskbook/contracts";
 import {
   DEFAULT_SETTINGS,
+  DONE_HIGHLIGHTS,
+  DONE_SECONDS_MAX,
+  DONE_SECONDS_MIN,
   DONE_TASKS_MODES,
   isClockTime,
   type Appearance,
+  type DoneHighlight,
   type DoneTasksMode,
   type Settings,
 } from "@taskbook/core";
@@ -72,11 +76,38 @@ export function applySettingsPatch(
       case "openAtLogin":
         next.openAtLogin = bool(value, "openAtLogin");
         break;
-      case "doneTasks":
-        if (!DONE_TASKS_MODES.includes(value as DoneTasksMode))
-          throw badRequest("doneTasks must be countdown or untilTomorrow.");
-        next.doneTasks = value as DoneTasksMode;
+      case "doneTasks": {
+        if (typeof value !== "object" || value === null)
+          throw badRequest("doneTasks must be an object.");
+        for (const [k, v] of Object.entries(value)) {
+          if (k === "mode") {
+            if (!DONE_TASKS_MODES.includes(v as DoneTasksMode))
+              throw badRequest(
+                "doneTasks.mode must be countdown or untilTomorrow.",
+              );
+            next.doneTasks.mode = v as DoneTasksMode;
+          } else if (k === "seconds") {
+            if (
+              !Number.isInteger(v) ||
+              (v as number) < DONE_SECONDS_MIN ||
+              (v as number) > DONE_SECONDS_MAX
+            )
+              throw badRequest(
+                `doneTasks.seconds must be a whole number from ${DONE_SECONDS_MIN} to ${DONE_SECONDS_MAX}.`,
+              );
+            next.doneTasks.seconds = v as number;
+          } else if (k === "highlight") {
+            if (!DONE_HIGHLIGHTS.includes(v as DoneHighlight))
+              throw badRequest(
+                "doneTasks.highlight must be subtle, medium or strong.",
+              );
+            next.doneTasks.highlight = v as DoneHighlight;
+          } else {
+            throw badRequest(`doneTasks.${k} is not a setting.`);
+          }
+        }
         break;
+      }
       case "notifications": {
         if (typeof value !== "object" || value === null)
           throw badRequest("notifications must be an object.");

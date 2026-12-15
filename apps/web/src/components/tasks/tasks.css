@@ -949,9 +949,9 @@ textarea.title-input.closed {
 }
 
 /* --- completing: the check pops, sparkles fly, the row lingers ---
-   Timings match BURST_MS (bits.tsx), LINGER_MS (set inline on the bar) and
-   LEAVE_MS (lib/lingering.ts): the row counts down 10 s under a highlight
-   that shrinks right to left, then collapses upward over 2 s. */
+   Timings match BURST_MS (bits.tsx), the countdown (set inline on the bar,
+   from Settings) and LEAVE_MS (lib/lingering.ts): the row counts down under
+   a highlight that shrinks right to left, then collapses upward over 2 s. */
 .task-check {
   position: relative;
 }
@@ -1006,11 +1006,17 @@ textarea.title-input.closed {
   inset: 0;
   z-index: -1;
   border-radius: inherit;
-  background: var(--ok-bg);
+  background: color-mix(in srgb, var(--ok-bg) 45%, transparent);
   pointer-events: none;
   animation-name: linger-bar;
   animation-timing-function: linear;
   animation-fill-mode: both;
+}
+.task-linger-bar.medium {
+  background: color-mix(in srgb, var(--ok-bg) 75%, transparent);
+}
+.task-linger-bar.strong {
+  background: var(--ok-bg);
 }
 .task-countdown {
   min-width: 2.4em;

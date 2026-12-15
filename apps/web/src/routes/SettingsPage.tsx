@@ -2,7 +2,9 @@ import { useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type {
   Appearance,
+  DoneHighlight,
   DoneTasksMode,
+  DoneTasksSettings,
   NotificationSettings,
 } from "@taskbook/core";
 import { api } from "../lib/api";
@@ -128,29 +130,7 @@ function GeneralSection() {
           ]}
         />
       </SettingsRow>
-      <SettingsRow
-        label="Done tasks"
-        hint={
-          <p className="settings-hint">
-            {app.settings.doneTasks === "countdown"
-              ? "A task you mark done stays in its list for 10 seconds, with a countdown, then slides away."
-              : "A task you mark done stays in its list, checked, until midnight."}
-          </p>
-        }
-      >
-        <Segmented<DoneTasksMode>
-          label="Done tasks"
-          size="sm"
-          value={app.settings.doneTasks}
-          onChange={(doneTasks) =>
-            void act.run(api.patchSettings({ doneTasks }))
-          }
-          options={[
-            { value: "countdown", label: "Hide after 10 s" },
-            { value: "untilTomorrow", label: "Keep until tomorrow" },
-          ]}
-        />
-      </SettingsRow>
+      <DoneTasksRows />
       <SettingsRow
         label="Open at login"
         htmlFor={`${id}-login`}
@@ -179,6 +159,86 @@ function GeneralSection() {
       </SettingsRow>
       <SettingsRow label="Keyboard shortcuts" stacked hint={<ShortcutList />} />
     </SettingsGroup>
+  );
+}
+
+const COUNTDOWN_SECONDS = [3, 5, 10, 20, 30];
+
+/** What a list does with a task marked done there (lib/lingering.ts). */
+function DoneTasksRows() {
+  const app = useAppData();
+  const act = useTaskActions();
+  const done = app.settings.doneTasks;
+  const kept = done.mode === "untilTomorrow";
+  const patch = (p: Partial<DoneTasksSettings>) =>
+    void act.run(api.patchSettings({ doneTasks: p }));
+  return (
+    <>
+      <SettingsRow
+        label="Done tasks"
+        hint={
+          <p className="settings-hint">
+            {kept
+              ? "A task you mark done stays in its list, checked, until midnight."
+              : `A task you mark done stays in its list for ${done.seconds} s, with a countdown, then slides away.`}
+          </p>
+        }
+      >
+        <Segmented<DoneTasksMode>
+          label="Done tasks"
+          size="sm"
+          value={done.mode}
+          onChange={(mode) => patch({ mode })}
+          options={[
+            { value: "countdown", label: "Hide after a countdown" },
+            { value: "untilTomorrow", label: "Keep until tomorrow" },
+          ]}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Countdown"
+        hint={
+          kept && (
+            <p className="settings-hint">
+              Choose Hide after a countdown to set it.
+            </p>
+          )
+        }
+      >
+        <Segmented<string>
+          label="Countdown"
+          size="sm"
+          value={String(done.seconds)}
+          onChange={(v) => patch({ seconds: Number(v) })}
+          options={COUNTDOWN_SECONDS.map((n) => ({
+            value: String(n),
+            label: `${n} s`,
+            ariaLabel: `${n} seconds`,
+            disabled: kept,
+          }))}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Highlight"
+        hint={
+          <p className="settings-hint">
+            The colour behind a done row, shrinking as the countdown runs.
+          </p>
+        }
+      >
+        <Segmented<DoneHighlight>
+          label="Highlight"
+          size="sm"
+          value={done.highlight}
+          onChange={(highlight) => patch({ highlight })}
+          options={[
+            { value: "subtle", label: "Subtle", disabled: kept },
+            { value: "medium", label: "Medium", disabled: kept },
+            { value: "strong", label: "Strong", disabled: kept },
+          ]}
+        />
+      </SettingsRow>
+    </>
   );
 }
 

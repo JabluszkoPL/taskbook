@@ -1079,14 +1079,35 @@ describe("settings and notifications", () => {
     ).toThrow(/token/);
   });
 
-  it("keeps done tasks for a countdown unless told to keep them all day", () => {
-    expect(store.settings().doneTasks).toBe("countdown");
-    store.updateSettings({ doneTasks: "untilTomorrow" });
-    expect(store.settings().doneTasks).toBe("untilTomorrow");
+  it("counts done tasks down 5 s, subtly, unless told otherwise", () => {
+    expect(store.settings().doneTasks).toEqual({
+      mode: "countdown",
+      seconds: 5,
+      highlight: "subtle",
+    });
+    store.updateSettings({ doneTasks: { seconds: 12 } });
+    store.updateSettings({
+      doneTasks: { mode: "untilTomorrow", highlight: "strong" },
+    });
+    expect(store.settings().doneTasks).toEqual({
+      mode: "untilTomorrow",
+      seconds: 12,
+      highlight: "strong",
+    });
     expect(() =>
-      store.updateSettings({ doneTasks: "forever" } as never),
-    ).toThrow(/doneTasks must be countdown or untilTomorrow/);
-    expect(store.settings().doneTasks).toBe("untilTomorrow");
+      store.updateSettings({ doneTasks: { mode: "forever" } } as never),
+    ).toThrow(/doneTasks.mode must be countdown or untilTomorrow/);
+    for (const seconds of [0, 61, 2.5, "5"])
+      expect(() =>
+        store.updateSettings({ doneTasks: { seconds } } as never),
+      ).toThrow(/doneTasks.seconds must be a whole number from 1 to 60/);
+    expect(() =>
+      store.updateSettings({ doneTasks: { highlight: "loud" } } as never),
+    ).toThrow(/doneTasks.highlight must be subtle, medium or strong/);
+    expect(() =>
+      store.updateSettings({ doneTasks: { colour: "red" } } as never),
+    ).toThrow(/doneTasks.colour is not a setting/);
+    expect(store.settings().doneTasks.seconds).toBe(12);
   });
 
   it("never stores the same notification twice", () => {

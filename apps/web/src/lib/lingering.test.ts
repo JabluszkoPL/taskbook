@@ -1,6 +1,5 @@
 import {
   LEAVE_MS,
-  LINGER_MS,
   REOPENED_MS,
   lingering,
   mergeLingering,
@@ -14,6 +13,9 @@ const B = task({ id: "b", title: "B" });
 const C = task({ id: "c", title: "C" });
 const DONE_B = { ...B, status: "done" as const };
 const DAY = "2026-12-14";
+const LINGER_MS = 7_000;
+const COUNTDOWN = { mode: "countdown", seconds: 7 } as const;
+const KEEP = { mode: "untilTomorrow", seconds: 7 } as const;
 
 describe("lingering", () => {
   beforeEach(() => {
@@ -22,13 +24,14 @@ describe("lingering", () => {
     vi.useFakeTimers({ now: new Date("2026-12-14T10:00:00Z") });
   });
 
-  it("counts a done task down for 10 s, then collapses it over 2 s", () => {
+  it("counts a done task down for the set seconds, then collapses it over 2 s", () => {
     const start = Date.now();
-    lingering.add(DONE_B, "countdown", DAY);
+    lingering.add(DONE_B, COUNTDOWN, DAY);
     expect(lingering.get("b")).toEqual({
       task: DONE_B,
       phase: "counting",
       endsAt: start + LINGER_MS,
+      durationMs: LINGER_MS,
       day: DAY,
     });
     vi.advanceTimersByTime(LINGER_MS - 1);
@@ -45,7 +48,7 @@ describe("lingering", () => {
   });
 
   it("keeps a done task until the day changes when told to", () => {
-    lingering.add(DONE_B, "untilTomorrow", DAY);
+    lingering.add(DONE_B, KEEP, DAY);
     vi.advanceTimersByTime(LINGER_MS * 100);
     expect(lingering.get("b")?.phase).toBe("kept");
     lingering.newDay(DAY);
@@ -55,7 +58,7 @@ describe("lingering", () => {
   });
 
   it("stops the clock on reopen and keeps the row a while as open", () => {
-    lingering.add(DONE_B, "countdown", DAY);
+    lingering.add(DONE_B, COUNTDOWN, DAY);
     vi.advanceTimersByTime(LINGER_MS - 1000);
     lingering.reopen("b");
     expect(lingering.get("b")).toMatchObject({
@@ -71,10 +74,10 @@ describe("lingering", () => {
   });
 
   it("starts over when a reopened task is done again", () => {
-    lingering.add(DONE_B, "countdown", DAY);
+    lingering.add(DONE_B, COUNTDOWN, DAY);
     lingering.reopen("b", B);
     vi.advanceTimersByTime(1000);
-    lingering.add(DONE_B, "countdown", DAY);
+    lingering.add(DONE_B, COUNTDOWN, DAY);
     vi.advanceTimersByTime(REOPENED_MS);
     expect(lingering.get("b")?.phase).toBe("counting");
   });
@@ -85,7 +88,7 @@ describe("lingering", () => {
   });
 
   it("forgets a task at once (deleted)", () => {
-    lingering.add(DONE_B, "countdown", DAY);
+    lingering.add(DONE_B, COUNTDOWN, DAY);
     lingering.forget("b");
     expect(lingering.get("b")).toBeUndefined();
   });
@@ -106,6 +109,7 @@ describe("mergeLingering", () => {
     task: t,
     phase: "counting",
     endsAt: 0,
+    durationMs: 5000,
     day: DAY,
   });
 

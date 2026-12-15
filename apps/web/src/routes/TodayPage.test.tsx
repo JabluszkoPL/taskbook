@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { DEFAULT_SETTINGS } from "@taskbook/core";
-import { LEAVE_MS, LINGER_MS } from "../lib/lingering";
+import { LEAVE_MS } from "../lib/lingering";
 import { renderApp } from "../test/render";
 import { bootstrap, task, TODAY } from "../test/fixtures";
 
@@ -206,7 +206,7 @@ describe("a done row on Today", () => {
       screen.getByRole("region", { name: "Overdue - status unknown" }),
     ).queryByRole("listitem", { name: "Vendor env setup" });
 
-  it("counts down 10 s under a shrinking highlight, then collapses", async () => {
+  it("counts down 5 s under a subtle shrinking highlight, then collapses", async () => {
     const { user } = completing();
     await user.click(
       await screen.findByRole("checkbox", {
@@ -217,14 +217,15 @@ describe("a done row on Today", () => {
     const row = overdueRow()!;
     expect(row).toHaveClass("lingering", "counting");
     expect(row.querySelector(".task-linger-bar")).toHaveStyle({
-      animationDuration: `${LINGER_MS}ms`,
+      animationDuration: "5000ms",
     });
-    expect(within(row).getByRole("timer")).toHaveTextContent("10s");
+    expect(row.querySelector(".task-linger-bar")).toHaveClass("subtle");
+    expect(within(row).getByRole("timer")).toHaveTextContent("5s");
+
+    act(() => vi.advanceTimersByTime(2000));
+    expect(within(row).getByRole("timer")).toHaveTextContent("3s");
 
     act(() => vi.advanceTimersByTime(3000));
-    expect(within(row).getByRole("timer")).toHaveTextContent("7s");
-
-    act(() => vi.advanceTimersByTime(LINGER_MS - 3000));
     expect(row).toHaveClass("leaving");
     expect(row).not.toHaveClass("counting");
     expect(within(row).queryByRole("timer")).toBeNull();
@@ -256,15 +257,38 @@ describe("a done row on Today", () => {
     expect(row).not.toHaveClass("lingering");
     expect(within(row).queryByRole("timer")).toBeNull();
 
-    act(() => vi.advanceTimersByTime(LINGER_MS + LEAVE_MS));
+    act(() => vi.advanceTimersByTime(5000 + LEAVE_MS));
     expect(overdueRow()).not.toBeNull();
     expect(overdueRow()).not.toHaveClass("leaving");
+  });
+
+  it("uses the countdown and highlight set in Settings", async () => {
+    const { user } = completing({
+      ...DEFAULT_SETTINGS,
+      doneTasks: { mode: "countdown", seconds: 20, highlight: "strong" },
+    });
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'Mark "Vendor env setup" done',
+      }),
+    );
+    await screen.findByRole("checkbox", { name: 'Reopen "Vendor env setup"' });
+    const row = overdueRow()!;
+    expect(within(row).getByRole("timer")).toHaveTextContent("20s");
+    const bar = row.querySelector(".task-linger-bar");
+    expect(bar).toHaveClass("strong");
+    expect(bar).toHaveStyle({ animationDuration: "20000ms" });
+
+    act(() => vi.advanceTimersByTime(19_000));
+    expect(within(row).getByRole("timer")).toHaveTextContent("1s");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(row).toHaveClass("leaving");
   });
 
   it("keeps the done row until tomorrow when the setting says so", async () => {
     const { user } = completing({
       ...DEFAULT_SETTINGS,
-      doneTasks: "untilTomorrow",
+      doneTasks: { ...DEFAULT_SETTINGS.doneTasks, mode: "untilTomorrow" },
     });
     await user.click(
       await screen.findByRole("checkbox", {

@@ -9,11 +9,11 @@ import {
   type ReactNode,
 } from "react";
 import type { TaskView } from "@taskbook/contracts";
-import { isClosed, type TaskStatus } from "@taskbook/core";
+import { isClosed, type DoneHighlight, type TaskStatus } from "@taskbook/core";
 import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { focusSiblingRow } from "../../lib/dom";
-import { LINGER_MS, secondsLeft, useLingeringEntry } from "../../lib/lingering";
+import { secondsLeft, useLingeringEntry } from "../../lib/lingering";
 import { STATUS_LABEL } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
 import { useSelection } from "../../lib/selection";
@@ -183,7 +183,12 @@ export function TaskRow({
       {...dragProps}
     >
       {phase === "counting" && linger?.endsAt != null && (
-        <LingerBar key={linger.endsAt} endsAt={linger.endsAt} />
+        <LingerBar
+          key={linger.endsAt}
+          endsAt={linger.endsAt}
+          durationMs={linger.durationMs}
+          highlight={app.settings.doneTasks.highlight}
+        />
       )}
       {dragProps?.draggable && (
         <span className="drag-handle" aria-hidden="true" title="Drag to move">
@@ -284,14 +289,28 @@ export function TaskRow({
 
 /**
  * The highlight behind a row counting down: it shrinks from the right over
- * LINGER_MS. A row shown again mid-countdown starts it part-way through.
+ * the countdown. A row shown again mid-countdown starts it part-way through.
  */
-function LingerBar({ endsAt }: { endsAt: number }) {
+function LingerBar({
+  endsAt,
+  durationMs,
+  highlight,
+}: {
+  endsAt: number;
+  durationMs: number;
+  highlight: DoneHighlight;
+}) {
   const [style] = useState<CSSProperties>(() => ({
-    animationDuration: `${LINGER_MS}ms`,
-    animationDelay: `${Math.min(0, endsAt - Date.now() - LINGER_MS)}ms`,
+    animationDuration: `${durationMs}ms`,
+    animationDelay: `${Math.min(0, endsAt - Date.now() - durationMs)}ms`,
   }));
-  return <span className="task-linger-bar" aria-hidden="true" style={style} />;
+  return (
+    <span
+      className={`task-linger-bar ${highlight}`}
+      aria-hidden="true"
+      style={style}
+    />
+  );
 }
 
 /** The seconds left before a done row leaves its list. */

@@ -133,11 +133,13 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
 - **Bulk**: multi-select rows (shift/cmd click) -> postpone, move, set status,
   delete.
 - **Done tasks in lists**: a task marked done in a list stays in place,
-  checked. By default (Settings -> General -> Done tasks: "Hide after 10 s")
-  it shows a highlight that shrinks right to left as a progress bar and the
-  seconds left; after 10 s the row collapses upward over 2 s. Hovering does
-  not pause it; reopening the task keeps the row as an open task. "Keep until
-  tomorrow" keeps such rows until the day changes (midnight).
+  checked. By default (Settings -> General -> Done tasks: "Hide after a
+  countdown") it shows a subtle highlight that shrinks right to left as a
+  progress bar and the seconds left; after 5 s the row collapses upward over
+  2 s. Settings set the countdown (3, 5, 10, 20 or 30 s) and the highlight
+  (subtle, medium, strong). Hovering does not pause it; reopening the task
+  keeps the row as an open task. "Keep until tomorrow" keeps such rows until
+  the day changes (midnight).
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,
   view; run actions.
 - **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,

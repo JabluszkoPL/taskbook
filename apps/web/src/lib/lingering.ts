@@ -3,9 +3,9 @@
  * checked, instead of dropping it on the next refetch. What happens next
  * follows the `doneTasks` setting:
  *
- * - `countdown` (default): the row counts down LINGER_MS from the moment it
- *   was marked done, with a shrinking highlight and the seconds left, then
- *   collapses over LEAVE_MS and is gone. Hovering does not pause it: the
+ * - `countdown` (default): the row counts down the set seconds (5 unless
+ *   changed) from the moment it was marked done, with a shrinking highlight
+ *   and the seconds left, then collapses over LEAVE_MS and is gone. Hovering does not pause it: the
  *   pointer is on the row right after the click.
  * - `untilTomorrow`: the row stays until the app's day changes.
  *
@@ -14,10 +14,9 @@
  */
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import type { TaskView } from "@taskbook/contracts";
-import type { DoneTasksMode, ID, IsoDate } from "@taskbook/core";
+import type { DoneTasksSettings, ID, IsoDate } from "@taskbook/core";
 import { useAppData } from "./appData";
 
-export const LINGER_MS = 10_000;
 export const LEAVE_MS = 2_000;
 export const REOPENED_MS = 5_000;
 
@@ -37,6 +36,8 @@ export interface Lingering {
   phase: LingerPhase;
   /** `counting`: when the row starts to leave, in epoch ms. */
   endsAt: number | null;
+  /** `counting`: the whole countdown, in ms. */
+  durationMs: number;
   /** The app's day it was marked done on. */
   day: IsoDate;
 }
@@ -82,19 +83,31 @@ function leave(id: ID): void {
 
 export const lingering = {
   /** A task this page just marked done: keep it in its lists for a while. */
-  add(task: TaskView, mode: DoneTasksMode, today: IsoDate): void {
-    if (mode === "untilTomorrow") {
+  add(
+    task: TaskView,
+    done: Pick<DoneTasksSettings, "mode" | "seconds">,
+    today: IsoDate,
+  ): void {
+    const durationMs = done.seconds * 1000;
+    if (done.mode === "untilTomorrow") {
       clearTimer(task.id);
-      put(task.id, { task, phase: "kept", endsAt: null, day: today });
+      put(task.id, {
+        task,
+        phase: "kept",
+        endsAt: null,
+        durationMs,
+        day: today,
+      });
       return;
     }
     put(task.id, {
       task,
       phase: "counting",
-      endsAt: Date.now() + LINGER_MS,
+      endsAt: Date.now() + durationMs,
+      durationMs,
       day: today,
     });
-    after(task.id, LINGER_MS, () => leave(task.id));
+    after(task.id, durationMs, () => leave(task.id));
   },
 
   /**
