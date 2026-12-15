@@ -8,6 +8,15 @@
  * a menu-bar item with today's count, staying alive when the window closes,
  * and the login item behind the `openAtLogin` setting.
  *
+ * Background mode: opened at login, or with `--hidden`, the app starts the
+ * host and the menu-bar item but no window and no Dock icon; the Dock icon
+ * comes with the window and goes when it is closed. The main process never
+ * shows a free-standing modal dialog: on macOS that runs a nested modal loop
+ * that stops Node's event loop, so the host (and /mcp) stops answering while
+ * the process looks alive. Dialogs are sheets on the window instead, an
+ * uncaught exception is logged rather than shown, and a failed start
+ * notifies and exits.
+ *
  * Environment:
  *   TASKBOOK_DEV_URL     load this (the Vite dev server) instead of the host
  *   TASKBOOK_DATA_DIR    data dir override (dev default: <repo>/.dev-data)
@@ -22,6 +31,7 @@ import {
   BrowserWindow,
   dialog,
   ipcMain,
+  type MessageBoxOptions,
   Menu,
   nativeImage,
   nativeTheme,
@@ -53,6 +63,7 @@ import { DEFAULT_HOST_PORT } from "@taskbook/contracts";
 import { startHost, type Notifier, type RunningHost } from "@taskbook/host";
 import { CHANNELS, QUICK_ADD_EVENT } from "./ipc";
 import {
+  dockIconVisible,
   isAppUrl,
   isExternalWebUrl,
   loginItemOnBoot,
@@ -61,9 +72,15 @@ import {
   notificationClick,
   permissionAllowed,
   planOpenTask,
+  portHolderFromHealth,
   quickAddUrl,
+  relaunchOpenArgs,
   restoreWindow,
+  startFailure,
+  startHidden,
+  startRetryDelay,
   trayLabel,
+  type PortHolder,
   type WindowPhase,
 } from "./logic";
 import {
@@ -107,6 +124,17 @@ const PORT = process.env.TASKBOOK_PORT
   : DEFAULT_HOST_PORT;
 
 const log = (line: string) => console.log(`[taskbook] ${line}`);
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+// Without a listener Electron shows "A JavaScript error occurred in the main
+// process" as a modal box, which freezes the host until someone clicks it -
+// and in the background no one sees it. Log and keep serving instead.
+process.on("uncaughtException", (err) => {
+  console.error("[taskbook] uncaught exception:", err);
+});
+process.on("unhandledRejection", (reason) => {
+  console.error("[taskbook] unhandled rejection:", reason);
+});
 
 // Pin the name before anything asks for a path: otherwise userData follows
 // package.json's scoped name (@taskbook/desktop).
@@ -144,6 +172,8 @@ let pageReady = false;
 let lastOpenAtLogin = false;
 let tray: Tray | null = null;
 let quitting = false;
+/** Whether the Dock icon is up; it follows the window (dockIconVisible). */
+let dockShown = true;
 
 /* -------------------------------- window ---------------------------------- */
 
@@ -189,19 +219,23 @@ function createWindow(url: string = appBase): BrowserWindow {
   pageReady = false;
   if (restored.maximized) w.maximize();
 
-  w.once("ready-to-show", () => w.show());
+  w.once("ready-to-show", () => {
+    syncDock(true);
+    w.show();
+  });
   trackWindowState(stateFile, w);
 
-  // Closing the window hides it: the app (host, scheduler, menu-bar item)
-  // keeps running, as Mac apps do. Quit really quits.
+  // Closing the window hides it (and the Dock icon): the app (host,
+  // scheduler, menu-bar item) keeps running. Quit really quits.
   w.on("close", (event) => {
     if (quitting) return;
     event.preventDefault();
-    w.hide();
+    hideWindow(w);
   });
   w.on("closed", () => {
     if (window === w) window = null;
     pageReady = false;
+    syncDock();
   });
 
   const contents = w.webContents;
@@ -234,10 +268,37 @@ function createWindow(url: string = appBase): BrowserWindow {
   return w;
 }
 
+/**
+ * The Dock icon follows the window: up while it is on screen (or minimized
+ * into the Dock), gone when it is closed or was never opened. `showing` is
+ * for the moment just before a window shows, so the app is a regular one
+ * again (menu bar, Cmd-Tab) when it does.
+ */
+function syncDock(showing = false): void {
+  if (process.platform !== "darwin" || !app.dock) return;
+  const w = window && !window.isDestroyed() ? window : null;
+  const want =
+    showing ||
+    dockIconVisible(
+      w ? { visible: w.isVisible(), minimized: w.isMinimized() } : null,
+    );
+  if (want === dockShown) return;
+  dockShown = want;
+  if (want) void app.dock.show();
+  else app.dock.hide();
+}
+
+function hideWindow(w: BrowserWindow): void {
+  if (w.isDestroyed()) return;
+  w.hide();
+  syncDock();
+}
+
 /** Bring the window up, making one if needed (a new one shows when painted). */
 function showWindow(): BrowserWindow {
   let w = window && !window.isDestroyed() ? window : null;
   if (w) {
+    syncDock(true);
     if (w.isMinimized()) w.restore();
     w.show();
     w.focus();
@@ -279,6 +340,37 @@ async function quickAdd(): Promise<void> {
     if (handled === true) return;
   }
   void w.loadURL(quickAddUrl(appBase));
+}
+
+/**
+ * A message box as a sheet on the window, never a free-standing one: without
+ * a visible parent Electron runs NSAlert's modal loop, which stops Node's
+ * event loop - the host stops answering, timers and SIGTERM wait - until the
+ * box is clicked. The window comes up for the question and, if it was not
+ * open before, goes away again after. Null when no window could show.
+ */
+async function messageBox(options: MessageBoxOptions): Promise<number | null> {
+  const wasOpen = !!window && !window.isDestroyed() && window.isVisible();
+  const w = showWindow();
+  if (!w.isVisible()) {
+    await Promise.race([once(w, "show"), sleep(10_000)]);
+  }
+  if (w.isDestroyed() || !w.isVisible()) {
+    log(`dialog not shown (no window): ${options.message}`);
+    return null;
+  }
+  const { response } = await dialog.showMessageBox(w, options);
+  if (!wasOpen) hideWindow(w);
+  return response;
+}
+
+/** One notification, for when there is nothing else to show it in. */
+function notifyOnce(title: string, body: string): void {
+  if (!NativeNotification.isSupported()) return;
+  const note = new NativeNotification({ title, body });
+  liveNotifications.add(note);
+  note.on("close", () => liveNotifications.delete(note));
+  note.show();
 }
 
 /* ------------------------------ notifications ----------------------------- */
@@ -513,7 +605,7 @@ async function checkUpdatesFromMenu(): Promise<void> {
 async function showUpdateDialog(state: UpdateState): Promise<void> {
   if (!UPDATE_REPO) return;
   const d = updateDialog(state, canInstall(state.latest));
-  const options: Electron.MessageBoxOptions = {
+  const options: MessageBoxOptions = {
     type: d.type,
     message: d.message,
     detail: d.detail,
@@ -521,11 +613,8 @@ async function showUpdateDialog(state: UpdateState): Promise<void> {
     defaultId: 0,
     cancelId: d.actions.indexOf("close"),
   };
-  const parent =
-    window && !window.isDestroyed() && window.isVisible() ? window : null;
-  const { response } = parent
-    ? await dialog.showMessageBox(parent, options)
-    : await dialog.showMessageBox(options);
+  const response = await messageBox(options);
+  if (response === null) return;
   const action = d.actions[response];
   if (action === "install") void installUpdate();
   else if (action === "download") downloadUpdate();
@@ -671,7 +760,11 @@ async function installUpdate(): Promise<void> {
       () => undefined,
     );
 
-    log(`update: installing ${latest.version} over ${plan.bundlePath}`);
+    // Installed while Taskbook sat in the menu bar: come back the same way.
+    const hidden = !(window && !window.isDestroyed() && window.isVisible());
+    log(
+      `update: installing ${latest.version} over ${plan.bundlePath}${hidden ? " (relaunching in the background)" : ""}`,
+    );
     spawn(
       "/bin/sh",
       [
@@ -683,6 +776,7 @@ async function installUpdate(): Promise<void> {
         staged,
         work,
         "1",
+        ...relaunchOpenArgs(plan.bundlePath, hidden),
       ],
       { detached: true, stdio: "ignore" },
     ).unref();
@@ -693,7 +787,7 @@ async function installUpdate(): Promise<void> {
     rmSync(work, { recursive: true, force: true });
     progressBar(-1);
     setUpdate({ ...offered, progress: null });
-    const { response } = await dialog.showMessageBox({
+    const response = await messageBox({
       type: "warning",
       message: `Taskbook ${latest.version} could not be installed`,
       detail: `${message}\n\nThis version keeps running. Try again from the menu, or download the update in your browser.`,
@@ -794,40 +888,93 @@ async function pickAppBase(hostUrl: string): Promise<string> {
   return hostUrl;
 }
 
+/**
+ * Start the host, retrying a taken port for a few seconds: right after an
+ * update or a quick relaunch the previous copy may still be closing.
+ */
+async function startHostRetrying(): Promise<RunningHost> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await startHost({
+        dataDir,
+        port: PORT,
+        staticDir:
+          process.env.TASKBOOK_WEB_DIR || join(__dirname, "../renderer"),
+        version: VERSION,
+        notifier,
+        onOpenTask,
+        log: (line) => console.log(`[host] ${line}`),
+      });
+    } catch (err) {
+      const delay = startRetryDelay(
+        (err as NodeJS.ErrnoException).code,
+        attempt,
+      );
+      if (delay === null) throw err;
+      if (attempt === 0) log(`port ${PORT} is taken; trying again`);
+      await sleep(delay);
+    }
+  }
+}
+
+/** Who answers GET /api/health on the port (see portHolderFromHealth). */
+async function portHolder(): Promise<PortHolder> {
+  try {
+    const res = await fetch(`http://127.0.0.1:${PORT}/api/health`, {
+      signal: AbortSignal.timeout(2000),
+    });
+    const body: unknown = await res.json().catch(() => null);
+    return portHolderFromHealth({ status: res.status, body });
+  } catch {
+    return portHolderFromHealth(null);
+  }
+}
+
 async function boot(): Promise<void> {
   if (DEV && process.platform === "darwin") {
     app.dock?.setIcon(join(__dirname, "../build/icon.png"));
   }
+  const hidden = startHidden({
+    argv: process.argv,
+    wasOpenedAtLogin:
+      process.platform === "darwin" &&
+      app.getLoginItemSettings().wasOpenedAtLogin,
+  });
+  // As early as possible, so the Dock icon of a background start barely shows.
+  if (hidden) syncDock();
   app.setAboutPanelOptions({
     applicationName: "Taskbook",
     applicationVersion: VERSION,
   });
 
   try {
-    host = await startHost({
-      dataDir,
-      port: PORT,
-      staticDir: process.env.TASKBOOK_WEB_DIR || join(__dirname, "../renderer"),
-      version: VERSION,
-      notifier,
-      onOpenTask,
-      log: (line) => console.log(`[host] ${line}`),
-    });
+    host = await startHostRetrying();
   } catch (err) {
+    // No modal error box: it would stop the event loop and, in the
+    // background, wait for a click no one makes. Say why and leave.
     const e = err as NodeJS.ErrnoException;
-    const message =
-      e.code === "EADDRINUSE"
-        ? `Port ${PORT} is already in use. Is Taskbook (or \`pnpm dev:host\`) already running?`
-        : (e.message ?? String(err));
-    console.error("[taskbook] could not start the host:", err);
-    dialog.showErrorBox(
-      "Taskbook could not start",
-      `${message}\n\nData: ${dataDir}\nNode ${process.versions.node} / Electron ${process.versions.electron}`,
-    );
-    app.exit(1);
+    const plan = startFailure({
+      code: e.code,
+      message: e.message ?? String(err),
+      port: PORT,
+      holder: e.code === "EADDRINUSE" ? await portHolder() : null,
+    });
+    if (plan.exitCode === 0) log(plan.log);
+    else
+      console.error(
+        `[taskbook] ${plan.log} (data ${dataDir}, Node ${process.versions.node}, Electron ${process.versions.electron})`,
+        err,
+      );
+    if (plan.notify) {
+      notifyOnce("Taskbook could not start", plan.notify);
+      await sleep(1500); // let the notification reach Notification Center
+    }
+    app.exit(plan.exitCode);
     return;
   }
-  log(`Taskbook ${VERSION}: ${host.url} (data ${dataDir})`);
+  log(
+    `Taskbook ${VERSION}: ${host.url} (data ${dataDir})${hidden ? ", in the background" : ""}`,
+  );
 
   appBase = await pickAppBase(host.url);
 
@@ -869,15 +1016,17 @@ async function boot(): Promise<void> {
   setInterval(refreshTray, 60_000).unref();
   scheduleUpdateChecks();
 
-  createWindow();
+  if (!hidden) createWindow();
 }
 
 if (!app.requestSingleInstanceLock()) {
   // Another Taskbook owns the data dir and the port: it shows itself instead.
   app.quit();
 } else {
-  app.on("second-instance", () => {
-    if (host) showWindow();
+  // Opening Taskbook again shows the window; a background start (watchdog,
+  // `open -g -a Taskbook --args --hidden`) that finds it running does not.
+  app.on("second-instance", (_event, argv) => {
+    if (host && !startHidden({ argv, wasOpenedAtLogin: false })) showWindow();
   });
   app.on("activate", () => {
     if (host) showWindow();

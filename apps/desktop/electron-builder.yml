@@ -22,7 +22,8 @@ afterPack: afterPack.mjs
 mac:
   category: public.app-category.productivity
   icon: build/icon.icns
-  # A menu-bar app still has a Dock icon and a window: no LSUIElement.
+  # No LSUIElement: the Dock icon comes and goes with the window at run time
+  # (main.ts syncDock), so a normal launch still looks like a normal app.
 
   # One universal binary (Apple Silicon and Intel), as Planner.
   target:

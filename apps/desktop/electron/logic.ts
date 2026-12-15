@@ -257,3 +257,112 @@ export function restoreWindow(
   );
   return { bounds: { x, y, width, height }, maximized };
 }
+
+/* ---------------------------- background start ---------------------------- */
+
+/** The argument that starts the app without a window (watchdog, update relaunch). */
+export const HIDDEN_ARG = "--hidden";
+
+/**
+ * Start in the background (host and menu-bar item, no window, no Dock icon)
+ * when macOS opened the app as a login item, or when it was launched with
+ * `--hidden` (`open -g -a Taskbook --args --hidden`, or the relaunch after an
+ * update that was installed while no window was open). On macOS 13 and up
+ * `wasOpenedAtLogin` is the only login-item hint left; `openAsHidden` and
+ * login-item `args` do nothing there.
+ */
+export function startHidden(input: {
+  argv: readonly string[];
+  wasOpenedAtLogin: boolean;
+}): boolean {
+  return input.wasOpenedAtLogin || input.argv.includes(HIDDEN_ARG);
+}
+
+/**
+ * `open` arguments that start the updated bundle again: in the background,
+ * without activating it, when no window was open, so an update installed
+ * while Taskbook sat in the menu bar does not pop a window.
+ */
+export function relaunchOpenArgs(
+  bundlePath: string,
+  hidden: boolean,
+): string[] {
+  return hidden ? ["-g", bundlePath, "--args", HIDDEN_ARG] : [bundlePath];
+}
+
+/** The Dock icon is there while the window is on screen or minimized to the Dock. */
+export function dockIconVisible(window: {
+  visible: boolean;
+  minimized: boolean;
+} | null): boolean {
+  return !!window && (window.visible || window.minimized);
+}
+
+/* ---------------------------- host start failure -------------------------- */
+
+/**
+ * A taken port is retried for a while before giving up: right after an
+ * update or a quick relaunch the previous copy may still be closing.
+ */
+export const START_RETRY = { attempts: 10, delayMs: 500 };
+
+/** Milliseconds to wait before trying to start the host again, or null to give up. */
+export function startRetryDelay(
+  code: string | undefined,
+  attempt: number,
+): number | null {
+  if (code !== "EADDRINUSE" || attempt >= START_RETRY.attempts) return null;
+  return START_RETRY.delayMs;
+}
+
+/**
+ * Who holds the port, from a GET /api/health on it: another Taskbook,
+ * something else that answers, or something that accepts and never answers
+ * (as a stuck Taskbook did).
+ */
+export type PortHolder = "taskbook" | "other" | "silent";
+
+export function portHolderFromHealth(
+  answer: { status: number; body: unknown } | null,
+): PortHolder {
+  if (!answer) return "silent";
+  const body = answer.body as { ok?: unknown; schemaVersion?: unknown } | null;
+  return answer.status === 200 &&
+    body?.ok === true &&
+    typeof body.schemaVersion === "number"
+    ? "taskbook"
+    : "other";
+}
+
+/**
+ * What to do when the host cannot start. The app never shows a modal box
+ * here: a modal in the main process stops the whole event loop, and a copy
+ * started in the background has no one to click it. Another Taskbook
+ * already serving the port is not an error: this copy just leaves.
+ * Otherwise one notification says why, and the app exits.
+ */
+export function startFailure(input: {
+  code: string | undefined;
+  message: string;
+  port: number;
+  holder: PortHolder | null;
+}): { exitCode: 0 | 1; notify: string | null; log: string } {
+  if (input.code === "EADDRINUSE") {
+    if (input.holder === "taskbook")
+      return {
+        exitCode: 0,
+        notify: null,
+        log: `another Taskbook already answers on port ${input.port}; exiting`,
+      };
+    const notify =
+      input.holder === "silent"
+        ? `Port ${input.port} is held by a program that does not answer, possibly a stuck Taskbook. Quit it in Activity Monitor, then open Taskbook again.`
+        : `Port ${input.port} is in use by another program (pnpm dev:host?). Stop it, then open Taskbook again.`;
+    return { exitCode: 1, notify, log: `port ${input.port} in use (${input.holder ?? "unknown"})` };
+  }
+  return {
+    exitCode: 1,
+    notify: input.message,
+    log: `could not start the host: ${input.message}`,
+  };
+}

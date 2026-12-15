@@ -458,6 +458,38 @@ describe("SWAP_SCRIPT", () => {
     );
     expect(existsSync(work)).toBe(false);
   });
+
+  it("relaunches with the open arguments it is given", async () => {
+    const target = join(root, "Taskbook.app");
+    const work = join(root, "work");
+    const staged = join(work, "Taskbook.app");
+    bundle(target, "0.1.0");
+    bundle(staged, "0.2.0");
+    // A stand-in for /usr/bin/open that records its arguments.
+    const bin = join(root, "bin");
+    const record = join(root, "open-args");
+    mkdirSync(bin);
+    writeFileSync(
+      join(bin, "open"),
+      `#!/bin/sh\nprintf '%s\\n' "$@" > "${record}"\n`,
+      { mode: 0o755 },
+    );
+    const run = (extra: string[]) =>
+      new Promise<number | null>((resolve) => {
+        spawn(
+          "/bin/sh",
+          ["-c", SWAP_SCRIPT, "swap", "999999", target, staged, work, "1", ...extra],
+          { stdio: "ignore", env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } },
+        ).on("exit", resolve);
+      });
+    expect(await run(["-g", target, "--args", "--hidden"])).toBe(0);
+    expect(readFileSync(record, "utf8")).toBe(
+      `-g\n${target}\n--args\n--hidden\n`,
+    );
+    mkdirSync(work, { recursive: true });
+    expect(await run([])).toBe(0);
+    expect(readFileSync(record, "utf8")).toBe(`${target}\n`);
+  });
 });
 
 function readdirSyncSafe(dir: string): string[] {

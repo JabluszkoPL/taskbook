@@ -76,6 +76,20 @@ pnpm build:mac       # builds apps/web (if present), then the unsigned app:
 The app runs the host in its main process on `127.0.0.1:5291` with data in
 `~/Library/Application Support/Taskbook`, stays in the menu bar when the window
 closes, shows native notifications and applies the Open at login setting.
+
+**Background mode.** Opened at login (Settings -> Open at login), or with
+`open -g -a Taskbook --args --hidden`, the app starts the host (so `/mcp` is
+up) and the menu-bar item, but no window. The Dock icon follows the window:
+it is there while the window is open and goes when you close it; the app
+keeps running in the menu bar until Quit. Opening Taskbook again (Dock,
+Spotlight, the menu-bar item, a notification) shows the window; a second
+`--hidden` start does nothing. An update installed while no window is open
+relaunches in the background too. The main process never shows a
+free-standing modal dialog (that stops Node's event loop, so the host stops
+answering): dialogs are sheets on the window, and a failed start - say port
+5291 taken - posts a notification and exits instead of waiting on a box. A
+port held by another Taskbook makes the new copy leave quietly.
+
 Installing an unsigned build: [apps/desktop/FOR-TESTERS.md](apps/desktop/FOR-TESTERS.md).
 
 Releases: bump `version` in the root `package.json` and push to `main`; CI

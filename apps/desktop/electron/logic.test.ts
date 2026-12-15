@@ -1,5 +1,7 @@
 import {
   DEFAULT_WINDOW,
+  dockIconVisible,
+  HIDDEN_ARG,
   isAppUrl,
   isExternalWebUrl,
   loginItemOnBoot,
@@ -7,8 +9,14 @@ import {
   notificationClick,
   permissionAllowed,
   planOpenTask,
+  portHolderFromHealth,
   quickAddUrl,
+  relaunchOpenArgs,
   restoreWindow,
+  START_RETRY,
+  startFailure,
+  startHidden,
+  startRetryDelay,
   taskUrl,
   trayLabel,
 } from "./logic";
@@ -283,5 +291,86 @@ describe("restoreWindow", () => {
     expect(
       restoreWindow({ bounds, maximized: false }, [screen, second]).bounds,
     ).toEqual(bounds);
+  });
+});
+
+describe("background start", () => {
+  it("starts hidden at login or with --hidden, shown otherwise", () => {
+    expect(startHidden({ argv: ["/A/Taskbook"], wasOpenedAtLogin: true })).toBe(true);
+    expect(
+      startHidden({ argv: ["/A/Taskbook", HIDDEN_ARG], wasOpenedAtLogin: false }),
+    ).toBe(true);
+    expect(startHidden({ argv: ["/A/Taskbook"], wasOpenedAtLogin: false })).toBe(false);
+    expect(
+      startHidden({ argv: ["/A/Taskbook", "--hiddenx"], wasOpenedAtLogin: false }),
+    ).toBe(false);
+  });
+
+  it("relaunches an update hidden only when no window was open", () => {
+    const app = "/Applications/My Taskbook.app";
+    expect(relaunchOpenArgs(app, false)).toEqual([app]);
+    expect(relaunchOpenArgs(app, true)).toEqual(["-g", app, "--args", HIDDEN_ARG]);
+  });
+
+  it("shows the Dock icon while the window is on screen or in the Dock", () => {
+    expect(dockIconVisible(null)).toBe(false);
+    expect(dockIconVisible({ visible: false, minimized: false })).toBe(false);
+    expect(dockIconVisible({ visible: true, minimized: false })).toBe(true);
+    expect(dockIconVisible({ visible: false, minimized: true })).toBe(true);
+  });
+});
+
+describe("host start failure", () => {
+  it("retries a taken port for a while, nothing else", () => {
+    expect(startRetryDelay("EADDRINUSE", 0)).toBe(START_RETRY.delayMs);
+    expect(startRetryDelay("EADDRINUSE", START_RETRY.attempts - 1)).toBe(
+      START_RETRY.delayMs,
+    );
+    expect(startRetryDelay("EADDRINUSE", START_RETRY.attempts)).toBeNull();
+    expect(startRetryDelay("EACCES", 0)).toBeNull();
+    expect(startRetryDelay(undefined, 0)).toBeNull();
+  });
+
+  it("tells who holds the port from its health answer", () => {
+    expect(portHolderFromHealth(null)).toBe("silent");
+    expect(
+      portHolderFromHealth({
+        status: 200,
+        body: { ok: true, version: "0.1.0", schemaVersion: 2 },
+      }),
+    ).toBe("taskbook");
+    expect(portHolderFromHealth({ status: 200, body: { ok: true } })).toBe("other");
+    expect(portHolderFromHealth({ status: 404, body: null })).toBe("other");
+  });
+
+  it("leaves quietly when another Taskbook serves the port", () => {
+    expect(
+      startFailure({ code: "EADDRINUSE", message: "", port: 5291, holder: "taskbook" }),
+    ).toMatchObject({ exitCode: 0, notify: null });
+  });
+
+  it("notifies and exits with an error otherwise, never waiting on a dialog", () => {
+    const silent = startFailure({
+      code: "EADDRINUSE",
+      message: "listen EADDRINUSE",
+      port: 5291,
+      holder: "silent",
+    });
+    expect(silent.exitCode).toBe(1);
+    expect(silent.notify).toContain("does not answer");
+    const other = startFailure({
+      code: "EADDRINUSE",
+      message: "listen EADDRINUSE",
+      port: 5291,
+      holder: "other",
+    });
+    expect(other.notify).toContain("another program");
+    expect(
+      startFailure({ code: "SQLITE_BUSY", message: "database is locked", port: 5291, holder: null }),
+    ).toEqual({
+      exitCode: 1,
+      notify: "database is locked",
+      log: "could not start the host: database is locked",
+    });
   });
 });

@@ -412,20 +412,23 @@ export function downloadProgress(
 
 /**
  * Swaps the new bundle in once the running app has exited. Run detached as
- * `sh -c SWAP_SCRIPT sh <pid> <target> <staged> <workDir> <relaunch>`:
+ * `sh -c SWAP_SCRIPT sh <pid> <target> <staged> <workDir> <relaunch> [open args...]`:
  *
  * - waits (up to a minute) for `<pid>` to end, so nothing has the old bundle
  *   open and the port and data are free;
  * - moves the old bundle aside, moves `<staged>` to `<target>`, and only then
  *   deletes the old one; if the move fails the old bundle goes back;
  * - deletes `<workDir>` (the download) and, when `<relaunch>` is 1, opens
- *   `<target>`, whichever version ended up there.
+ *   `<target>`, whichever version ended up there: `open <open args...>` when
+ *   any are given (logic.ts relaunchOpenArgs: `-g <target> --args --hidden`
+ *   to come back in the background), else `open <target>`.
  *
  * Arguments are positional, never spliced into the script, so paths with
  * spaces or quotes are safe.
  */
 export const SWAP_SCRIPT = `
 pid="$1"; target="$2"; staged="$3"; work="$4"; relaunch="$5"
+shift 5
 i=0
 while kill -0 "$pid" 2>/dev/null; do
   i=$((i + 1))
@@ -441,7 +444,9 @@ if mv "$target" "$backup"; then
   fi
 fi
 rm -rf "$work"
-if [ "$relaunch" = "1" ]; then open "$target"; fi
+if [ "$relaunch" = "1" ]; then
+  if [ "$#" -gt 0 ]; then open "$@"; else open "$target"; fi
+fi
 `;
 
 /* ----------------------------------- UI ----------------------------------- */
