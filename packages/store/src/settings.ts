@@ -1,8 +1,8 @@
 /**
  * Settings, one row per top-level key, JSON values merged over the defaults
  * so a key added in a later version reads its default from an older
- * database. The MCP token is not a setting: the host keeps it in its own
- * file (see packages/host/src/mcpToken.ts).
+ * database. The MCP and Jira tokens are not settings: the host keeps each in
+ * its own file (packages/host/src/mcpToken.ts, jira.ts).
  */
 import type { SettingsPatch } from "@taskbook/contracts";
 import {
@@ -13,8 +13,11 @@ import {
   DONE_SECONDS_MAX,
   DONE_SECONDS_MIN,
   DONE_TASKS_MODES,
+  JIRA_REFRESH_MINUTES,
   TASK_ROW_SIZES,
   isClockTime,
+  normalizeJiraSite,
+  type JiraRefreshMinutes,
   type Appearance,
   type DoneHighlight,
   type DoneTasksMode,
@@ -173,6 +176,40 @@ export function applySettingsPatch(
             next.celebrations[k] = bool(v, `celebrations.${k}`);
           } else {
             throw badRequest(`celebrations.${k} is not a setting.`);
+          }
+        }
+        break;
+      }
+      case "jira": {
+        if (typeof value !== "object" || value === null)
+          throw badRequest("jira must be an object.");
+        for (const [k, v] of Object.entries(value)) {
+          if (k === "enabled") {
+            next.jira.enabled = bool(v, "jira.enabled");
+          } else if (k === "site") {
+            const site = typeof v === "string" ? normalizeJiraSite(v) : null;
+            if (!site)
+              throw badRequest(
+                "jira.site must be an https address, like https://acme.atlassian.net.",
+              );
+            next.jira.site = site;
+          } else if (k === "email") {
+            if (typeof v !== "string")
+              throw badRequest("jira.email must be text.");
+            const email = v.trim();
+            if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+              throw badRequest("jira.email must be an email address.");
+            next.jira.email = email;
+          } else if (k === "refreshMinutes") {
+            if (!JIRA_REFRESH_MINUTES.includes(v as JiraRefreshMinutes))
+              throw badRequest(
+                `jira.refreshMinutes must be one of ${JIRA_REFRESH_MINUTES.join(", ")}.`,
+              );
+            next.jira.refreshMinutes = v as JiraRefreshMinutes;
+          } else {
+            throw badRequest(
+              `jira.${k} is not a setting (the API token has its own endpoint).`,
+            );
           }
         }
         break;

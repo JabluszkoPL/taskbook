@@ -32,6 +32,7 @@ import type {
   HistoryQuery,
   ImportMarkdownRequest,
   ImportReport,
+  JiraInfo,
   McpInfo,
   MoveTaskRequest,
   PersonDetail,
@@ -247,6 +248,9 @@ export const api = {
   addAttachment: (taskId: ID, input: AttachmentInput) =>
     post<Attachment>(`/api/tasks/${enc(taskId)}/attachments`, input),
   removeAttachment: (id: ID) => del(`/api/attachments/${enc(id)}`),
+  /** A Jira attachment's ticket status; "" clears it. */
+  setAttachmentStatus: (id: ID, status: string) =>
+    patch<Attachment>(`/api/attachments/${enc(id)}`, { status }),
   addComment: (taskId: ID, text: string) =>
     post<Comment>(`/api/tasks/${enc(taskId)}/comments`, { text }),
 
@@ -287,6 +291,12 @@ export const api = {
   settings: () => get<Settings>("/api/settings"),
   patchSettings: (req: SettingsPatch) =>
     patch<Settings>("/api/settings", req, ["settings"]),
+  jira: () => get<JiraInfo>("/api/jira"),
+  setJiraToken: (token: string) =>
+    post<JiraInfo>("/api/jira/token", { token }, ["settings"]),
+  clearJiraToken: () =>
+    request<JiraInfo>("DELETE", "/api/jira/token", undefined, ["settings"]),
+  refreshJira: () => post<JiraInfo>("/api/jira/refresh"),
   mcp: () => get<McpInfo>("/api/mcp"),
   newMcpToken: () => post<McpInfo>("/api/mcp/token", undefined, ["settings"]),
 

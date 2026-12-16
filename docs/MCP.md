@@ -58,7 +58,11 @@ codex mcp add taskbook --url http://127.0.0.1:5291/mcp --bearer-token-env-var TA
 Then ask, for example: _"Using taskbook, what's overdue?"_, _"Add 'Send the
 retro form @maya #alpha friday 15:00'"_, _"Postpone everything due today in
 Alpha to Monday"_, _"Create a project 'Winter event' from the Feature release
-template, releasing 2027-02-12"_.
+template, releasing 2027-02-12"_, _"Update the Jira statuses of my open
+tasks"_ (Taskbook can also refresh them by itself: Settings > Jira; otherwise,
+with a Jira MCP server connected too, the model lists the tickets with
+`list_jira_links`, reads them from Jira, and stores each status with
+`set_jira_status`).
 
 ## Tools
 
@@ -82,6 +86,7 @@ with ids, titles, `due`, `status`, `project`, `stage`, `people` and `links`.
 | `get_project`        | one project: description, links, stages with their open tasks, unstaged open tasks, recent history                                                             |
 | `list_tasks`         | filters `project`, `stage`, `status[]`, `person`, `due_before`, `due_after`, `overdue`, `text`, `include_done`, `limit`; returns `total` and tasks by due date |
 | `get_task`           | one task: notes, draft (when set), parent, subtasks, people, links with attachment ids, comments, history                                                      |
+| `list_jira_links`    | each Jira ticket linked from an open task or live project (`include_done`): key, url, stored `jiraStatus` / `jiraStatusSetAt`, where                           |
 | `list_people`        | people with handles, Slack handle, email, note, open task count                                                                                                |
 | `list_templates`     | templates with kind and size                                                                                                                                   |
 | `get_template`       | stages and blueprints (offsets, weekend rule, time, people, subtasks)                                                                                          |
@@ -102,6 +107,7 @@ actor `mcp` and shows in the window at once)
 | `delete_task`                          | deletes with subtasks (history stays); destructive                                                                                                                                                                                                                          |
 | `add_people` / `remove_people`         | by `@handle` or name; unknown handles create people                                                                                                                                                                                                                         |
 | `add_attachment` / `remove_attachment` | a URL, Jira key or `#channel` on a task or project (kind detected) / by attachment id                                                                                                                                                                                       |
+| `set_jira_status`                      | stores a Jira ticket's `status` as Jira names it (`""` clears) on every task and project linking `key`, or only `task` / `project`; the next Settings > Jira refresh, when set up, overwrites it. Links in read results carry `key`, `jiraStatus`, `jiraStatusSetAt`        |
 | `add_comment`                          | a timestamped comment                                                                                                                                                                                                                                                       |
 | `create_project` / `update_project`    | name, stages (`add_stages`), status, color, emoji, description                                                                                                                                                                                                              |
 | `apply_template`                       | a template's tasks into a project (optionally one stage) from an anchor date                                                                                                                                                                                                |

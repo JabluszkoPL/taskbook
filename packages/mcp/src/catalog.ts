@@ -222,6 +222,17 @@ const ENTRIES: ToolEntry[] = [
     (ctx, args) => read.getTask(ctx, args),
   ),
   readTool(
+    "list_jira_links",
+    "List linked Jira tickets",
+    "Every Jira ticket linked from an open task or a live project, once per ticket: key, url, the stored jiraStatus (null = never set) with when it was set, and each task / project that links it (with attachment ids). Its note says whether Taskbook refreshes them from Jira by itself; if not, look the tickets up in Jira yourself, then call set_jira_status for each.",
+    obj({
+      include_done: bool(
+        "Also tickets linked only from done / cancelled tasks or archived projects (default false).",
+      ),
+    }),
+    (ctx, args) => read.listJiraLinks(ctx, args),
+  ),
+  readTool(
     "list_people",
     "List people",
     "People with id, name, @handle, Slack handle, email, note and their open task count.",
@@ -459,6 +470,24 @@ const ENTRIES: ToolEntry[] = [
     { destructive: true },
   ),
   writeTool(
+    "set_jira_status",
+    "Set a Jira ticket's status",
+    'Store a Jira ticket\'s current status (as Jira names it: "In Progress", "Code Review", "Done"...) on the links to it, shown as a badge on the task. Without task or project it updates every task and project that links the ticket. An empty status clears it. Take the status from Jira first; Taskbook\'s own Jira refresh (when set up) overwrites it at its next run. Setting the same status again only refreshes when it was checked.',
+    obj(
+      {
+        key: str("The Jira key (ABC-123) or browse URL."),
+        status: text('The status as shown in Jira; "" clears it.'),
+        task: str(
+          "Only the link on this task (id or exact title). Default: every task and project linking the ticket.",
+        ),
+        in_project: IN_PROJECT,
+        project: str("Only the link on this project (id or exact name)."),
+      },
+      ["key", "status"],
+    ),
+    (ctx, args) => write.setJiraStatus(ctx, args),
+  ),
+  writeTool(
     "add_comment",
     "Comment on a task",
     "Add a timestamped comment to a task's history.",
@@ -637,4 +666,5 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - Arguments that name a project, stage, task, person or template take its id or its exact name (case-insensitive; people also by @handle). An ambiguous name is refused with the candidates' ids. Ids are safest; the list and get tools return them.
 - Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. Every task has a due date (today when none is given); it can be moved, never removed. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.
 - Every change is recorded in the task's history as made by "mcp" and shows in the open window at once. There is no undo; prefer completing or cancelling over delete_task.
+- Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.
 - create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 URLs) when that is easier than fields.`;

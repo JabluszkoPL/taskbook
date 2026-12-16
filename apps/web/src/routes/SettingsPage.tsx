@@ -27,6 +27,7 @@ import {
 import { useTaskActions } from "../lib/taskActions";
 import { BackupSection } from "../components/layout/BackupSection";
 import { ImportSection } from "../components/layout/ImportSection";
+import { JiraSection } from "../components/layout/JiraSection";
 import { McpSection } from "../components/layout/McpSection";
 import { SettingsGroup, SettingsRow } from "../components/layout/SettingsRows";
 import { UpdatesRow } from "../components/layout/UpdatesRow";
@@ -42,6 +43,7 @@ type SectionId =
   | "notifications"
   | "celebrations"
   | "mcp"
+  | "jira"
   | "backup"
   | "import"
   | "about";
@@ -51,6 +53,7 @@ const SECTIONS: { id: SectionId; label: string; icon: IconName }[] = [
   { id: "notifications", label: "Notifications", icon: "bell" },
   { id: "celebrations", label: "Celebrations", icon: "rocket" },
   { id: "mcp", label: "AI assistants", icon: "sparkle" },
+  { id: "jira", label: "Jira", icon: "jira" },
   { id: "backup", label: "Backup", icon: "download" },
   { id: "import", label: "Import", icon: "upload" },
   { id: "about", label: "About", icon: "info" },
@@ -83,6 +86,7 @@ export function SettingsPage() {
           {current === "notifications" && <NotificationsSection />}
           {current === "celebrations" && <CelebrationsSection />}
           {current === "mcp" && <McpSection />}
+          {current === "jira" && <JiraSection />}
           {current === "backup" && <BackupSection />}
           {current === "import" && <ImportSection />}
           {current === "about" && <AboutSection />}

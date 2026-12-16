@@ -183,10 +183,20 @@ const V3 = `
 ALTER TABLE tasks ADD COLUMN draft TEXT NOT NULL DEFAULT '';
 `;
 
+/**
+ * A Jira attachment's ticket status, set from outside (an LLM over MCP, or by
+ * hand): free text such as "In Progress", and when it was last set.
+ */
+const V4 = `
+ALTER TABLE attachments ADD COLUMN status TEXT NOT NULL DEFAULT '';
+ALTER TABLE attachments ADD COLUMN status_updated_at TEXT;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
   { version: 3, name: "task drafts", up: V3 },
+  { version: 4, name: "jira attachment status", up: V4 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

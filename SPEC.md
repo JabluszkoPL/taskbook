@@ -89,11 +89,21 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   Pasting a URL auto-detects the kind: `*.slack.com/archives/<C...>/p<ts>` ->
   slack_message, `*.slack.com/archives/<C...>` -> slack_channel, Jira browse
   URL or bare `ABC-123` -> jira, else link. Shown as chips that open the URL.
+  A `jira` attachment can carry its ticket's **status** (free text as Jira
+  names it: "In Progress", "Code Review", "Done") and when it was last set.
+  Taskbook reads it from Jira by itself when Settings > Jira is set up (below);
+  an LLM can also set it over MCP, or the user by hand in the task panel; setting the same status
+  again only refreshes the time, a change is logged in history (not undoable).
+  The chip shows it as a small badge, toned by common workflow words (done /
+  closed = success, in progress / review / QA = accent, blocked / on hold =
+  warning, else muted), with the set time in its tooltip. A repeating task's
+  next occurrence keeps it; backups keep it.
 - **Comment**: text on a task, with time. Part of the task's history.
 - **History event**: log of every change (kept 14 days, newest 2000; field
   changes can be undone from the list) (task created, renamed,
   status changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
-  stage / project, person added / removed, attachment added / removed, comment,
+  stage / project, person added / removed, attachment added / removed, Jira
+  status changed, comment,
   deleted, template applied, project created / changed). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
   catches up a repeating task), time, before/after summary.
@@ -222,8 +232,21 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
 Bearer <token>"`, Codex, and JSON config), celebrations (on/off default
   ON, sound default OFF, volume low / medium / high, a preview button per
   variant and Play all; a preview plays even when celebrations are off, stops
-  when you leave the section, and an earned celebration replaces it), backup,
-  import, about/version.
+  when you leave the section, and an earned celebration replaces it), Jira
+  (below), backup, import, about/version.
+- **Jira status refresh** (Settings > Jira): the site (default
+  `https://huuugegames.atlassian.net`), the Atlassian email and an API token
+  (from id.atlassian.com; kept by the host in `<dataDir>/jira-token`, 0600,
+  never in the database, a backup or an API response), on/off (default on, but
+  nothing runs without email and token), and how often: 15 min, 30 min
+  (default) or 1 hour. The host asks Jira for the status of every ticket
+  linked from an open task or a live project
+  (`POST /rest/api/3/issue/bulkfetch`, 100 keys per call, status field only), shortly
+  after it starts, then at that interval, and at once when the details or the
+  token are saved or "Refresh now" is pressed. It stores each status on the
+  links (actor `system`; a change is logged), keeps statuses when Jira fails
+  or does not return a ticket, and shows the last refresh, its message and the
+  next one. Read only: it never changes Jira.
 
 ## MCP (`http://127.0.0.1:5291/mcp`, Bearer token, Streamable HTTP POST JSON)
 
@@ -236,13 +259,16 @@ Read: `get_agenda` (overdue, today, next N days, waiting), `list_projects`,
 (filters: project, stage, status, person, due_before, due_after, overdue,
 text, include_done, limit), `get_task` (with comments, attachments, history),
 `list_people`, `list_templates`, `get_template`, `get_history` (scope task /
-project / all, since, limit), `list_notifications`.
+project / all, since, limit), `list_notifications`, `list_jira_links` (each
+Jira ticket linked from an open task or live project, with its stored status
+and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
 line), `update_task`, `complete_task`, `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task`,
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
-`add_comment`, `create_project`, `update_project`, `apply_template`,
+`set_jira_status` (a ticket's status on every link to it, or on one task /
+project; `""` clears), `add_comment`, `create_project`, `update_project`, `apply_template`,
 `create_project_from_template`, `save_template_from_project`,
 `upsert_person`, `import_markdown` (`dry_run` default true).
 

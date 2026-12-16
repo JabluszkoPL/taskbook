@@ -3,6 +3,10 @@ import {
   attachmentLabel,
   detectAttachment,
   findUrls,
+  JIRA_STATUS_MAX,
+  jiraStatusTone,
+  normalizeJiraSite,
+  normalizeJiraStatus,
   isAllowedUrl,
   urlScheme,
   normalizeAttachment,
@@ -194,5 +198,54 @@ describe("URL schemes", () => {
       normalizeAttachment({ kind: "link", url: "javascript:alert(1)" }),
     ).toBeNull();
     expect(normalizeAttachment({ url: "file:///x", title: "x" })).toBeNull();
+  });
+});
+
+describe("Jira statuses", () => {
+  it("normalizes: trimmed, whitespace collapsed, capped", () => {
+    expect(normalizeJiraStatus("  In \n Progress ")).toBe("In Progress");
+    expect(normalizeJiraStatus("   ")).toBe("");
+    expect(normalizeJiraStatus("x".repeat(100))).toHaveLength(JIRA_STATUS_MAX);
+  });
+
+  it.each([
+    ["Done", "done"],
+    ["Closed", "done"],
+    ["RESOLVED", "done"],
+    ["Released", "done"],
+    ["Testing Done", "done"],
+    ["In Progress", "active"],
+    ["Code Review", "active"],
+    ["In QA", "active"],
+    ["In Development", "active"],
+    ["Ready for QA", "active"],
+    ["Blocked", "blocked"],
+    ["On Hold", "blocked"],
+    ["Waiting for customer", "blocked"],
+    ["To Do", "other"],
+    ["Backlog", "other"],
+    ["Selected for Development", "other"],
+    ["Won't Do", "other"],
+    ["Cancelled", "other"],
+    ["Reopened", "other"],
+    ["Something custom", "other"],
+  ] as const)("%s reads as %s", (status, tone) => {
+    expect(jiraStatusTone(status)).toBe(tone);
+  });
+});
+
+describe("normalizeJiraSite", () => {
+  it.each([
+    ["https://acme.atlassian.net", "https://acme.atlassian.net"],
+    ["acme.atlassian.net", "https://acme.atlassian.net"],
+    ["https://acme.atlassian.net/browse/HC-1", "https://acme.atlassian.net"],
+    ["  https://jira.example.com:8443/ ", "https://jira.example.com:8443"],
+    ["http://acme.atlassian.net", null],
+    ["https://user:pw@acme.atlassian.net", null],
+    ["javascript:alert(1)", null],
+    ["localhost", null],
+    ["", null],
+  ])("%s -> %s", (input, out) => {
+    expect(normalizeJiraSite(input)).toBe(out);
   });
 });

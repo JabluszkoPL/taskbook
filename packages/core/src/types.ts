@@ -164,11 +164,21 @@ export interface AttachmentData {
   key: string;
 }
 
-/** On a task (taskId set) or a project (projectId set, taskId null). */
+/**
+ * On a task (taskId set) or a project (projectId set, taskId null).
+ *
+ * A `jira` attachment can carry its ticket's `status` ("In Progress",
+ * "Done"...): read from Jira by the host when Settings > Jira is set up
+ * (see JiraSettings), or set from outside - an LLM over MCP, the user by
+ * hand. `statusUpdatedAt` is when it was
+ * last set (re-setting the same status counts). Other kinds: `""` / null.
+ */
 export interface Attachment extends AttachmentData {
   id: ID;
   taskId: ID | null;
   projectId: ID | null;
+  status: string;
+  statusUpdatedAt: Instant | null;
   sortOrder: number;
   createdAt: Instant;
 }
@@ -205,6 +215,7 @@ export type HistoryKind =
   | "person_removed"
   | "attachment_added"
   | "attachment_removed"
+  | "attachment_changed"
   | "comment_added"
   | "task_deleted"
   | "template_applied"
@@ -390,7 +401,26 @@ export interface CelebrationSettings {
 export type TaskRowSize = "compact" | "twoLine";
 export const TASK_ROW_SIZES: readonly TaskRowSize[] = ["compact", "twoLine"];
 
-/** Everything the user can change in Settings, except the MCP token. */
+/** How often Taskbook asks Jira for the statuses of linked tickets. */
+export type JiraRefreshMinutes = 15 | 30 | 60;
+export const JIRA_REFRESH_MINUTES: readonly JiraRefreshMinutes[] = [15, 30, 60];
+
+/**
+ * Reading Jira statuses by itself. With an email here and an API token
+ * (kept by the host in its own file, never in the database) Taskbook asks
+ * `site` every `refreshMinutes` for the status of each Jira ticket linked
+ * from an open task or a live project, and stores it on the links.
+ */
+export interface JiraSettings {
+  enabled: boolean;
+  /** `https://<name>.atlassian.net`, no path. */
+  site: string;
+  /** The Atlassian account the API token belongs to. */
+  email: string;
+  refreshMinutes: JiraRefreshMinutes;
+}
+
+/** Everything the user can change in Settings, except the MCP and Jira tokens. */
 export interface Settings {
   appearance: Appearance;
   taskRows: TaskRowSize;
@@ -399,6 +429,7 @@ export interface Settings {
   mcp: McpSettings;
   doneTasks: DoneTasksSettings;
   celebrations: CelebrationSettings;
+  jira: JiraSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -420,6 +451,12 @@ export const DEFAULT_SETTINGS: Settings = {
     highlight: "subtle",
   },
   celebrations: { enabled: true, sound: false, volume: "medium" },
+  jira: {
+    enabled: true,
+    site: "https://huuugegames.atlassian.net",
+    email: "",
+    refreshMinutes: 30,
+  },
 };
 
 /** Default due time used for reminders when a task has a date but no time. */

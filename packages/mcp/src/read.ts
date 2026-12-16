@@ -148,6 +148,82 @@ export function getTask(
   };
 }
 
+/**
+ * Jira tickets linked from tasks and projects, one entry per ticket with
+ * every place it is linked and its stored status. Open tasks and live
+ * projects only, unless include_done.
+ */
+export function listJiraLinks(
+  ctx: ToolContext,
+  args: { include_done?: boolean },
+) {
+  const links = ctx.store.jiraLinks({ includeClosed: args.include_done });
+  const tasks = new Map(
+    ctx.store
+      .listTasks({ includeDone: args.include_done ?? false })
+      .map((t) => [t.id, t]),
+  );
+  const projects = new Map(
+    ctx.store.listProjects({ includeArchived: true }).map((p) => [p.id, p]),
+  );
+  const tickets = new Map<
+    string,
+    {
+      key: string;
+      url: string;
+      jiraStatus: string | null;
+      jiraStatusSetAt: string | null;
+      on: Record<string, unknown>[];
+    }
+  >();
+  for (const a of links) {
+    const task = a.taskId
+      ? (tasks.get(a.taskId) ?? ctx.store.taskView(a.taskId))
+      : null;
+    const where = task
+      ? {
+          attachment: a.id,
+          taskId: task.id,
+          task: task.title,
+          taskStatus: task.status,
+        }
+      : {
+          attachment: a.id,
+          project: projects.get(a.projectId ?? "")?.name ?? a.projectId,
+        };
+    let t = tickets.get(a.key);
+    if (!t) {
+      t = {
+        key: a.key,
+        url: a.url,
+        jiraStatus: a.status || null,
+        jiraStatusSetAt: a.statusUpdatedAt,
+        on: [],
+      };
+      tickets.set(a.key, t);
+    }
+    // The most recently set status wins when the links disagree.
+    if (
+      a.status &&
+      (!t.jiraStatusSetAt ||
+        (a.statusUpdatedAt ?? "") > (t.jiraStatusSetAt ?? ""))
+    ) {
+      t.jiraStatus = a.status;
+      t.jiraStatusSetAt = a.statusUpdatedAt;
+    }
+    t.on.push(where);
+  }
+  const jira = ctx.store.settings().jira;
+  return {
+    total: tickets.size,
+    tickets: [...tickets.values()],
+    note:
+      jira.enabled && jira.email
+        ? `Taskbook refreshes these statuses from Jira itself every ${jira.refreshMinutes} minutes (Settings > Jira, when an API token is saved); set_jira_status is only needed for an update now. null = never set.`
+        : "jiraStatus is what was last stored with set_jira_status (Taskbook's own Jira refresh is not set up). null = never set.",
+  };
+}
+
 export function listPeople(ctx: ToolContext) {
   return ctx.store.listPeople().map(personSummary);
 }

@@ -465,6 +465,66 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.jira-status {
+  flex: none;
+  max-width: 120px;
+  margin-left: 4px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: var(--hover-soft);
+  color: var(--muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+button.jira-status {
+  cursor: pointer;
+}
+button.jira-status:hover {
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+.jira-status.tone-done {
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.jira-status.tone-active {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+.jira-status.tone-blocked {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.jira-status.tone-none {
+  background: transparent;
+  color: var(--faint);
+  font-weight: 400;
+}
+.task-row.closed .jira-status {
+  background: var(--hover-soft);
+  color: var(--muted);
+}
+.jira-status-edit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.jira-status-edit label {
+  flex-basis: 100%;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.jira-status-edit input {
+  flex: 1;
+  min-width: 120px;
+}
 .att-remove {
   display: inline-flex;
   align-items: center;

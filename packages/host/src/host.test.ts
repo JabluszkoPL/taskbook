@@ -308,6 +308,23 @@ describe("REST API", () => {
       { text: "HCBC-1" },
     );
     expect(att.data.kind).toBe("jira");
+    const set = await api<{ status: string; statusUpdatedAt: string | null }>(
+      "PATCH",
+      `/api/attachments/${att.data.id}`,
+      { status: " In  Progress " },
+    );
+    expect(set.status).toBe(200);
+    expect(set.data.status).toBe("In Progress");
+    expect(set.data.statusUpdatedAt).not.toBeNull();
+    expect(
+      (await api("PATCH", `/api/attachments/${att.data.id}`, {})).status,
+    ).toBe(400);
+    const cleared = await api<{ status: string }>(
+      "PATCH",
+      `/api/attachments/${att.data.id}`,
+      { status: null },
+    );
+    expect(cleared.data.status).toBe("");
     expect(
       (await api("DELETE", `/api/attachments/${att.data.id}`)).status,
     ).toBe(204);

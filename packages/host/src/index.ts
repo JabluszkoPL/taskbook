@@ -11,3 +11,9 @@ export {
 } from "./notifier";
 export { NotificationScheduler, TICK_MS } from "./scheduler";
 export { mcpSetup } from "./mcpToken";
+export {
+  JiraSync,
+  JiraTokenFile,
+  fetchJiraStatuses,
+  type FetchLike,
+} from "./jira";

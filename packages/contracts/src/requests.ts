@@ -72,6 +72,15 @@ export interface AttachmentInput extends Partial<AttachmentData> {
   text?: string;
 }
 
+/**
+ * `PATCH /api/attachments/:id`: a Jira attachment's ticket status, free text
+ * as Jira names it ("In Progress"); `""` or null clears it. The next
+ * automatic refresh (Settings > Jira), when set up, overwrites it.
+ */
+export interface UpdateAttachmentRequest {
+  status: string | null;
+}
+
 /* --------------------------------- tasks ---------------------------------- */
 
 export interface CreateTaskRequest {
@@ -288,6 +297,45 @@ export interface McpInfo {
     codex: string;
     json: string;
   };
+}
+
+/* ---------------------------------- Jira ---------------------------------- */
+
+/** One run of the Jira status refresh. */
+export interface JiraSyncResult {
+  /** When it ran (ISO instant). */
+  at: string;
+  ok: boolean;
+  /** A sentence for Settings: what happened, or what went wrong. */
+  message: string;
+  /** Tickets asked about. */
+  checked: number;
+  /** Links whose status changed. */
+  changed: number;
+  /** Keys Jira did not return (deleted, moved, or not visible to the account). */
+  missing: string[];
+}
+
+/** `GET /api/jira`: the Jira settings plus what only the host knows. */
+export interface JiraInfo {
+  enabled: boolean;
+  site: string;
+  email: string;
+  refreshMinutes: number;
+  /** An API token is saved (it is never sent back). */
+  hasToken: boolean;
+  /** Enabled, with an email and a token: refreshes run. */
+  active: boolean;
+  syncing: boolean;
+  /** Since the host started; null before the first run. */
+  lastSync: JiraSyncResult | null;
+  /** When the next automatic refresh is due, or null when inactive. */
+  nextSyncAt: string | null;
+}
+
+/** `POST /api/jira/token`. */
+export interface SetJiraTokenRequest {
+  token: string;
 }
 
 /* --------------------------------- import --------------------------------- */

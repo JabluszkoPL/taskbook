@@ -30,6 +30,10 @@ export function lookup(store: Store): Lookup {
   };
 }
 
+/**
+ * An attachment. Jira ones carry their `key` and, once set, the ticket's
+ * `jiraStatus` (copied in from Jira by set_jira_status) and when it was set.
+ */
 export function link(a: Attachment) {
   return {
     id: a.id,
@@ -37,6 +41,10 @@ export function link(a: Attachment) {
     label: attachmentLabel(a),
     ...(attachmentHref(a) ? { url: attachmentHref(a) } : {}),
     ...(a.quote ? { quote: a.quote } : {}),
+    ...(a.kind === "jira" ? { key: a.key } : {}),
+    ...(a.kind === "jira" && a.status
+      ? { jiraStatus: a.status, jiraStatusSetAt: a.statusUpdatedAt }
+      : {}),
   };
 }
 

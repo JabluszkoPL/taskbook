@@ -1,0 +1,253 @@
+import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { JiraInfo } from "@taskbook/contracts";
+import type { Store } from "@taskbook/store";
+import { makeTestStore, TEST_NOW } from "@taskbook/store/testing";
+import { startHost, type RunningHost } from "./host";
+import {
+  JIRA_TOKEN_FILE,
+  JiraSync,
+  JiraTokenFile,
+  fetchJiraStatuses,
+  type FetchLike,
+} from "./jira";
+
+const SITE = "https://acme.atlassian.net";
+
+interface Call {
+  url: string;
+  headers: Record<string, string>;
+  body: { issueIdsOrKeys: string[]; fields: string[] };
+}
+
+/** A fake Jira: knows `statuses`, answers `status` (200 by default). */
+function fakeJira(
+  statuses: Record<string, string>,
+  status = 200,
+): { fetch: FetchLike; calls: Call[] } {
+  const calls: Call[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    const body = JSON.parse(init.body) as Call["body"];
+    calls.push({ url, headers: init.headers, body });
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => ({
+        issues: body.issueIdsOrKeys
+          .filter((k) => statuses[k])
+          .map((key) => ({ key, fields: { status: { name: statuses[key] } } })),
+        issueErrors: [],
+      }),
+    };
+  };
+  return { fetch, calls };
+}
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "taskbook-jira-"));
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("fetchJiraStatuses", () => {
+  it("asks in batches of 100 with basic auth, status field only", async () => {
+    const keys = Array.from({ length: 150 }, (_, i) => `HC-${i + 1}`);
+    const jira = fakeJira(Object.fromEntries(keys.map((k) => [k, "Done"])));
+    const out = await fetchJiraStatuses({
+      site: SITE,
+      email: "me@example.com",
+      token: "tok",
+      keys,
+      fetch: jira.fetch,
+    });
+    expect(Object.keys(out)).toHaveLength(150);
+    expect(jira.calls.map((c) => c.body.issueIdsOrKeys.length)).toEqual([
+      100, 50,
+    ]);
+    expect(jira.calls[0].url).toBe(`${SITE}/rest/api/3/issue/bulkfetch`);
+    expect(jira.calls[0].body.fields).toEqual(["status"]);
+    expect(jira.calls[0].headers.authorization).toBe(
+      `Basic ${Buffer.from("me@example.com:tok").toString("base64")}`,
+    );
+  });
+
+  it("explains a refused token and an unreachable site", async () => {
+    const args = { site: SITE, email: "e@x.io", token: "t", keys: ["HC-1"] };
+    await expect(
+      fetchJiraStatuses({ ...args, fetch: fakeJira({}, 401).fetch }),
+    ).rejects.toThrow(/refused the email and API token/);
+    await expect(
+      fetchJiraStatuses({
+        ...args,
+        fetch: async () => {
+          throw new TypeError("fetch failed");
+        },
+      }),
+    ).rejects.toThrow(/Could not reach https:\/\/acme/);
+  });
+});
+
+describe("JiraSync", () => {
+  let store: Store;
+  let setNow: (iso: string) => void;
+  let token: JiraTokenFile;
+
+  beforeEach(() => {
+    const t = makeTestStore();
+    store = t.store;
+    setNow = t.setNow;
+    token = new JiraTokenFile(dir);
+  });
+
+  const sync = (fetch: FetchLike) =>
+    new JiraSync({ store, token, fetch, now: () => store.now() });
+  const setUp = () => {
+    store.updateSettings({ jira: { site: SITE, email: "me@example.com" } });
+    token.set("secret-token");
+  };
+
+  it("does nothing until enabled with an email and a token", async () => {
+    const jira = fakeJira({});
+    const s = sync(jira.fetch);
+    expect(s.active()).toBe(false);
+    expect(await s.tick()).toBeNull();
+    store.updateSettings({ jira: { email: "me@example.com" } });
+    expect(s.active()).toBe(false);
+    token.set("secret-token");
+    expect(s.active()).toBe(true);
+    store.updateSettings({ jira: { enabled: false } });
+    expect(await s.tick()).toBeNull();
+    expect(jira.calls).toHaveLength(0);
+  });
+
+  it("refreshes the open links and reports tickets Jira did not return", async () => {
+    setUp();
+    const a = store.createTask({
+      title: "A",
+      attachments: [{ text: "HC-1" }, { text: "HC-2" }],
+    });
+    store.createTask({ title: "B", attachments: [{ text: "HC-1" }] });
+    const done = store.createTask({
+      title: "Done",
+      attachments: [{ text: "HC-3" }],
+    });
+    store.completeTask(done.id);
+    const jira = fakeJira({ "HC-1": "In Progress", "HC-3": "Done" });
+    const r = await sync(jira.fetch).refresh();
+    expect(jira.calls[0].body.issueIdsOrKeys).toEqual(["HC-1", "HC-2"]);
+    expect(r).toMatchObject({
+      ok: true,
+      at: TEST_NOW,
+      checked: 2,
+      changed: 2,
+      missing: ["HC-2"],
+      message:
+        "Checked 1 ticket, 2 statuses changed. Not found or not visible: HC-2.",
+    });
+    expect(store.taskView(a.id).attachments.map((x) => x.status)).toEqual([
+      "In Progress",
+      "",
+    ]);
+    expect(store.history({ limit: 1 }).events[0].actor).toBe("system");
+  });
+
+  it("waits the chosen interval between automatic refreshes", async () => {
+    setUp();
+    store.createTask({ title: "A", attachments: [{ text: "HC-1" }] });
+    const jira = fakeJira({ "HC-1": "Done" });
+    const s = sync(jira.fetch);
+    expect(await s.tick()).not.toBeNull();
+    expect(s.info().nextSyncAt).toBe("2026-12-14T09:30:00.000Z");
+    setNow("2026-12-14T09:29:00.000Z");
+    expect(await s.tick()).toBeNull();
+    setNow("2026-12-14T09:30:00.000Z");
+    expect(await s.tick()).not.toBeNull();
+    store.updateSettings({ jira: { refreshMinutes: 60 } });
+    setNow("2026-12-14T10:15:00.000Z");
+    expect(await s.tick()).toBeNull();
+    setNow("2026-12-14T10:30:00.000Z");
+    expect(await s.tick()).not.toBeNull();
+    expect(jira.calls).toHaveLength(3);
+  });
+
+  it("keeps statuses when Jira fails, and says why", async () => {
+    setUp();
+    const t = store.createTask({ title: "A", attachments: [{ text: "HC-1" }] });
+    store.setAttachmentStatus(t.attachments[0].id, "Done");
+    const r = await sync(fakeJira({}, 500).fetch).refresh();
+    expect(r).toMatchObject({ ok: false, changed: 0 });
+    expect(r.message).toMatch(/answered 500/);
+    expect(store.taskView(t.id).attachments[0].status).toBe("Done");
+  });
+
+  it("keeps the token in an owner-only file, never in info or a backup", () => {
+    setUp();
+    expect(statSync(join(dir, JIRA_TOKEN_FILE)).mode & 0o777).toBe(0o600);
+    const info = sync(fakeJira({}).fetch).info();
+    expect(info).toMatchObject({ hasToken: true, active: true });
+    expect(JSON.stringify(info)).not.toContain("secret-token");
+    expect(JSON.stringify(store.exportBackup("1"))).not.toContain(
+      "secret-token",
+    );
+    token.clear();
+    expect(token.get()).toBe("");
+  });
+});
+
+describe("REST", () => {
+  let host: RunningHost;
+  afterEach(() => host?.close());
+
+  async function api<T>(method: string, path: string, body?: unknown) {
+    const res = await fetch(host.url + path, {
+      method,
+      headers: body === undefined ? {} : { "content-type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    return { status: res.status, data: (await res.json()) as T };
+  }
+
+  it("saves the token, refreshes on demand and clears the token", async () => {
+    const jira = fakeJira({ "HC-1": "Code Review" });
+    host = await startHost({
+      dataDir: dir,
+      port: 0,
+      tickMs: false,
+      snapshots: false,
+      log: () => {},
+      jiraFetch: jira.fetch,
+    });
+    const task = host.store.createTask({
+      title: "A",
+      attachments: [{ text: "HC-1" }],
+    });
+    const before = await api<JiraInfo>("GET", "/api/jira");
+    expect(before.data).toMatchObject({
+      hasToken: false,
+      active: false,
+      lastSync: null,
+      refreshMinutes: 30,
+    });
+    expect((await api("POST", "/api/jira/token", { token: " " })).status).toBe(
+      400,
+    );
+    await api("PATCH", "/api/settings", {
+      jira: { site: SITE, email: "me@example.com" },
+    });
+    const saved = await api<JiraInfo>("POST", "/api/jira/token", {
+      token: "secret-token",
+    });
+    expect(saved.data).toMatchObject({ hasToken: true, active: true });
+    expect(JSON.stringify(saved.data)).not.toContain("secret-token");
+
+    const refreshed = await api<JiraInfo>("POST", "/api/jira/refresh");
+    expect(refreshed.data.lastSync).toMatchObject({ ok: true, checked: 1 });
+    expect(host.store.taskView(task.id).attachments[0].status).toBe(
+      "Code Review",
+    );
+
+    const cleared = await api<JiraInfo>("DELETE", "/api/jira/token");
+    expect(cleared.data).toMatchObject({ hasToken: false, active: false });
+  });
+});

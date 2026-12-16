@@ -107,6 +107,7 @@ import {
   addComment,
   addPeople,
   addTaskAttachment,
+  applyJiraStatuses,
   bulk,
   catchUpRecurring,
   completeTask,
@@ -118,6 +119,7 @@ import {
   removeAttachment,
   removePerson,
   reopenTask,
+  setAttachmentStatus,
   updateTask,
 } from "./tasks";
 import {
@@ -639,6 +641,44 @@ export class Store {
 
   removeAttachment(id: ID, actor: Actor = "user"): void {
     this.mutate(actor, (tx) => removeAttachment(tx, id));
+  }
+
+  /** Set or clear (`""` / null) a Jira attachment's ticket status. */
+  setAttachmentStatus(
+    id: ID,
+    status: string | null,
+    actor: Actor = "user",
+  ): Attachment {
+    return this.mutate(actor, (tx) => setAttachmentStatus(tx, id, status));
+  }
+
+  /** The same, for several attachments in one change (one ticket on many tasks). */
+  setAttachmentStatuses(
+    ids: ID[],
+    status: string | null,
+    actor: Actor = "user",
+  ): Attachment[] {
+    return this.mutate(actor, (tx) =>
+      ids.map((id) => setAttachmentStatus(tx, id, status)),
+    );
+  }
+
+  /**
+   * Statuses read from Jira (key -> status), stored on the links to them on
+   * open tasks and live projects, in one change. Returns links changed.
+   */
+  applyJiraStatuses(
+    statuses: Readonly<Record<string, string>>,
+    actor: Actor = "system",
+  ): number {
+    return this.mutate(actor, (tx) => applyJiraStatuses(tx, statuses));
+  }
+
+  /** Jira attachments on open tasks and live projects (see reads.jiraLinks). */
+  jiraLinks(
+    options: { key?: string; includeClosed?: boolean } = {},
+  ): Attachment[] {
+    return reads.jiraLinks(this.db, options);
   }
 
   addComment(taskId: ID, text: unknown, actor: Actor = "user"): Comment {

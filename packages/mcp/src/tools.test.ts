@@ -36,6 +36,7 @@ describe("catalogue", () => {
         "get_project",
         "list_tasks",
         "get_task",
+        "list_jira_links",
         "list_people",
         "list_templates",
         "get_template",
@@ -52,6 +53,7 @@ describe("catalogue", () => {
         "remove_people",
         "add_attachment",
         "remove_attachment",
+        "set_jira_status",
         "add_comment",
         "create_project",
         "update_project",
@@ -394,6 +396,93 @@ describe("write tools", () => {
       run("add_comment", { task: created.id, text: "note" }).comment.text,
     ).toBe("note");
     expect(store.getTask(created.id).comments[0].actor).toBe("mcp");
+  });
+
+  it("Jira statuses: list the tickets, then set them", () => {
+    const a = run("create_task", {
+      title: "Fix login",
+      links: ["HCBC-7"],
+    }).created;
+    const b = run("create_task", {
+      title: "Release notes",
+      links: ["https://huuugegames.atlassian.net/browse/HCBC-7", "HC-2"],
+    }).created;
+    const done = run("create_task", { title: "Old", links: ["HC-3"] }).created;
+    run("complete_task", { task: done.id });
+    run("add_attachment", { project: "Inbox", link: "HC-4" });
+
+    const listed = run("list_jira_links");
+    expect(listed.total).toBe(3);
+    expect(listed.tickets.map((t: { key: string }) => t.key)).toEqual([
+      "HCBC-7",
+      "HC-2",
+      "HC-4",
+    ]);
+    expect(listed.tickets[0]).toMatchObject({
+      key: "HCBC-7",
+      jiraStatus: null,
+      on: [
+        { taskId: a.id, task: "Fix login", taskStatus: "todo" },
+        { taskId: b.id, task: "Release notes" },
+      ],
+    });
+    expect(listed.tickets[2].on[0]).toMatchObject({ project: "Inbox" });
+    expect(run("list_jira_links", { include_done: true }).total).toBe(4);
+    expect(listed.note).toMatch(/refresh is not set up/);
+    store.updateSettings({ jira: { email: "me@example.com" } });
+    expect(run("list_jira_links").note).toMatch(/every 30 minutes/);
+
+    // No task: every link to the ticket.
+    const all = run("set_jira_status", {
+      key: "hcbc-7",
+      status: "In Progress",
+    });
+    expect(all).toMatchObject({ key: "HCBC-7", jiraStatus: "In Progress" });
+    expect(all.updated).toHaveLength(2);
+    // One task only, by browse URL.
+    run("set_jira_status", {
+      key: "https://huuugegames.atlassian.net/browse/HCBC-7",
+      task: "Release notes",
+      status: "Code Review",
+    });
+    const fix = run("get_task", { task: a.id }).links[0];
+    expect(fix).toMatchObject({
+      kind: "jira",
+      key: "HCBC-7",
+      jiraStatus: "In Progress",
+    });
+    expect(fix.jiraStatusSetAt).toMatch(/^2026-/);
+    expect(
+      run("list_tasks", { text: "Release" }).tasks[0].links.map(
+        (l: { jiraStatus?: string }) => l.jiraStatus,
+      ),
+    ).toEqual(["Code Review", undefined]);
+    expect(store.getTask(b.id).history[0]).toMatchObject({
+      kind: "attachment_changed",
+      actor: "mcp",
+    });
+
+    run("set_jira_status", { key: "HC-4", project: "Inbox", status: "Done" });
+    expect(run("get_project", { project: "Inbox" }).links[0]).toMatchObject({
+      key: "HC-4",
+      jiraStatus: "Done",
+    });
+    // Clearing.
+    run("set_jira_status", { key: "HCBC-7", task: a.id, status: "" });
+    expect(run("get_task", { task: a.id }).links[0].jiraStatus).toBeUndefined();
+
+    expect(fails("set_jira_status", { key: "HC-99", status: "Done" })).toMatch(
+      /not linked from any task/,
+    );
+    expect(
+      fails("set_jira_status", { key: "HC-2", task: a.id, status: "Done" }),
+    ).toMatch(/not linked from "Fix login"/);
+    expect(fails("set_jira_status", { key: "#beta", status: "Done" })).toMatch(
+      /not a Jira key/,
+    );
+    expect(fails("set_jira_status", { key: "HC-2" })).toMatch(
+      /status is required/,
+    );
   });
 
   it("projects and templates", () => {

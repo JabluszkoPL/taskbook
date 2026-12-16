@@ -25,6 +25,7 @@ import {
   normName,
   sortTasks,
   warsawToInstant,
+  type Attachment,
   type ID,
   idPrefix,
   idStartsWith,
@@ -55,6 +56,30 @@ type Row = Record<string, SqlValue>;
 const OPEN = "('todo','doing','waiting')";
 
 /* -------------------------------- projects -------------------------------- */
+
+/**
+ * Jira attachments, on tasks and projects, oldest first. By default only
+ * those on open tasks (todo, doing, waiting) and on projects that are not
+ * archived; `key` narrows to one ticket.
+ */
+export function jiraLinks(
+  db: SqliteDriver,
+  options: { key?: string; includeClosed?: boolean } = {},
+): Attachment[] {
+  const open = options.includeClosed
+    ? "1"
+    : `(t.status IN ${OPEN} OR (a.project_id IS NOT NULL AND p.status <> 'archived'))`;
+  return db
+    .all<Row>(
+      `SELECT a.* FROM attachments a
+         LEFT JOIN tasks t ON t.id = a.task_id
+         LEFT JOIN projects p ON p.id = a.project_id
+       WHERE a.kind = 'jira' AND (? IS NULL OR a.key = ?) AND ${open}
+       ORDER BY a.created_at, a.id`,
+      [options.key ?? null, options.key ?? null],
+    )
+    .map(attachmentFromRow);
+}
 
 export function getProject(db: SqliteDriver, id: ID): Project | null {
   const r = db.get<Row>("SELECT * FROM projects WHERE id = ?", [id]);

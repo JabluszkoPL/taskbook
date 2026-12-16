@@ -1,15 +1,37 @@
-import { useState, type ClipboardEvent } from "react";
+import { useId, useState, type ClipboardEvent } from "react";
 import type { AttachmentInput } from "@taskbook/contracts";
-import { detectAttachment, type Attachment } from "@taskbook/core";
+import {
+  JIRA_STATUS_MAX,
+  attachmentLabel,
+  detectAttachment,
+  type Attachment,
+  type ID,
+} from "@taskbook/core";
+import { Button } from "../ui/Button";
 import { ATTACHMENT_KIND_LABEL, AttachmentChip } from "./bits";
 
 interface AttachmentsFieldProps {
   attachments: Attachment[];
   onAdd: (input: AttachmentInput) => Promise<unknown> | void;
   onRemove: (attachment: Attachment) => void;
+  /** Set (or clear, with "") a Jira attachment's ticket status by hand. */
+  onSetStatus?: (
+    attachment: Attachment,
+    status: string,
+  ) => Promise<unknown> | void;
   id?: string;
   placeholder?: string;
 }
+
+/** Common Jira workflow names, offered while typing a status. */
+const STATUS_SUGGESTIONS = [
+  "To Do",
+  "In Progress",
+  "Code Review",
+  "In QA",
+  "Blocked",
+  "Done",
+];
 
 /**
  * Attachment chips plus a field that takes a pasted URL, Jira key or
@@ -20,11 +42,27 @@ export function AttachmentsField({
   attachments,
   onAdd,
   onRemove,
+  onSetStatus,
   id,
   placeholder = "Paste a link, Jira key or #channel",
 }: AttachmentsFieldProps) {
   const [text, setText] = useState("");
   const detected = text.trim() ? detectAttachment(text) : null;
+  const statusId = useId();
+  const [editing, setEditing] = useState<ID | null>(null);
+  const [statusText, setStatusText] = useState("");
+  const editingAtt = attachments.find((a) => a.id === editing) ?? null;
+
+  const startEdit = (a: Attachment) => {
+    setEditing(a.id);
+    setStatusText(a.status);
+  };
+  const saveStatus = async (value: string) => {
+    if (!editingAtt || !onSetStatus) return;
+    const a = editingAtt;
+    setEditing(null);
+    await onSetStatus(a, value.trim());
+  };
 
   const add = async (value: string) => {
     if (!detectAttachment(value)) return;
@@ -51,9 +89,59 @@ export function AttachmentsField({
               key={a.id}
               attachment={a}
               onRemove={() => onRemove(a)}
+              onEditStatus={
+                onSetStatus && a.kind === "jira"
+                  ? () => startEdit(a)
+                  : undefined
+              }
             />
           ))}
         </div>
+      )}
+      {editingAtt && (
+        <form
+          className="jira-status-edit"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void saveStatus(statusText);
+          }}
+        >
+          <label htmlFor={`${statusId}-input`}>
+            {attachmentLabel(editingAtt)} status
+          </label>
+          <input
+            id={`${statusId}-input`}
+            type="text"
+            list={`${statusId}-list`}
+            placeholder="As in Jira, e.g. In Progress"
+            maxLength={JIRA_STATUS_MAX}
+            autoFocus
+            value={statusText}
+            onChange={(e) => setStatusText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+                setEditing(null);
+              }
+            }}
+          />
+          <datalist id={`${statusId}-list`}>
+            {STATUS_SUGGESTIONS.map((s) => (
+              <option key={s} value={s} />
+            ))}
+          </datalist>
+          <Button small variant="primary" type="submit">
+            Save
+          </Button>
+          {editingAtt.status && (
+            <Button small variant="ghost" onClick={() => void saveStatus("")}>
+              Clear
+            </Button>
+          )}
+          <Button small variant="ghost" onClick={() => setEditing(null)}>
+            Cancel
+          </Button>
+        </form>
       )}
       <div className="att-input-row">
         <input

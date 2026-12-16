@@ -6,6 +6,8 @@
 import type {
   AddCommentRequest,
   AttachmentInput,
+  SetJiraTokenRequest,
+  UpdateAttachmentRequest,
   BulkRequest,
   BulkResponse,
   CreatePersonRequest,
@@ -40,6 +42,7 @@ import {
   type TaskStatus,
 } from "@taskbook/core";
 import type { HistoryFilter, Store } from "@taskbook/store";
+import type { JiraSync } from "./jira";
 import { mcpSetup, type McpTokenFile } from "./mcpToken";
 import {
   HANDLED,
@@ -61,6 +64,7 @@ export interface ApiDeps {
   mcpUrl(): string;
   snapshots: Snapshots;
   openTask(taskId: string): void;
+  jira: JiraSync;
 }
 
 function qBool(q: URLSearchParams, name: string): boolean | undefined {
@@ -295,6 +299,12 @@ export function buildApi(deps: ApiDeps): Router {
     deps.openTask(c.params.id);
     return undefined;
   });
+  r.patch("/api/attachments/:id", (c) => {
+    const req = body<UpdateAttachmentRequest>(c);
+    if (!("status" in req))
+      throw badRequest("Give status (text, or null to clear it).");
+    return store.setAttachmentStatus(c.params.id, req.status);
+  });
   r.delete("/api/attachments/:id", (c) => {
     store.removeAttachment(c.params.id);
     return undefined;
@@ -369,7 +379,32 @@ export function buildApi(deps: ApiDeps): Router {
 
   /* ------------------------------- settings ----------------------------- */
   r.get("/api/settings", () => store.settings());
-  r.patch("/api/settings", (c) => store.updateSettings(body<SettingsPatch>(c)));
+  r.patch("/api/settings", (c) => {
+    const patch = body<SettingsPatch>(c);
+    const settings = store.updateSettings(patch);
+    // New Jira details: try them at once rather than at the next interval.
+    if ("jira" in patch && deps.jira.active()) void deps.jira.refresh();
+    return settings;
+  });
+  r.get("/api/jira", () => deps.jira.info());
+  r.post("/api/jira/token", (c) => {
+    const { token } = body<SetJiraTokenRequest>(c);
+    if (typeof token !== "string" || !token.trim())
+      throw badRequest("Give the API token.");
+    if (/\s/.test(token.trim()) || token.trim().length > 1000)
+      throw badRequest("That does not look like an API token.");
+    deps.jira.setToken(token.trim());
+    if (deps.jira.active()) void deps.jira.refresh();
+    return deps.jira.info();
+  });
+  r.delete("/api/jira/token", () => {
+    deps.jira.clearToken();
+    return deps.jira.info();
+  });
+  r.post("/api/jira/refresh", async () => {
+    const result = await deps.jira.refresh();
+    return { ...deps.jira.info(), lastSync: result };
+  });
   r.get("/api/mcp", () => mcpInfo(deps));
   r.post("/api/mcp/token", () => {
     deps.token.regenerate();

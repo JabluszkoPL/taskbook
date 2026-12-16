@@ -4,7 +4,8 @@
  *  - the REST API under `/api` and live events at `/api/events` (SSE),
  *  - the MCP endpoint at `/mcp` (Bearer token, writes toggle),
  *  - the built web app from `staticDir`, when there is one,
- *  - the notification scheduler (notifier injected) and daily snapshots.
+ *  - the notification scheduler (notifier injected) and daily snapshots,
+ *  - the Jira status refresh, when Settings > Jira is set up (./jira.ts).
  *
  * {@link startHost} is what both entry points call: `pnpm dev:host`
  * (./main.ts, data in ./.dev-data) and, later, Electron's main process with
@@ -30,6 +31,7 @@ import { Store } from "@taskbook/store";
 import { openNodeDatabase } from "@taskbook/store/node";
 import { buildApi } from "./api";
 import { checkAppRequest, checkMcpRequest } from "./guard";
+import { JiraSync, JiraTokenFile, type FetchLike } from "./jira";
 import { McpTokenFile } from "./mcpToken";
 import { consoleNotifier, type Notifier } from "./notifier";
 import { readBody, sendError, sendJson } from "./router";
@@ -63,6 +65,8 @@ export interface HostOptions {
   snapshots?: boolean;
   /** Clock override (tests). */
   now?: () => Date;
+  /** How the Jira refresh reaches Jira (tests pass a fake). Default: fetch. */
+  jiraFetch?: FetchLike;
   log?: (line: string) => void;
 }
 
@@ -74,6 +78,7 @@ export interface RunningHost {
   store: Store;
   scheduler: NotificationScheduler;
   snapshots: Snapshots;
+  jira: JiraSync;
   /** Ask the window to show a task (calls onOpenTask and broadcasts `open_task`). */
   openTask(taskId: string): void;
   mcpToken(): string;
@@ -91,6 +96,13 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     options.now ? { now: options.now } : {},
   );
   const token = new McpTokenFile(dataDir);
+  const jira = new JiraSync({
+    store,
+    token: new JiraTokenFile(dataDir),
+    fetch: options.jiraFetch,
+    now: options.now,
+    log,
+  });
   const hub = new SseHub();
   const snapshots = new Snapshots(dataDir, store, version);
   const notifier = options.notifier ?? consoleNotifier((l) => log(l));
@@ -130,6 +142,7 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     mcpUrl: () => `http://127.0.0.1:${port}${MCP_PATH}`,
     snapshots,
     openTask,
+    jira,
   });
   const serveStatic = hasWebBuild(options.staticDir)
     ? createStaticHandler(options.staticDir)
@@ -277,7 +290,10 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
         )
       : null;
   daily?.unref?.();
-  if (options.tickMs !== false) scheduler.start(options.tickMs ?? TICK_MS);
+  if (options.tickMs !== false) {
+    scheduler.start(options.tickMs ?? TICK_MS);
+    jira.start();
+  }
 
   return {
     port,
@@ -286,11 +302,13 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     store,
     scheduler,
     snapshots,
+    jira,
     openTask,
     mcpToken: () => token.get(),
     close: () =>
       new Promise<void>((done) => {
         scheduler.stop();
+        jira.stop();
         if (daily) clearInterval(daily);
         unsubscribe();
         hub.close();

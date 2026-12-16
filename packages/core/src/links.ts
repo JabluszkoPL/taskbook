@@ -257,6 +257,68 @@ function countOf(s: string, ch: string): number {
   return n;
 }
 
+/* ------------------------------ Jira statuses ------------------------------ */
+
+/**
+ * A Jira site as stored: the https origin of a URL (`https://x.atlassian.net`
+ * from `x.atlassian.net/browse/A-1`), or null when it is not one.
+ */
+export function normalizeJiraSite(value: string): string | null {
+  let v = value.trim();
+  if (!v) return null;
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(v)) v = `https://${v}`;
+  try {
+    const url = new URL(v);
+    if (url.protocol !== "https:" || !url.hostname.includes(".")) return null;
+    if (url.username || url.password) return null;
+    return url.origin;
+  } catch {
+    return null;
+  }
+}
+
+/** Longest Jira status kept; Jira's own names are short ("Code Review"). */
+export const JIRA_STATUS_MAX = 60;
+
+/**
+ * A Jira status as stored: trimmed, inner whitespace collapsed, at most
+ * {@link JIRA_STATUS_MAX} characters. `""` means none.
+ */
+export function normalizeJiraStatus(value: string): string {
+  return value.replace(/\s+/g, " ").trim().slice(0, JIRA_STATUS_MAX).trim();
+}
+
+/**
+ * How a Jira status reads at a glance, from common workflow words:
+ *  - `done`: done, closed, resolved, released, fixed, complete...
+ *  - `active`: in progress, review, testing, QA, development, doing...
+ *  - `blocked`: blocked, on hold, waiting, impeded
+ *  - `other`: anything else (to do, backlog, open, cancelled...)
+ */
+export type JiraStatusTone = "done" | "active" | "blocked" | "other";
+
+const TONE_WORDS: [JiraStatusTone, RegExp][] = [
+  ["blocked", /\b(blocked|on hold|waiting|impeded|paused)\b/],
+  [
+    "other",
+    /\b(won'?t (do|fix)|cancel+ed|rejected|declined|duplicate|obsolete|to ?do|backlog|open|new|selected)\b/,
+  ],
+  [
+    "done",
+    /\b(done|closed|resolved|released|fixed|complete|completed|shipped|deployed|merged|verified|accepted)\b/,
+  ],
+  [
+    "active",
+    /\b(progress|review|testing|test|qa|develop\w*|doing|implement\w*|ready for (qa|test\w*|release|deploy\w*)|in dev|started|working)\b/,
+  ],
+];
+
+export function jiraStatusTone(status: string): JiraStatusTone {
+  const s = status.toLowerCase();
+  for (const [tone, re] of TONE_WORDS) if (re.test(s)) return tone;
+  return "other";
+}
+
 /** True when two attachments point at the same thing. */
 export function sameAttachment(a: AttachmentData, b: AttachmentData): boolean {
   if (a.kind !== b.kind) return false;

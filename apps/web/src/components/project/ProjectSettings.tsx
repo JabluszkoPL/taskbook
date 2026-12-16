@@ -96,6 +96,9 @@ export function ProjectSettings({ project }: { project: ProjectView }) {
           placeholder="Paste a URL, Jira key or #channel"
           onAdd={(input) => act.run(api.addProjectLink(project.id, input))}
           onRemove={(a) => void act.run(api.removeAttachment(a.id))}
+          onSetStatus={(a, status) =>
+            act.run(api.setAttachmentStatus(a.id, status))
+          }
         />
       </SettingsGroup>
 

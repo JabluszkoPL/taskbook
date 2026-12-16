@@ -38,6 +38,8 @@ import {
   isLocalDateTime,
   localDateTimeToInstant,
   normalizeAttachment,
+  normalizeJiraStatus,
+  JIRA_STATUS_MAX,
   normalizeRecurrence,
   postponeDate,
   splitLocalDateTime,
@@ -62,6 +64,7 @@ import {
   getStage,
   getTask,
   inboxProject,
+  jiraLinks,
   personIdsOf,
   requirePerson,
   requireProject,
@@ -244,10 +247,15 @@ function touchTask(tx: Tx, task: Task, extraProjects: ID[] = []): void {
   tx.touch("projects", { projectIds: [task.projectId, ...extraProjects] });
 }
 
+/**
+ * Add an attachment. A Jira status in `data` (a repeating task's next
+ * occurrence copies its links) is kept; otherwise there is none.
+ */
 export function insertAttachment(
   tx: Tx,
   owner: { taskId: ID } | { projectId: ID },
-  data: AttachmentData,
+  data: AttachmentData &
+    Partial<Pick<Attachment, "status" | "statusUpdatedAt">>,
 ): Attachment {
   const taskId = "taskId" in owner ? owner.taskId : null;
   const projectId = "projectId" in owner ? owner.projectId : null;
@@ -255,8 +263,11 @@ export function insertAttachment(
     "SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM attachments WHERE task_id IS ? AND project_id IS ?",
     [taskId, projectId],
   );
+  const jira = data.kind === "jira";
   const att: Attachment = {
     ...data,
+    status: jira ? (data.status ?? "") : "",
+    statusUpdatedAt: jira ? (data.statusUpdatedAt ?? null) : null,
     id: tx.newId(),
     taskId,
     projectId,
@@ -898,6 +909,94 @@ export function removeAttachment(tx: Tx, attachmentId: ID): void {
     });
     tx.touch("projects", { projectIds: [att.projectId] });
   }
+}
+
+/**
+ * Set (or clear, with `""` or null) a Jira attachment's ticket status. The
+ * time is stamped even when the status is unchanged - it says when the status
+ * was last checked - but only a real change is written to history.
+ */
+export function setAttachmentStatus(
+  tx: Tx,
+  attachmentId: ID,
+  value: unknown,
+): Attachment {
+  if (value !== null && typeof value !== "string")
+    throw badRequest("status must be text (or null to clear it).");
+  const raw = value ?? "";
+  if (raw.length > JIRA_STATUS_MAX * 4)
+    throw badRequest(`A Jira status is at most ${JIRA_STATUS_MAX} characters.`);
+  const row = tx.db.get<Record<string, SqlValue>>(
+    "SELECT * FROM attachments WHERE id = ?",
+    [attachmentId],
+  );
+  if (!row) throw notFound("attachment", attachmentId);
+  const before = attachmentFromRow(row);
+  if (before.kind !== "jira")
+    throw badRequest("Only Jira attachments have a status.");
+  const status = normalizeJiraStatus(raw);
+  const after: Attachment = {
+    ...before,
+    status,
+    statusUpdatedAt: status ? tx.nowIso : null,
+  };
+  tx.db.run(
+    "UPDATE attachments SET status = ?, status_updated_at = ? WHERE id = ?",
+    [after.status, after.statusUpdatedAt, attachmentId],
+  );
+  const label = attachmentLabel(after);
+  const summary = status
+    ? before.status
+      ? `${label} is now ${status} (was ${before.status})`
+      : `${label} is ${status}`
+    : `Cleared the status of ${label}`;
+  const changed = before.status !== after.status;
+  if (after.taskId) {
+    const task = requireTask(tx.db, after.taskId);
+    if (changed)
+      tx.record({
+        kind: "attachment_changed",
+        entity: "task",
+        entityId: task.id,
+        taskId: task.id,
+        projectId: task.projectId,
+        summary,
+        before: { key: before.key, status: before.status },
+        after: { key: after.key, status: after.status },
+      });
+    touchTask(tx, task);
+  } else if (after.projectId) {
+    if (changed)
+      tx.record({
+        kind: "attachment_changed",
+        entity: "project",
+        entityId: after.projectId,
+        projectId: after.projectId,
+        summary,
+        before: { key: before.key, status: before.status },
+        after: { key: after.key, status: after.status },
+      });
+    tx.touch("projects", { projectIds: [after.projectId] });
+  }
+  return after;
+}
+
+/**
+ * Statuses read from Jira (key -> status name), stored on every Jira link to
+ * those keys on open tasks and live projects. Returns how many links changed;
+ * the rest only have their time refreshed.
+ */
+export function applyJiraStatuses(
+  tx: Tx,
+  statuses: Readonly<Record<string, string>>,
+): number {
+  let changed = 0;
+  for (const a of jiraLinks(tx.db)) {
+    const status = statuses[a.key];
+    if (status === undefined) continue;
+    if (setAttachmentStatus(tx, a.id, status).status !== a.status) changed++;
+  }
+  return changed;
 }
 
 export function addComment(tx: Tx, taskId: ID, text: unknown): Comment {

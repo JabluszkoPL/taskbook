@@ -3,7 +3,13 @@
  * is recorded in history and pushed to the open window like a click.
  */
 import type { UpdateTaskRequest } from "@taskbook/contracts";
-import type { ID, ProjectStatus, Recurrence, TaskStatus } from "@taskbook/core";
+import {
+  detectAttachment,
+  type ID,
+  type ProjectStatus,
+  type Recurrence,
+  type TaskStatus,
+} from "@taskbook/core";
 import { ToolError, type ToolContext } from "./context";
 import {
   link,
@@ -314,6 +320,76 @@ export function removeAttachment(
 ) {
   ctx.store.removeAttachment(args.attachment, ACTOR);
   return { removed: args.attachment };
+}
+
+/**
+ * Store a Jira ticket's status on the links to it: on one task, one project,
+ * or (neither given) every task and project that links the ticket.
+ */
+export function setJiraStatus(
+  ctx: ToolContext,
+  args: {
+    key: string;
+    status: string;
+    task?: string;
+    in_project?: string;
+    project?: string;
+  },
+) {
+  if (args.task && args.project)
+    throw new ToolError("Give task or project, not both.");
+  const detected = detectAttachment(args.key.trim().toUpperCase());
+  const fromUrl = detectAttachment(args.key.trim());
+  const key =
+    detected?.kind === "jira"
+      ? detected.key
+      : fromUrl?.kind === "jira"
+        ? fromUrl.key
+        : null;
+  if (!key)
+    throw new ToolError(
+      `"${args.key}" is not a Jira key (ABC-123) or a Jira browse URL.`,
+    );
+  let ids: ID[];
+  let where: string;
+  if (args.task) {
+    const t = findTask(ctx.store, args.task, args.in_project);
+    ids = t.attachments
+      .filter((a) => a.kind === "jira" && a.key === key)
+      .map((a) => a.id);
+    where = `"${t.title}"`;
+  } else if (args.project) {
+    const p = findProject(ctx.store, args.project);
+    ids = p.links
+      .filter((a) => a.kind === "jira" && a.key === key)
+      .map((a) => a.id);
+    where = `project ${p.name}`;
+  } else {
+    ids = ctx.store.jiraLinks({ key, includeClosed: true }).map((a) => a.id);
+    where = "any task or project";
+  }
+  if (!ids.length)
+    throw new ToolError(
+      `${key} is not linked from ${where}. Attach it first with add_attachment.`,
+    );
+  const updated = ctx.store.setAttachmentStatuses(ids, args.status, ACTOR);
+  const l = lookup(ctx.store);
+  return {
+    key,
+    jiraStatus: updated[0].status || null,
+    updated: updated.map((a) =>
+      a.taskId
+        ? {
+            attachment: a.id,
+            taskId: a.taskId,
+            task: ctx.store.taskView(a.taskId).title,
+          }
+        : {
+            attachment: a.id,
+            project: l.project(a.projectId ?? "")?.name ?? a.projectId,
+          },
+    ),
+  };
 }
 
 export function addComment(

@@ -288,6 +288,16 @@ describe("every mutation writes history in the same transaction", () => {
       "attachment_removed",
     ],
     [
+      "setAttachmentStatus",
+      (s) =>
+        s.setAttachmentStatus(
+          s.createTask({ title: "x", attachments: [{ text: "HC-1" }] })
+            .attachments[0].id,
+          "In Progress",
+        ),
+      "attachment_changed",
+    ],
+    [
       "addComment",
       (s) => s.addComment(s.createTask({ title: "x" }).id, "hello"),
       "comment_added",
@@ -850,6 +860,245 @@ describe("drafts", () => {
     const other = makeTestStore().store;
     other.restoreBackup(backup);
     expect(other.getTask(task.id).task.draft).toBe("");
+  });
+});
+
+describe("Jira statuses", () => {
+  const jiraTask = (title = "Ship it", link = "HCBC-7") =>
+    store.createTask({ title, attachments: [{ text: link }] });
+
+  it("upgrades a version 3 database: attachments have no status", () => {
+    const db = openNodeDatabase(":memory:");
+    migrate(db, MIGRATIONS.slice(0, 3));
+    db.run(
+      "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', 'P', 'c', 'u')",
+    );
+    db.run(
+      "INSERT INTO attachments (id, project_id, kind, key, created_at) VALUES ('a', 'p', 'jira', 'HC-1', 'c')",
+    );
+    expect(migrate(db)).toBe(SCHEMA_VERSION);
+    expect(
+      db.get(
+        "SELECT status, status_updated_at FROM attachments WHERE id = 'a'",
+      ),
+    ).toEqual({ status: "", status_updated_at: null });
+  });
+
+  it("new attachments start without one", () => {
+    expect(jiraTask().attachments[0]).toMatchObject({
+      key: "HCBC-7",
+      status: "",
+      statusUpdatedAt: null,
+    });
+  });
+
+  it("sets, re-confirms and clears a status, with history only on a change", () => {
+    const task = jiraTask();
+    const id = task.attachments[0].id;
+    const before = historyCount();
+    const set = store.setAttachmentStatus(id, "  In   Progress ", "mcp");
+    expect(set).toMatchObject({
+      status: "In Progress",
+      statusUpdatedAt: TEST_NOW,
+    });
+    expect(lastEvents()[0]).toMatchObject({
+      kind: "attachment_changed",
+      actor: "mcp",
+      taskId: task.id,
+      summary: "HCBC-7 is In Progress",
+      before: { key: "HCBC-7", status: "" },
+      after: { key: "HCBC-7", status: "In Progress" },
+    });
+    expect(historyCount()).toBe(before + 1);
+
+    // The same status again: stamped, not logged.
+    t.setNow("2026-12-15T08:00:00.000Z");
+    expect(store.setAttachmentStatus(id, "In Progress").statusUpdatedAt).toBe(
+      "2026-12-15T08:00:00.000Z",
+    );
+    expect(historyCount()).toBe(before + 1);
+    expect(store.taskView(task.id).attachments[0].statusUpdatedAt).toBe(
+      "2026-12-15T08:00:00.000Z",
+    );
+
+    store.setAttachmentStatus(id, "Done");
+    expect(lastEvents()[0].summary).toBe(
+      "HCBC-7 is now Done (was In Progress)",
+    );
+    expect(store.setAttachmentStatus(id, null)).toMatchObject({
+      status: "",
+      statusUpdatedAt: null,
+    });
+    expect(lastEvents()[0].summary).toBe("Cleared the status of HCBC-7");
+  });
+
+  it("works on a project's Jira link", () => {
+    const link = store.addProjectLink(store.inbox().id, { text: "HC-1" });
+    store.setAttachmentStatus(link.id, "Backlog");
+    expect(store.getProject(store.inbox().id).links[0].status).toBe("Backlog");
+    expect(lastEvents()[0]).toMatchObject({
+      kind: "attachment_changed",
+      entity: "project",
+    });
+  });
+
+  it("refuses other kinds, unknown ids and non-text", () => {
+    const task = store.createTask({
+      title: "x",
+      attachments: [{ text: "#beta" }],
+    });
+    expect(() =>
+      store.setAttachmentStatus(task.attachments[0].id, "Done"),
+    ).toThrow(/Only Jira/);
+    expect(() => store.setAttachmentStatus("nope", "Done")).toThrow(StoreError);
+    const jira = jiraTask().attachments[0].id;
+    expect(() =>
+      store.setAttachmentStatus(jira, 5 as unknown as string),
+    ).toThrow(/must be text/);
+    expect(
+      store.setAttachmentStatus(jira, "x".repeat(100)).status,
+    ).toHaveLength(60);
+  });
+
+  it("sets one ticket on several tasks in one change", () => {
+    const a = jiraTask("A");
+    const b = jiraTask("B");
+    const changes: ChangeEvent[] = [];
+    store.onChange((e) => changes.push(e));
+    const ids = store.jiraLinks({ key: "HCBC-7" }).map((x) => x.id);
+    expect(ids).toEqual([a.attachments[0].id, b.attachments[0].id]);
+    store.setAttachmentStatuses(ids, "Code Review", "mcp");
+    expect(changes).toHaveLength(1);
+    expect(changes[0].taskIds.sort()).toEqual([a.id, b.id].sort());
+    expect(store.taskView(b.id).attachments[0].status).toBe("Code Review");
+  });
+
+  it("lists Jira links on open tasks and live projects", () => {
+    const open = jiraTask("Open", "HC-1");
+    const done = jiraTask("Done", "HC-2");
+    store.completeTask(done.id);
+    store.createTask({ title: "Plain", attachments: [{ text: "#beta" }] });
+    const p = store.createProject({ name: "Old" });
+    store.addProjectLink(p.id, { text: "HC-3" });
+    const live = store.addProjectLink(store.inbox().id, { text: "HC-4" });
+    expect(store.jiraLinks().map((x) => x.key)).toEqual([
+      "HC-1",
+      "HC-3",
+      "HC-4",
+    ]);
+    store.updateProject(p.id, { status: "archived" });
+    expect(store.jiraLinks().map((x) => x.id)).toEqual([
+      open.attachments[0].id,
+      live.id,
+    ]);
+    expect(store.jiraLinks({ includeClosed: true })).toHaveLength(4);
+  });
+
+  it("a repeating task's next occurrence keeps the status", () => {
+    const task = store.createTask({
+      title: "Weekly",
+      recurrence: { kind: "daily" },
+      attachments: [{ text: "HC-9" }],
+    });
+    store.setAttachmentStatus(task.attachments[0].id, "In Progress");
+    store.completeTask(task.id);
+    const next = store.listTasks({ parentId: null })[0];
+    expect(next.id).not.toBe(task.id);
+    expect(next.attachments[0]).toMatchObject({
+      key: "HC-9",
+      status: "In Progress",
+      statusUpdatedAt: TEST_NOW,
+    });
+  });
+
+  it("travels with a backup; an older backup restores none", () => {
+    const task = jiraTask();
+    store.setAttachmentStatus(task.attachments[0].id, "Done");
+    const backup = JSON.parse(JSON.stringify(store.exportBackup("1")));
+    const other = makeTestStore().store;
+    other.restoreBackup(backup);
+    expect(other.taskView(task.id).attachments[0]).toMatchObject({
+      status: "Done",
+      statusUpdatedAt: TEST_NOW,
+    });
+    for (const a of backup.data.attachments) {
+      delete a.status;
+      delete a.statusUpdatedAt;
+    }
+    const older = makeTestStore().store;
+    older.restoreBackup(backup);
+    expect(older.taskView(task.id).attachments[0]).toMatchObject({
+      status: "",
+      statusUpdatedAt: null,
+    });
+  });
+
+  it("applies statuses read from Jira in one change, by Taskbook", () => {
+    const a = jiraTask("A", "HC-1");
+    const b = jiraTask("B", "HC-2");
+    const closed = jiraTask("C", "HC-1");
+    store.completeTask(closed.id);
+    store.setAttachmentStatus(b.attachments[0].id, "Done");
+    const changes: ChangeEvent[] = [];
+    store.onChange((e) => changes.push(e));
+    t.setNow("2026-12-14T10:00:00.000Z");
+    expect(
+      store.applyJiraStatuses({
+        "HC-1": "In Progress",
+        "HC-2": "Done",
+        "HC-9": "x",
+      }),
+    ).toBe(1);
+    expect(changes).toHaveLength(1);
+    expect(changes[0].actor).toBe("system");
+    expect(store.taskView(a.id).attachments[0].status).toBe("In Progress");
+    // Unchanged: only the time moves.
+    expect(store.taskView(b.id).attachments[0]).toMatchObject({
+      status: "Done",
+      statusUpdatedAt: "2026-12-14T10:00:00.000Z",
+    });
+    // Done tasks are left as they were.
+    expect(store.taskView(closed.id).attachments[0].status).toBe("");
+    expect(lastEvents()[0]).toMatchObject({
+      kind: "attachment_changed",
+      actor: "system",
+    });
+  });
+
+  it("validates the Jira settings", () => {
+    expect(
+      store.updateSettings({
+        jira: {
+          site: "acme.atlassian.net/browse/HC-1",
+          email: " me@example.com ",
+          refreshMinutes: 60,
+        },
+      }).jira,
+    ).toEqual({
+      enabled: true,
+      site: "https://acme.atlassian.net",
+      email: "me@example.com",
+      refreshMinutes: 60,
+    });
+    expect(() =>
+      store.updateSettings({ jira: { site: "http://x.atlassian.net" } }),
+    ).toThrow(/https/);
+    expect(() => store.updateSettings({ jira: { email: "nope" } })).toThrow(
+      /email/,
+    );
+    expect(() =>
+      store.updateSettings({ jira: { refreshMinutes: 5 as 15 } }),
+    ).toThrow(/15, 30, 60/);
+    expect(() =>
+      store.updateSettings({ jira: { token: "x" } as never }),
+    ).toThrow(/own endpoint/);
+  });
+
+  it("is not undoable", () => {
+    store.setAttachmentStatus(jiraTask().attachments[0].id, "Done");
+    expect(() => store.undoHistory(lastEvents()[0].id)).toThrow(
+      /cannot be undone/,
+    );
   });
 });
 

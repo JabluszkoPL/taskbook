@@ -183,13 +183,15 @@ export function attachmentFromRow(r: Row): Attachment {
     author: s(r.author),
     quote: s(r.quote),
     key: s(r.key),
+    status: s(r.status),
+    statusUpdatedAt: sn(r.status_updated_at),
     sortOrder: n(r.sort_order),
     createdAt: s(r.created_at),
   };
 }
 
 export const ATTACHMENT_INSERT =
-  "INSERT INTO attachments (id, task_id, project_id, kind, url, title, channel, author, quote, key, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  "INSERT INTO attachments (id, task_id, project_id, kind, url, title, channel, author, quote, key, status, status_updated_at, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 export function attachmentParams(a: Attachment): SqlValue[] {
   return [
@@ -203,6 +205,9 @@ export function attachmentParams(a: Attachment): SqlValue[] {
     a.author,
     a.quote,
     a.key,
+    // A backup from before Jira statuses has none.
+    a.status ?? "",
+    a.statusUpdatedAt ?? null,
     a.sortOrder,
     a.createdAt,
   ];

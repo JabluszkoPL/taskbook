@@ -10,7 +10,9 @@ import {
   attachmentLabel,
   describeRecurrence,
   isClosed,
+  jiraStatusTone,
   warsawToday,
+  type Attachment,
   type AttachmentData,
   type AttachmentKind,
   type ClockTime,
@@ -20,7 +22,13 @@ import {
 } from "@taskbook/core";
 import { useAppData } from "../../lib/appData";
 import { useCopyText } from "../../lib/clipboard";
-import { dueText, dueTone, shortDate, STATUS_LABEL } from "../../lib/format";
+import {
+  dueText,
+  dueTone,
+  relativeTime,
+  shortDate,
+  STATUS_LABEL,
+} from "../../lib/format";
 import { Avatar } from "../ui/IconTile";
 import { Icon, type IconName } from "../ui/Icon";
 
@@ -214,13 +222,68 @@ export function safeHref(url: string): string {
   return /^(https?:\/\/|mailto:|slack:)/i.test(url.trim()) ? url.trim() : "";
 }
 
-/** One attachment as a chip that opens its URL; optionally removable. */
+/** What the Jira status badge's tooltip says. */
+export function jiraStatusTitle(
+  status: string,
+  updatedAt: string | null | undefined,
+): string {
+  return updatedAt
+    ? `Jira status: ${status} (updated ${relativeTime(updatedAt)})`
+    : `Jira status: ${status}`;
+}
+
+/**
+ * A Jira ticket's stored status as a small badge, toned by common workflow
+ * words (done, in progress / review, blocked). With `onEdit` it is a button.
+ */
+export function JiraStatusBadge({
+  status,
+  updatedAt,
+  onEdit,
+}: {
+  status: string;
+  updatedAt?: string | null;
+  onEdit?: () => void;
+}) {
+  const className = `jira-status tone-${jiraStatusTone(status)}`;
+  const title = jiraStatusTitle(status, updatedAt);
+  if (!onEdit) {
+    return (
+      <span className={className} title={title}>
+        {status}
+      </span>
+    );
+  }
+  return (
+    <button
+      type="button"
+      className={className}
+      title={`${title}. Change`}
+      aria-label={`${title}. Change`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onEdit();
+      }}
+    >
+      {status}
+    </button>
+  );
+}
+
+/**
+ * One attachment as a chip that opens its URL; optionally removable. A Jira
+ * attachment with a status shows it as a badge; `onEditStatus` makes the
+ * badge (or, with no status yet, a small "status" button) editable.
+ */
 export function AttachmentChip({
   attachment,
   onRemove,
+  onEditStatus,
 }: {
-  attachment: AttachmentData;
+  attachment: AttachmentData &
+    Partial<Pick<Attachment, "status" | "statusUpdatedAt">>;
   onRemove?: () => void;
+  onEditStatus?: () => void;
 }) {
   const href = safeHref(attachmentHref(attachment));
   const label = attachmentLabel(attachment);
@@ -245,6 +308,29 @@ export function AttachmentChip({
         </a>
       ) : (
         <span title={title}>{body}</span>
+      )}
+      {attachment.kind === "jira" && attachment.status ? (
+        <JiraStatusBadge
+          status={attachment.status}
+          updatedAt={attachment.statusUpdatedAt}
+          onEdit={onEditStatus}
+        />
+      ) : (
+        attachment.kind === "jira" &&
+        onEditStatus && (
+          <button
+            type="button"
+            className="jira-status tone-none"
+            aria-label={`Set the Jira status of ${label}`}
+            title="Set the Jira status"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditStatus();
+            }}
+          >
+            status
+          </button>
+        )
       )}
       {onRemove && (
         <button

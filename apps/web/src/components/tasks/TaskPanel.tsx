@@ -600,6 +600,9 @@ function TaskDetailView({
               attachments={task.attachments}
               onAdd={(input) => act.run(api.addAttachment(task.id, input))}
               onRemove={(a) => void act.run(api.removeAttachment(a.id))}
+              onSetStatus={(a, status) =>
+                act.run(api.setAttachmentStatus(a.id, status))
+              }
             />
           </Prop>
         </div>
