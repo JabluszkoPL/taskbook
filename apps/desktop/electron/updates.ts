@@ -601,6 +601,35 @@ export function updateView(state: UpdateState, canInstall = false): UpdateView {
 }
 
 /**
+ * What Settings > About's "Check for updates" says after a check: up to date
+ * (with a note such as "no releases yet"), a newer version (the update
+ * button and About then offer it through UpdateView), the check failed, or
+ * this build has no update checks (no repository).
+ */
+export type UpdateCheckResult =
+  | { kind: "current"; version: string; note: string | null }
+  | { kind: "newer"; version: string }
+  | { kind: "error"; message: string }
+  | { kind: "off" };
+
+export function updateCheckResult(
+  state: UpdateState,
+  enabled = true,
+): UpdateCheckResult {
+  if (!enabled) return { kind: "off" };
+  // A failed check still offers what an earlier one found (updateView).
+  if (state.latest && updateView(state).kind !== "none")
+    return { kind: "newer", version: state.latest.version };
+  if (state.status === "error")
+    return { kind: "error", message: state.message ?? "Something went wrong." };
+  return {
+    kind: "current",
+    version: state.currentVersion,
+    note: state.message,
+  };
+}
+
+/**
  * A notification for an automatic check's news, once per version: a later
  * check (or the next launch) finding the same release stays quiet; the menus
  * still offer it.

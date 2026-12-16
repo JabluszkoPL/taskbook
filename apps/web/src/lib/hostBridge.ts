@@ -35,6 +35,8 @@ export type UpdateView =
 
 export interface HostUpdate {
   view(): Promise<unknown>;
+  /** Check GitHub now; resolves to an UpdateCheckResult (desktop builds from 0.1.13). */
+  check?(): Promise<unknown>;
   /** Called with each new view; returns the unsubscribe. */
   onChange(listener: (view: unknown) => void): () => void;
   start(): Promise<void>;
@@ -78,6 +80,47 @@ export function parseUpdateView(raw: unknown): UpdateView {
       };
     default:
       return NONE;
+  }
+}
+
+/**
+ * What a "Check for updates" found (the desktop's updates.ts
+ * UpdateCheckResult): up to date, a newer version (then offered through
+ * UpdateView), a failed check, or no update checks in this build.
+ */
+export type UpdateCheckResult =
+  | { kind: "current"; version: string; note: string | null }
+  | { kind: "newer"; version: string }
+  | { kind: "error"; message: string }
+  | { kind: "off" };
+
+/** Check what the desktop answered; anything unexpected reads as a failed check. */
+export function parseUpdateCheck(raw: unknown): UpdateCheckResult {
+  const failed: UpdateCheckResult = {
+    kind: "error",
+    message: "The check did not answer as expected.",
+  };
+  if (typeof raw !== "object" || raw === null) return failed;
+  const v = raw as Record<string, unknown>;
+  const str = (x: unknown) => (typeof x === "string" && x ? x : null);
+  switch (v.kind) {
+    case "current": {
+      const version = str(v.version);
+      return version ? { kind: "current", version, note: str(v.note) } : failed;
+    }
+    case "newer": {
+      const version = str(v.version);
+      return version ? { kind: "newer", version } : failed;
+    }
+    case "error":
+      return {
+        kind: "error",
+        message: str(v.message) ?? "Something went wrong.",
+      };
+    case "off":
+      return { kind: "off" };
+    default:
+      return failed;
   }
 }
 

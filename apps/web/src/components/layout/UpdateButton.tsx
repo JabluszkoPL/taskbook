@@ -9,7 +9,7 @@ import {
 } from "../../lib/hostBridge";
 
 /** The desktop app's update state, live; "none" in a browser tab. */
-function useUpdateView(update: HostUpdate | null): UpdateView {
+export function useUpdateView(update: HostUpdate | null): UpdateView {
   const [view, setView] = useState<UpdateView>({ kind: "none" });
   useEffect(() => {
     if (!update) return;

@@ -37,8 +37,10 @@ does.
 from the root `package.json` `repository` field (`JabluszkoPL/taskbook`). A
 fork that changes the field updates from its own releases.
 
-A click on the sidebar's update button (or the update line in the menus)
-downloads the release's `Taskbook-<v>-universal-mac.zip` (so every release
+The app checks on its own (30 s after launch, then every six hours);
+Settings > About's **Check for updates** and the menus' **Check for
+Updates…** ask right away. A click on the sidebar's update button (or the
+update line in the menus, or **Update now** in Settings > About) downloads the release's `Taskbook-<v>-universal-mac.zip` (so every release
 needs it, with that name), checks its size and GitHub's sha256 digest, unpacks
 it with `ditto` and checks the bundle's version and ad-hoc signature. The
 button then shows a restart icon and asks to restart; on yes the app quits and

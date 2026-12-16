@@ -9,6 +9,8 @@ export const CHANNELS = {
   updateView: "taskbook:update-view",
   /** Main -> renderer: the update button's state changed (UpdateView). */
   updateChanged: "taskbook:update-changed",
+  /** Renderer -> main: check for an update now (UpdateCheckResult). */
+  updateCheck: "taskbook:update-check",
   /** Renderer -> main: download the update (or open it in the browser). */
   updateStart: "taskbook:update-start",
   /** Renderer -> main: the user agreed to restart into the downloaded update. */

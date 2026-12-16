@@ -98,6 +98,7 @@ import {
   releasesPageUrl,
   shouldNotify,
   SWAP_SCRIPT,
+  updateCheckResult,
   updateDialog,
   updateFeed,
   updateMenuItem,
@@ -1039,6 +1040,11 @@ async function boot(): Promise<void> {
   ipcMain.handle(CHANNELS.updateView, (event) => {
     fromApp(event);
     return currentUpdateView();
+  });
+  // Settings > About's "Check for updates".
+  ipcMain.handle(CHANNELS.updateCheck, async (event) => {
+    fromApp(event);
+    return updateCheckResult(await checkUpdates(), UPDATE_REPO !== null);
   });
   ipcMain.handle(CHANNELS.updateStart, (event) => {
     fromApp(event);

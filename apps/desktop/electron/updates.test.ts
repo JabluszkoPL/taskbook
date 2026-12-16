@@ -23,6 +23,7 @@ import {
   parseLatestRelease,
   shouldNotify,
   SWAP_SCRIPT,
+  updateCheckResult,
   updateDialog,
   updateFeed,
   updateMenuItem,
@@ -380,6 +381,33 @@ describe("menus, notifications and dialogs", () => {
       message: "offline",
     });
     expect(failed).toMatchObject({ type: "warning", detail: "offline" });
+  });
+
+  it("says what Settings' check found", () => {
+    expect(updateCheckResult(available)).toEqual({
+      kind: "newer",
+      version: "0.2.0",
+    });
+    // A failed re-check keeps offering the release found before.
+    expect(updateCheckResult({ ...available, status: "error" })).toEqual({
+      kind: "newer",
+      version: "0.2.0",
+    });
+    expect(
+      updateCheckResult({
+        ...initialUpdateState("0.2.0"),
+        status: "up-to-date",
+        message: "No releases yet.",
+      }),
+    ).toEqual({ kind: "current", version: "0.2.0", note: "No releases yet." });
+    expect(
+      updateCheckResult({
+        ...initialUpdateState("0.1.0"),
+        status: "error",
+        message: "offline",
+      }),
+    ).toEqual({ kind: "error", message: "offline" });
+    expect(updateCheckResult(available, false)).toEqual({ kind: "off" });
   });
 });
 

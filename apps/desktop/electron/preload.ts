@@ -5,8 +5,9 @@
  *   window.taskbook = { isDesktop: true, version, setOpenAtLogin(b), update }
  *
  * `update` drives the sidebar's update button: view() and onChange(cb) give
- * the state (updates.ts UpdateView), start() downloads, restart() installs
- * and relaunches, openInBrowser() hands the download to the browser.
+ * the state (updates.ts UpdateView), check() asks GitHub now (resolves to an
+ * UpdateCheckResult, for Settings > About), start() downloads, restart()
+ * installs and relaunches, openInBrowser() hands the download to the browser.
  *
  * Everything else (data, settings, notifications, the open_task event) goes
  * through the host's REST API and SSE, exactly as in a browser. The web app
@@ -37,6 +38,7 @@ contextBridge.exposeInMainWorld("taskbook", {
         ipcRenderer.removeListener(CHANNELS.updateChanged, handler);
       };
     },
+    check: (): Promise<unknown> => ipcRenderer.invoke(CHANNELS.updateCheck),
     start: (): Promise<void> => ipcRenderer.invoke(CHANNELS.updateStart),
     restart: (): Promise<void> => ipcRenderer.invoke(CHANNELS.updateRestart),
     openInBrowser: (): Promise<void> =>

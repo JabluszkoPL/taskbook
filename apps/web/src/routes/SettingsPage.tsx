@@ -29,6 +29,7 @@ import { BackupSection } from "../components/layout/BackupSection";
 import { ImportSection } from "../components/layout/ImportSection";
 import { McpSection } from "../components/layout/McpSection";
 import { SettingsGroup, SettingsRow } from "../components/layout/SettingsRows";
+import { UpdatesRow } from "../components/layout/UpdatesRow";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { DraftInput } from "../components/ui/DraftField";
@@ -594,6 +595,7 @@ function AboutSection() {
       <SettingsRow label="Version">
         <span className="settings-value">v{app.version}</span>
       </SettingsRow>
+      <UpdatesRow />
       <SettingsRow label="Running in">
         <span className="settings-value">
           {desktop
