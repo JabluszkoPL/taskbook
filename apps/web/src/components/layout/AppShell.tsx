@@ -14,6 +14,8 @@ import { useTaskPanel } from "../../lib/panel";
 import { useSelection } from "../../lib/selection";
 import { toggleSidebar } from "../../lib/sidebar";
 import { useTaskActions } from "../../lib/taskActions";
+import { achievements } from "../../lib/achievements";
+import { AchievementHost } from "../achievements/AchievementHost";
 import { CelebrationHost } from "../celebration/CelebrationHost";
 import { CommandPalette } from "../palette/CommandPalette";
 import { BulkBar } from "../tasks/BulkBar";
@@ -74,6 +76,7 @@ export function AppShell() {
         // An AI assistant finished tasks: show it like a click here.
         if (event.type === "change" && event.actor === "mcp" && event.completed)
           latest.current.act.doneByAssistant(event.completed);
+        if (event.type === "change") achievements.observe(event);
         if (event.type === "notification") {
           showBrowserNotification(event.notification, (n) => {
             void api.markRead(n.id).catch(() => {});
@@ -191,6 +194,7 @@ export function AppShell() {
         onNewTask={() => setQuickOpen(true)}
       />
       <CelebrationHost />
+      <AchievementHost />
     </>
   );
 }

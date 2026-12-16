@@ -33,6 +33,7 @@ const VIEWS: { label: string; to: string; icon: IconName }[] = [
   { label: "People", to: "/people", icon: "users" },
   { label: "Templates", to: "/templates", icon: "template" },
   { label: "History", to: "/history", icon: "history" },
+  { label: "Achievements", to: "/achievements", icon: "trophy" },
   { label: "Settings", to: "/settings", icon: "settings" },
 ];
 

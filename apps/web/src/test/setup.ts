@@ -1,6 +1,7 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup } from "@testing-library/react";
 import { afterEach, beforeEach, vi } from "vitest";
+import { achievements } from "../lib/achievements";
 import { celebrate } from "../lib/celebrate";
 import { resetCelebrationSound } from "../lib/celebrationSound";
 import { lingering } from "../lib/lingering";
@@ -22,6 +23,7 @@ afterEach(() => {
   cleanup();
   lingering.reset();
   celebrate.reset();
+  achievements.reset();
   resetCelebrationSound();
   setSidebarCollapsed(false);
   resetSidebarQuery();

@@ -7,7 +7,13 @@
  * reconnect the client should refetch what it shows (events are not
  * replayed).
  */
-import type { Actor, ID, Notification, Settings } from "@taskbook/core";
+import type {
+  AchievementUnlock,
+  Actor,
+  ID,
+  Notification,
+  Settings,
+} from "@taskbook/core";
 import type { TaskView } from "./views";
 
 /** What kind of data a change touched; the client refetches those. */
@@ -18,7 +24,8 @@ export type ChangeEntity =
   | "templates"
   | "history"
   | "notifications"
-  | "settings";
+  | "settings"
+  | "achievements";
 
 /** A committed change (from the UI, MCP, an import or a restore). */
 export interface ChangeEvent {
@@ -35,6 +42,11 @@ export interface ChangeEvent {
    * countdown, the check sparkles, and it counts toward celebrations.
    */
   completed?: TaskView[];
+  /**
+   * Badges this change unlocked (left out when none): the page announces
+   * them with a banner from the top.
+   */
+  achievements?: AchievementUnlock[];
   at: string;
 }
 

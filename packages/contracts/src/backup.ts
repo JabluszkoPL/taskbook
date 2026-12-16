@@ -4,7 +4,9 @@
  * replaces all data with one; the host writes one a day into
  * `<dataDir>/backups/` (14 kept).
  */
+import type { CompletionRecord } from "./views";
 import type {
+  AchievementUnlock,
   Attachment,
   Comment,
   HistoryEvent,
@@ -38,6 +40,12 @@ export interface BackupData {
   templates: Template[];
   notifications: Notification[];
   settings: Settings;
+  /**
+   * Unlocked badges and the completion log behind them (left out by older
+   * builds). A restore adds them to what is there: badges are never lost.
+   */
+  achievements?: AchievementUnlock[];
+  completions?: CompletionRecord[];
 }
 
 export interface BackupFile {
@@ -71,6 +79,10 @@ export function checkBackup(value: unknown): string | null {
     "notifications",
   ]) {
     if (!Array.isArray(d[key])) return `Backup data.${key} must be a list.`;
+  }
+  for (const key of ["achievements", "completions"]) {
+    if (d[key] !== undefined && !Array.isArray(d[key]))
+      return `Backup data.${key} must be a list.`;
   }
   return null;
 }

@@ -4,12 +4,16 @@
  * has to join anything itself.
  */
 import type {
+  AchievementCategory,
+  AchievementStats,
+  Actor,
   Agenda,
   Attachment,
   ClockTime,
   Comment,
   HistoryEvent,
   ID,
+  Instant,
   IsoDate,
   Person,
   Project,
@@ -138,4 +142,35 @@ export interface HistoryPage {
   events: HistoryEvent[];
   /** Pass as `before` for the next (older) page; null when there is none. */
   nextBefore: number | null;
+}
+
+/* ------------------------------ achievements ------------------------------ */
+
+/** One badge as the Achievements page shows it. */
+export interface AchievementView {
+  id: string;
+  /** "???" for a secret one still locked. */
+  title: string;
+  description: string;
+  emoji: string;
+  category: AchievementCategory;
+  secret: boolean;
+  unlockedAt: Instant | null;
+  /** Counted badges still locked: how far along (value <= target). */
+  progress: { value: number; target: number } | null;
+}
+
+export interface AchievementList {
+  /** Catalog order. */
+  achievements: AchievementView[];
+  stats: AchievementStats;
+}
+
+/** A task's first completion, as the completion log keeps it (backups). */
+export interface CompletionRecord {
+  taskId: ID;
+  at: Instant;
+  projectId: ID | null;
+  actor: Extract<Actor, "user" | "mcp">;
+  recurring: boolean;
 }

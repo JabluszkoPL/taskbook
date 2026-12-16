@@ -44,7 +44,7 @@ Server-Sent Events. Use `EventSource("/api/events")`. Events (`LiveEvent`):
 | `event:`       | data                                                                         | when                                                                                                                                                                                                                                                                                     |
 | -------------- | ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `hello`        | `{ type, version, at }`                                                      | on connect                                                                                                                                                                                                                                                                               |
-| `change`       | `ChangeEvent { actor, entities[], taskIds[], projectIds[], completed?, at }` | after every committed change (UI, MCP, import, restore). `entities` from `projects, tasks, people, templates, history, notifications, settings`; refetch those. `completed`: the `TaskView`s the change marked done (left out when none); the page shows an MCP completion like a click. |
+| `change`       | `ChangeEvent { actor, entities[], taskIds[], projectIds[], completed?, achievements?, at }` | after every committed change (UI, MCP, import, restore). `entities` from `projects, tasks, people, templates, history, notifications, settings, achievements`; refetch those. `completed`: the `TaskView`s the change marked done (left out when none); the page shows an MCP completion like a click. `achievements`: `AchievementUnlock { id, unlockedAt, taskId }` for badges the change unlocked (left out when none); the page announces them. |
 | `notification` | `{ type, notification: Notification }`                                       | a notification just fired; show it (browser Notification API) and bump the bell                                                                                                                                                                                                          |
 | `open_task`    | `{ type, taskId }`                                                           | open this task's panel (a desktop notification was clicked, or `POST /api/tasks/:id/open`)                                                                                                                                                                                               |
 | `settings`     | `{ type, settings: Settings }`                                               | settings changed                                                                                                                                                                                                                                                                         |
@@ -167,6 +167,20 @@ parent; project, stage and person fields), recorded as a new change. `400`
 when the kind cannot be undone (core's `undoPlan` returns null), `409` when
 the entity changed since or is gone. Undoing a completion of a repeating
 task reopens it; the next occurrence it created stays.
+
+## Achievements
+
+`GET /api/achievements` -> `AchievementList { achievements, stats }`. Every
+badge of core's `ACHIEVEMENTS` catalog in order, as `AchievementView { id,
+title, description, emoji, category, secret, unlockedAt, progress }`; a
+locked secret one says `???`. `progress` is `{ value, target }` for a locked
+counted badge, else null. `stats` (`AchievementStats`): total, today,
+projectsToday, currentStreak, bestStreak, bestDay, recurring, byAssistant.
+
+Badges are judged in the transaction that marks tasks done (actor `user` or
+`mcp`), from the completion log: each task's first completion, kept forever
+(history keeps 14 days). Times of day are Europe/Warsaw. Unlocks are never
+taken back; a backup carries them and a restore adds them to what is there.
 
 ## Notifications
 

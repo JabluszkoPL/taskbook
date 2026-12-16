@@ -219,6 +219,12 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           label="History"
           active={pathname === "/history"}
         />
+        <NavLink
+          to="/achievements"
+          icon="trophy"
+          label="Achievements"
+          active={pathname === "/achievements"}
+        />
       </nav>
 
       <div className="sidebar-spacer" />

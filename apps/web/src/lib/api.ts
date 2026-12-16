@@ -11,6 +11,7 @@
  * so the count it changes can be told apart from someone else's.
  */
 import type {
+  AchievementList,
   AddPeopleRequest,
   AgendaView,
   ApiError,
@@ -279,6 +280,7 @@ export const api = {
     ),
 
   /* history and notifications */
+  achievements: () => get<AchievementList>("/api/achievements"),
   history: (query: HistoryQuery = {}) =>
     get<HistoryPage>("/api/history", { ...query }),
   undoHistory: (id: ID) => post<void>(`/api/history/${enc(id)}/undo`),

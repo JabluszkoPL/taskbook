@@ -1,0 +1,317 @@
+/* --- achievement banner: drops in from the top with confetti ---
+   AchievementHost.tsx. Above the milestone celebration (80) so a preview
+   on the Achievements page is never hidden; only the banner takes clicks.
+   The slide out matches BANNER_OUT_MS. */
+.achievement-layer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 81;
+  pointer-events: none;
+}
+.achievement-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 81;
+  pointer-events: none;
+}
+.achievement-banner,
+.achievement-card {
+  --achievement-gold: var(--warn-mark);
+}
+.achievement-banner {
+  position: fixed;
+  top: var(--space-4);
+  left: 50%;
+  z-index: 82;
+  display: flex;
+  align-items: stretch;
+  width: max-content;
+  max-width: min(460px, calc(100vw - 2 * var(--space-4)));
+  transform: translateX(-50%);
+  pointer-events: auto;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid
+    color-mix(in srgb, var(--achievement-gold) 55%, var(--border-strong));
+  border-radius: var(--radius-lg);
+  box-shadow:
+    var(--shadow-modal),
+    0 0 0 4px color-mix(in srgb, var(--achievement-gold) 16%, transparent);
+  overflow: hidden;
+  animation: achievement-drop 620ms cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+/* A glint that sweeps across the banner once it has landed. */
+.achievement-banner::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 35%,
+    color-mix(in srgb, var(--achievement-gold) 28%, transparent) 50%,
+    transparent 65%
+  );
+  transform: translateX(-100%);
+  animation: achievement-glint 1100ms ease-out 520ms both;
+}
+.achievement-banner.is-leaving {
+  animation: achievement-rise 360ms ease-in both;
+}
+.achievement-banner-body {
+  all: unset;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4) var(--space-5) var(--space-4) var(--space-4);
+  cursor: pointer;
+  text-align: left;
+}
+.achievement-banner-body:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--focus-ring);
+  border-radius: var(--radius-lg);
+}
+.achievement-medal {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle at 35% 30%,
+    color-mix(in srgb, var(--achievement-gold) 22%, var(--panel)),
+    color-mix(in srgb, var(--achievement-gold) 45%, var(--panel))
+  );
+  box-shadow:
+    inset 0 0 0 3px var(--achievement-gold),
+    inset 0 0 0 6px
+      color-mix(in srgb, var(--achievement-gold) 30%, var(--panel));
+  animation: achievement-medal-in 700ms cubic-bezier(0.3, 1.6, 0.5, 1) 160ms
+    both;
+}
+.achievement-medal-emoji {
+  font-size: 28px;
+  line-height: 1;
+}
+.achievement-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.achievement-kicker {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--achievement-gold) 70%, var(--ink));
+}
+.achievement-title {
+  font-family: var(--font-serif);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.achievement-desc {
+  font-size: 13px;
+  color: var(--muted);
+}
+.achievement-close {
+  all: unset;
+  display: grid;
+  place-items: center;
+  align-self: flex-start;
+  width: 24px;
+  height: 24px;
+  margin: var(--space-2) var(--space-2) 0 0;
+  border-radius: var(--radius-sm);
+  color: var(--faint);
+  cursor: pointer;
+}
+.achievement-close:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.achievement-close:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+
+@keyframes achievement-drop {
+  from {
+    transform: translate(-50%, calc(-100% - var(--space-6)));
+    opacity: 0;
+  }
+  to {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+}
+@keyframes achievement-rise {
+  from {
+    transform: translate(-50%, 0);
+    opacity: 1;
+  }
+  to {
+    transform: translate(-50%, calc(-100% - var(--space-6)));
+    opacity: 0;
+  }
+}
+@keyframes achievement-glint {
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes achievement-medal-in {
+  from {
+    transform: scale(0.3) rotate(-25deg);
+  }
+  to {
+    transform: scale(1) rotate(0);
+  }
+}
+@keyframes achievement-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes achievement-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .achievement-banner {
+    animation: achievement-fade-in 200ms ease-out both;
+  }
+  .achievement-banner.is-leaving {
+    animation: achievement-fade-out 200ms ease-in both;
+  }
+  .achievement-banner::after,
+  .achievement-medal {
+    animation: none;
+  }
+}
+
+/* --- Achievements page --- */
+.achievement-summary {
+  margin-bottom: var(--space-6);
+}
+.achievement-meter {
+  height: 8px;
+  margin-top: var(--space-3);
+  border-radius: var(--radius-pill);
+  background: var(--hover-soft);
+  overflow: hidden;
+}
+.achievement-meter > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--accent), var(--warn-mark));
+}
+.achievement-section + .achievement-section {
+  margin-top: var(--space-6);
+}
+.achievement-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-serif);
+  font-size: 18px;
+  font-weight: 600;
+}
+.achievement-section-head small {
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.achievement-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.achievement-card {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  gap: var(--space-3);
+  align-items: flex-start;
+  width: 100%;
+  height: 100%;
+  padding: var(--space-3) var(--space-4);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-card);
+}
+button.achievement-card {
+  cursor: pointer;
+}
+button.achievement-card:hover {
+  border-color: color-mix(in srgb, var(--warn-mark) 55%, var(--border-strong));
+}
+button.achievement-card:focus-visible {
+  box-shadow: 0 0 0 2px var(--focus-ring);
+}
+.achievement-card .achievement-medal {
+  width: 44px;
+  height: 44px;
+  animation: none;
+}
+.achievement-card .achievement-medal-emoji {
+  font-size: 22px;
+}
+.achievement-card.is-locked {
+  background: var(--panel-alt);
+  box-shadow: none;
+}
+.achievement-card.is-locked .achievement-medal {
+  background: var(--hover-soft);
+  box-shadow: inset 0 0 0 2px var(--border-strong);
+}
+.achievement-card.is-locked .achievement-medal-emoji {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
+.achievement-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.achievement-card-title {
+  font-weight: 600;
+}
+.achievement-card.is-locked .achievement-card-title {
+  color: var(--muted);
+}
+.achievement-card-desc {
+  font-size: 13px;
+  color: var(--muted);
+}
+.achievement-card-meta {
+  margin-top: var(--space-1);
+  font-size: 12px;
+  color: var(--faint);
+}
+.achievement-card.is-unlocked .achievement-card-meta {
+  color: color-mix(in srgb, var(--warn-mark) 70%, var(--ink));
+}
+.achievement-card .achievement-meter {
+  height: 5px;
+  margin-top: var(--space-2);
+}

@@ -351,6 +351,7 @@ export function buildApi(deps: ApiDeps): Router {
 
   /* ------------------------------- history ------------------------------ */
   r.get("/api/history", (c) => store.history(historyFilter(c.query)));
+  r.get("/api/achievements", () => store.achievements());
   r.post("/api/history/:id/undo", (c) => {
     store.undoHistory(c.params.id);
     return undefined;

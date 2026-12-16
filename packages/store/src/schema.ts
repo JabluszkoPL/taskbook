@@ -192,11 +192,35 @@ ALTER TABLE attachments ADD COLUMN status TEXT NOT NULL DEFAULT '';
 ALTER TABLE attachments ADD COLUMN status_updated_at TEXT;
 `;
 
+/**
+ * Achievements: every task's first completion by the user or an AI assistant
+ * (kept forever, unlike history), and the badges unlocked from them.
+ */
+const V5 = `
+CREATE TABLE completion_log (
+  task_id    TEXT PRIMARY KEY,
+  at         TEXT NOT NULL,
+  day        TEXT NOT NULL,
+  minutes    INTEGER NOT NULL,
+  project_id TEXT,
+  actor      TEXT NOT NULL,
+  recurring  INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_completion_log_day ON completion_log(day);
+
+CREATE TABLE achievements (
+  id          TEXT PRIMARY KEY,
+  unlocked_at TEXT NOT NULL,
+  task_id     TEXT
+);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
   { version: 3, name: "task drafts", up: V3 },
   { version: 4, name: "jira attachment status", up: V4 },
+  { version: 5, name: "achievements", up: V5 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

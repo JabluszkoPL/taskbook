@@ -7,6 +7,7 @@
  * The clock and id factory are injectable so tests can pin "today".
  */
 import type {
+  AchievementList,
   AddPeopleRequest,
   ApplyTemplateRequest,
   ApplyTemplateResponse,
@@ -66,6 +67,11 @@ import {
   type TaskSort,
   type Template,
 } from "@taskbook/core";
+import {
+  achievementList,
+  backfillCompletionLog,
+  recordCompletions,
+} from "./achievements";
 import { exportBackup, restoreBackup } from "./backup";
 import {
   badRequest,
@@ -157,6 +163,7 @@ export class Store {
     this.clock = options.now ?? (() => new Date());
     this.makeId = options.newId ?? (() => globalThis.crypto.randomUUID());
     this.schemaVersion = migrate(db);
+    backfillCompletionLog(db);
     this.seed();
     this.fillMissingDueDates();
     this.pruneHistory();
@@ -269,7 +276,13 @@ export class Store {
   /** Run a write in one transaction; tell listeners after it commits. */
   mutate<T>(actor: Actor, fn: (tx: Tx) => T): T {
     const { tx, changes } = this.tx(actor);
-    const result = this.db.transaction(() => fn(tx));
+    const result = this.db.transaction(() => {
+      const r = fn(tx);
+      // Badges come with the completions that earn them, same transaction.
+      if (changes.completedTaskIds.size)
+        changes.unlocked = recordCompletions(tx, changes.completedTaskIds);
+      return r;
+    });
     this.emit(changes, tx.nowIso);
     return result;
   }
@@ -301,6 +314,7 @@ export class Store {
     };
     const completed = this.completedViews(changes.completedTaskIds);
     if (completed.length) event.completed = completed;
+    if (changes.unlocked.length) event.achievements = changes.unlocked;
     for (const l of this.listeners) {
       try {
         l(event);
@@ -339,6 +353,11 @@ export class Store {
       settings: this.settings(),
       unreadNotifications: unreadCount(this.db),
     };
+  }
+
+  /** Every badge with its state and the totals behind them. */
+  achievements(): AchievementList {
+    return achievementList(this.db, this.today());
   }
 
   inbox(): Project {

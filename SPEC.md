@@ -142,7 +142,7 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   person, status, has due, text search; sort), Projects (cards with counts and
   next deadline), Project page, People (person page = their open tasks),
   Templates, History (global activity feed, filter by project / date),
-  Notifications, Settings.
+  Achievements, Notifications, Settings.
 - **Project page**: header (emoji, name, status, links and Slack attachments
   as chips, description), tabs **List** (grouped by stage, drag to reorder and
   to move between stages, collapse stages, done items hidden behind "Show
@@ -197,6 +197,28 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   copies of any game's). The overlay never takes focus or clicks, and its
   banner hides while a dialog is open. With reduced motion only the banner
   shows.
+- **Achievements**: badges unlocked by finishing tasks in certain ways
+  (core `achievements.ts` holds the catalog and rules): milestones (1, 10,
+  50, 100, 500, 1000 tasks), big days (10 or 20 in a day, 4 projects in a
+  day, 5 at once, everything due cleared, 5 on a Friday), streaks (3, 7, 14,
+  30 days in a row), around the clock in Europe/Warsaw time (Night Owl
+  22:00-02:00, Early Bird 02:00-06:00, weekends, the lunch hour, and two
+  secret minutes shown as "???" until earned), and style points (done within
+  5 minutes of adding, a week early, two weeks late, 60+ days old, all of 3+
+  subtasks, 3+ people, the last task of a 5+ task stage, the Inbox emptied,
+  25 repeats, one done by the AI assistant). The store judges them in the
+  transaction that marks tasks done (actor `user` or `mcp`) from a
+  completion log of each task's first completion, kept forever; history's
+  14 days fill it once on upgrade. Unlocks are never taken back; backups
+  carry them and a restore adds them. A new badge drops a banner in from the
+  top of the window with confetti (the celebration engine; the Loot drop
+  sound when celebration sound is on), one after another when several come
+  at once, after a milestone celebration playing at the same time, and only
+  in the window that made the completion (every window, for an MCP one); a
+  hidden window keeps them until it is shown. Clicking the banner opens the
+  **Achievements** view (sidebar, palette): totals, streaks and every badge
+  by group, locked ones greyed with progress; clicking an unlocked one plays
+  its banner again. With reduced motion the banner only fades.
 - **Notifications**: the host's scheduler ticks every 30 s: fires `due` at the
   due datetime (default 09:00), `reminder` at the reminder time, and a daily
   digest at a configurable time (default 09:00, weekdays) listing overdue +

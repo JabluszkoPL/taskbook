@@ -126,6 +126,8 @@ let prev: DoneToday | null = null;
 /** Completions this window sent (or saw from the MCP) not yet celebrated. */
 let marks: Mark[] = [];
 let lastId = 0;
+/** When this window last sent a completion (achievements look at it). */
+let lastLocalAt = Number.NEGATIVE_INFINITY;
 const listeners = new Set<() => void>();
 
 function set(next: Celebration | null): void {
@@ -168,6 +170,7 @@ export const celebrate = {
     // Old marks go here too: a count that never crosses would keep them.
     freshMark();
     const mark: Mark = { at: performance.now() };
+    lastLocalAt = mark.at;
     marks = [...marks, mark];
     return () => {
       marks = marks.filter((m) => m !== mark);
@@ -267,8 +270,18 @@ export const celebrate = {
     return current;
   },
 
+  /**
+   * Whether this window sent a completion in the last MARK_MS. Unlike the
+   * marks, a celebration does not use it up: achievements earned by the
+   * same click announce here too.
+   */
+  completedHereRecently(): boolean {
+    return performance.now() - lastLocalAt <= MARK_MS;
+  },
+
   /** Tests: drop everything, the last count and the mark included. */
   reset(): void {
+    lastLocalAt = Number.NEGATIVE_INFINITY;
     queue = [];
     marks = [];
     prev = null;

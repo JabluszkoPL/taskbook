@@ -21,6 +21,7 @@ export const ALL_ENTITIES: ChangeEntity[] = [
   "history",
   "notifications",
   "settings",
+  "achievements",
 ];
 
 type InvalidateListener = (entities: ReadonlySet<ChangeEntity>) => void;

@@ -10,6 +10,7 @@
  */
 import type { ChangeEntity } from "@taskbook/contracts";
 import type {
+  AchievementUnlock,
   Actor,
   HistoryEntity,
   HistoryKind,
@@ -78,6 +79,8 @@ export interface ChangeSet {
   projectIds: Set<ID>;
   /** Tasks marked done (a `task_completed` event), for ChangeEvent.completed. */
   completedTaskIds: Set<ID>;
+  /** Badges the change unlocked, for ChangeEvent.achievements. */
+  unlocked: AchievementUnlock[];
 }
 
 export function createTx(
@@ -93,6 +96,7 @@ export function createTx(
     taskIds: new Set(),
     projectIds: new Set(),
     completedTaskIds: new Set(),
+    unlocked: [],
   };
   const nowIso = now.toISOString();
   const tx: Tx = {

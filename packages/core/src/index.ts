@@ -18,3 +18,4 @@ export * from "./templates";
 export * from "./history";
 export * from "./importer";
 export * from "./agenda";
+export * from "./achievements";

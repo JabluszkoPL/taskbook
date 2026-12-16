@@ -3,6 +3,12 @@
  * replacing everything (in one transaction, so a bad file changes nothing).
  */
 import {
+  insertUnlock,
+  listCompletions,
+  listUnlocks,
+  logCompletion,
+} from "./achievements";
+import {
   BACKUP_FORMAT,
   BACKUP_VERSION,
   checkBackup,
@@ -76,6 +82,8 @@ export function exportBackup(
       notificationFromRow,
     ),
     settings: readSettings(db),
+    achievements: listUnlocks(db),
+    completions: listCompletions(db),
   };
   return {
     format: BACKUP_FORMAT,
@@ -228,6 +236,10 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
       }
       writeSettings(db, next);
     }
+    // Badges and the completion log are not replaced but added to: a
+    // restore never takes back what was earned.
+    for (const c of d.completions ?? []) logCompletion(db, c);
+    for (const u of d.achievements ?? []) insertUnlock(db, u);
   } catch (err) {
     throw badRequest(`Backup could not be restored: ${(err as Error).message}`);
   }
@@ -256,6 +268,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     "templates",
     "notifications",
     "settings",
+    "achievements",
   ] as const)
     tx.touch(e);
   return counts;

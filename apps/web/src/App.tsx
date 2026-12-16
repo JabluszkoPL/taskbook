@@ -6,6 +6,7 @@ import { ConfirmProvider } from "./components/ui/ConfirmDialog";
 import { ToastHost, ToastProvider } from "./components/ui/Toast";
 import { AppDataProvider } from "./lib/appData";
 import { SelectionProvider } from "./lib/selection";
+import { AchievementsPage } from "./routes/AchievementsPage";
 import { AllTasksPage } from "./routes/AllTasksPage";
 import { HistoryPage } from "./routes/HistoryPage";
 import { PeoplePage, PersonPage } from "./routes/PeoplePage";
@@ -32,6 +33,7 @@ export function AppRoutes() {
         <Route path="templates" element={<TemplatesPage />} />
         <Route path="templates/:id" element={<TemplatePage />} />
         <Route path="history" element={<HistoryPage />} />
+        <Route path="achievements" element={<AchievementsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/:section" element={<SettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
