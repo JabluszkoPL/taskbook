@@ -1237,28 +1237,35 @@ describe("settings and notifications", () => {
     ).toThrow(/token/);
   });
 
-  it("counts done tasks down 5 s, subtly, unless told otherwise", () => {
+  it("counts done tasks down 5 s, hides them over 2 s, subtly, unless told otherwise", () => {
     expect(store.settings().doneTasks).toEqual({
       mode: "countdown",
       seconds: 5,
+      hideSeconds: 2,
       highlight: "subtle",
     });
     store.updateSettings({ doneTasks: { seconds: 12 } });
+    store.updateSettings({ doneTasks: { seconds: 0.5, hideSeconds: 0 } });
     store.updateSettings({
-      doneTasks: { mode: "untilTomorrow", highlight: "strong" },
+      doneTasks: { mode: "untilTomorrow", highlight: "strong", seconds: 12 },
     });
     expect(store.settings().doneTasks).toEqual({
       mode: "untilTomorrow",
       seconds: 12,
+      hideSeconds: 0,
       highlight: "strong",
     });
     expect(() =>
       store.updateSettings({ doneTasks: { mode: "forever" } } as never),
     ).toThrow(/doneTasks.mode must be countdown or untilTomorrow/);
-    for (const seconds of [0, 61, 2.5, "5"])
+    for (const seconds of [0, 61, 0.3, "5"])
       expect(() =>
         store.updateSettings({ doneTasks: { seconds } } as never),
-      ).toThrow(/doneTasks.seconds must be a whole number from 1 to 60/);
+      ).toThrow(/doneTasks.seconds must be from 0.5 to 60, in steps of 0.5/);
+    for (const hideSeconds of [3, -1, "1"])
+      expect(() =>
+        store.updateSettings({ doneTasks: { hideSeconds } } as never),
+      ).toThrow(/doneTasks.hideSeconds must be one of 0, 0.5, 1, 2/);
     expect(() =>
       store.updateSettings({ doneTasks: { highlight: "loud" } } as never),
     ).toThrow(/doneTasks.highlight must be subtle, medium or strong/);

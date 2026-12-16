@@ -9,6 +9,7 @@ import type {
   DoneTasksSettings,
   NotificationSettings,
 } from "@taskbook/core";
+import { DONE_HIDE_SECONDS, DONE_SECONDS_CHOICES } from "@taskbook/core";
 import { api } from "../lib/api";
 import { useAppData } from "../lib/appData";
 import {
@@ -178,7 +179,9 @@ function GeneralSection() {
   );
 }
 
-const COUNTDOWN_SECONDS = [3, 5, 10, 20, 30];
+/** "0.5 s" / "1 second" style labels for the done-task timings. */
+const shortSeconds = (n: number) => `${n} s`;
+const longSeconds = (n: number) => `${n} ${n === 1 ? "second" : "seconds"}`;
 
 /** What a list does with a task marked done there (lib/lingering.ts). */
 function DoneTasksRows() {
@@ -196,7 +199,7 @@ function DoneTasksRows() {
           <p className="settings-hint">
             {kept
               ? "A task you mark done stays in its list, checked, until midnight."
-              : `A task you mark done stays in its list for ${done.seconds} s, with a countdown, then slides away.`}
+              : `A task you mark done stays in its list for ${shortSeconds(done.seconds)}, with a countdown, then ${done.hideSeconds > 0 ? `slides away over ${shortSeconds(done.hideSeconds)}` : "disappears at once"}.`}
           </p>
         }
       >
@@ -214,11 +217,11 @@ function DoneTasksRows() {
       <SettingsRow
         label="Countdown"
         hint={
-          kept && (
-            <p className="settings-hint">
-              Choose Hide after a countdown to set it.
-            </p>
-          )
+          <p className="settings-hint">
+            {kept
+              ? "Choose Hide after a countdown to set it."
+              : `How long a done task stays before it hides: now ${longSeconds(done.seconds)}.`}
+          </p>
         }
       >
         <Segmented<string>
@@ -226,10 +229,35 @@ function DoneTasksRows() {
           size="sm"
           value={String(done.seconds)}
           onChange={(v) => patch({ seconds: Number(v) })}
-          options={COUNTDOWN_SECONDS.map((n) => ({
+          options={DONE_SECONDS_CHOICES.map((n) => ({
             value: String(n),
-            label: `${n} s`,
-            ariaLabel: `${n} seconds`,
+            label: shortSeconds(n),
+            ariaLabel: longSeconds(n),
+            disabled: kept,
+          }))}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Hide animation"
+        hint={
+          <p className="settings-hint">
+            {kept
+              ? "Choose Hide after a countdown to set it."
+              : done.hideSeconds > 0
+                ? `How long the row takes to slide away: now ${longSeconds(done.hideSeconds)}.`
+                : "How long the row takes to slide away: now instant, it just disappears."}
+          </p>
+        }
+      >
+        <Segmented<string>
+          label="Hide animation"
+          size="sm"
+          value={String(done.hideSeconds)}
+          onChange={(v) => patch({ hideSeconds: Number(v) })}
+          options={DONE_HIDE_SECONDS.map((n) => ({
+            value: String(n),
+            label: n === 0 ? "Instant" : shortSeconds(n),
+            ariaLabel: n === 0 ? "Instant" : `Hide over ${longSeconds(n)}`,
             disabled: kept,
           }))}
         />

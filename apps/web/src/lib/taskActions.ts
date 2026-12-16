@@ -61,7 +61,7 @@ export function useTaskActions() {
   const toast = useToast();
   const confirm = useConfirm();
   const { today, settings } = useAppData();
-  const { mode, seconds } = settings.doneTasks;
+  const { mode, seconds, hideSeconds } = settings.doneTasks;
   return useMemo(() => {
     const run = async <T>(p: Promise<T>, ok?: string): Promise<T | null> => {
       try {
@@ -76,7 +76,7 @@ export function useTaskActions() {
     /** A task just marked done here stays in its lists for a while. */
     const linger = (task: TaskView | null) => {
       if (task?.status === "done")
-        lingering.add(task, { mode, seconds }, today);
+        lingering.add(task, { mode, seconds, hideSeconds }, today);
       return task;
     };
     /** Reopened here: a lingering row stays put, now as an open task. */
@@ -136,5 +136,5 @@ export function useTaskActions() {
         return (await run(api.deleteTask(task.id), "Task deleted")) !== null;
       },
     };
-  }, [toast, confirm, today, mode, seconds]);
+  }, [toast, confirm, today, mode, seconds, hideSeconds]);
 }

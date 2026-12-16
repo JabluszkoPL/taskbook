@@ -8,6 +8,7 @@ import type { SettingsPatch } from "@taskbook/contracts";
 import {
   CELEBRATION_VOLUMES,
   DEFAULT_SETTINGS,
+  DONE_HIDE_SECONDS,
   DONE_HIGHLIGHTS,
   DONE_SECONDS_MAX,
   DONE_SECONDS_MIN,
@@ -90,14 +91,21 @@ export function applySettingsPatch(
             next.doneTasks.mode = v as DoneTasksMode;
           } else if (k === "seconds") {
             if (
-              !Number.isInteger(v) ||
-              (v as number) < DONE_SECONDS_MIN ||
-              (v as number) > DONE_SECONDS_MAX
+              typeof v !== "number" ||
+              !Number.isInteger(v * 2) ||
+              v < DONE_SECONDS_MIN ||
+              v > DONE_SECONDS_MAX
             )
               throw badRequest(
-                `doneTasks.seconds must be a whole number from ${DONE_SECONDS_MIN} to ${DONE_SECONDS_MAX}.`,
+                `doneTasks.seconds must be from ${DONE_SECONDS_MIN} to ${DONE_SECONDS_MAX}, in steps of 0.5.`,
               );
-            next.doneTasks.seconds = v as number;
+            next.doneTasks.seconds = v;
+          } else if (k === "hideSeconds") {
+            if (!DONE_HIDE_SECONDS.includes(v as number))
+              throw badRequest(
+                `doneTasks.hideSeconds must be one of ${DONE_HIDE_SECONDS.join(", ")}.`,
+              );
+            next.doneTasks.hideSeconds = v as number;
           } else if (k === "highlight") {
             if (!DONE_HIGHLIGHTS.includes(v as DoneHighlight))
               throw badRequest(

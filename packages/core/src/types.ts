@@ -348,14 +348,20 @@ export const DONE_HIGHLIGHTS: readonly DoneHighlight[] = [
   "strong",
 ];
 
-/** The countdown a done row may get, in whole seconds. */
-export const DONE_SECONDS_MIN = 1;
+/** The countdown a done row may get, in seconds, in steps of half a second. */
+export const DONE_SECONDS_MIN = 0.5;
 export const DONE_SECONDS_MAX = 60;
+/** The countdowns Settings offers, longest first. */
+export const DONE_SECONDS_CHOICES: readonly number[] = [10, 5, 2, 1, 0.5];
+/** How long a done row takes to slide away, in seconds; 0 = at once. */
+export const DONE_HIDE_SECONDS: readonly number[] = [0, 0.5, 1, 2];
 
 export interface DoneTasksSettings {
   mode: DoneTasksMode;
-  /** `countdown`: how long the row stays before it collapses. */
+  /** `countdown`: how long the row stays before it hides. */
   seconds: number;
+  /** `countdown`: how long hiding (the row collapsing) takes; 0 = instant. */
+  hideSeconds: number;
   highlight: DoneHighlight;
 }
 
@@ -395,7 +401,12 @@ export const DEFAULT_SETTINGS: Settings = {
   },
   openAtLogin: false,
   mcp: { enabled: true, allowWrites: true },
-  doneTasks: { mode: "countdown", seconds: 5, highlight: "subtle" },
+  doneTasks: {
+    mode: "countdown",
+    seconds: 5,
+    hideSeconds: 2,
+    highlight: "subtle",
+  },
   celebrations: { enabled: true, sound: false, volume: "medium" },
 };
 

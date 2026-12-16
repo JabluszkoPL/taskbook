@@ -32,6 +32,7 @@ describe("lingering", () => {
       phase: "counting",
       endsAt: start + LINGER_MS,
       durationMs: LINGER_MS,
+      leaveMs: LEAVE_MS,
       day: DAY,
     });
     vi.advanceTimersByTime(LINGER_MS - 1);
@@ -43,6 +44,27 @@ describe("lingering", () => {
     });
     vi.advanceTimersByTime(LEAVE_MS - 1);
     expect(lingering.get("b")?.phase).toBe("leaving");
+    vi.advanceTimersByTime(1);
+    expect(lingering.get("b")).toBeUndefined();
+  });
+
+  it("collapses over the set hide time, or drops the row at once", () => {
+    lingering.add(
+      DONE_B,
+      { ...COUNTDOWN, seconds: 0.5, hideSeconds: 0.5 },
+      DAY,
+    );
+    vi.advanceTimersByTime(500);
+    expect(lingering.get("b")).toMatchObject({
+      phase: "leaving",
+      leaveMs: 500,
+    });
+    vi.advanceTimersByTime(500);
+    expect(lingering.get("b")).toBeUndefined();
+
+    lingering.add(DONE_B, { ...COUNTDOWN, seconds: 1, hideSeconds: 0 }, DAY);
+    vi.advanceTimersByTime(999);
+    expect(lingering.get("b")?.phase).toBe("counting");
     vi.advanceTimersByTime(1);
     expect(lingering.get("b")).toBeUndefined();
   });
@@ -110,6 +132,7 @@ describe("mergeLingering", () => {
     phase: "counting",
     endsAt: 0,
     durationMs: 5000,
+    leaveMs: LEAVE_MS,
     day: DAY,
   });
 

@@ -265,7 +265,12 @@ describe("a done row on Today", () => {
   it("uses the countdown and highlight set in Settings", async () => {
     const { user } = completing({
       ...DEFAULT_SETTINGS,
-      doneTasks: { mode: "countdown", seconds: 20, highlight: "strong" },
+      doneTasks: {
+        mode: "countdown",
+        seconds: 20,
+        hideSeconds: 1,
+        highlight: "strong",
+      },
     });
     await user.click(
       await screen.findByRole("checkbox", {
@@ -283,6 +288,11 @@ describe("a done row on Today", () => {
     expect(within(row).getByRole("timer")).toHaveTextContent("1s");
     act(() => vi.advanceTimersByTime(1000));
     expect(row).toHaveClass("leaving");
+    expect(row.style.getPropertyValue("--leave-ms")).toBe("1000ms");
+    act(() => vi.advanceTimersByTime(1000));
+    expect(
+      screen.queryByRole("listitem", { name: "Vendor env setup" }),
+    ).toBeNull();
   });
 
   it("keeps the done row until tomorrow when the setting says so", async () => {

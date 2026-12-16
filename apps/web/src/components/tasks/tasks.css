@@ -1008,7 +1008,8 @@ textarea.title-input.closed {
 /* --- completing: the check pops, sparkles fly, the row lingers ---
    Timings match BURST_MS (bits.tsx), the countdown (set inline on the bar,
    from Settings) and LEAVE_MS (lib/lingering.ts): the row counts down under
-   a highlight that shrinks right to left, then collapses upward over 2 s. */
+   a highlight that shrinks right to left, then collapses upward over the
+   hide time from Settings (--leave-ms on the row, 2 s by default). */
 .task-check {
   position: relative;
 }
@@ -1090,7 +1091,8 @@ textarea.title-input.closed {
   overflow: hidden;
   min-height: 0;
   pointer-events: none;
-  animation: row-collapse 2000ms cubic-bezier(0.45, 0, 0.55, 1) forwards;
+  animation: row-collapse var(--leave-ms, 2000ms) cubic-bezier(0.45, 0, 0.55, 1)
+    forwards;
 }
 .task-row.leaving + .task-row {
   border-top-color: transparent;
@@ -1184,6 +1186,6 @@ textarea.title-input.closed {
   }
   /* No collapse: the row fades where it is, then the list closes up. */
   .task-row.leaving {
-    animation: row-fade 2000ms linear forwards;
+    animation: row-fade var(--leave-ms, 2000ms) linear forwards;
   }
 }

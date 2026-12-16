@@ -5,7 +5,8 @@
  *
  * - `countdown` (default): the row counts down the set seconds (5 unless
  *   changed) from the moment it was marked done, with a shrinking highlight
- *   and the seconds left, then collapses over LEAVE_MS and is gone. Hovering does not pause it: the
+ *   and the seconds left, then collapses over the set hide time (LEAVE_MS
+ *   unless changed; 0 = gone at once) and is gone. Hovering does not pause it: the
  *   pointer is on the row right after the click.
  * - `untilTomorrow`: the row stays until the app's day changes.
  *
@@ -17,13 +18,14 @@ import type { TaskView } from "@taskbook/contracts";
 import type { DoneTasksSettings, ID, IsoDate } from "@taskbook/core";
 import { useAppData } from "./appData";
 
+/** How long a row takes to collapse unless Settings say otherwise. */
 export const LEAVE_MS = 2_000;
 export const REOPENED_MS = 5_000;
 
 export type LingerPhase =
   /** Done, counting down to `endsAt`. */
   | "counting"
-  /** Collapsing: removed LEAVE_MS later. */
+  /** Collapsing: removed `leaveMs` later. */
   | "leaving"
   /** Done, kept until the day changes. */
   | "kept"
@@ -38,6 +40,8 @@ export interface Lingering {
   endsAt: number | null;
   /** `counting`: the whole countdown, in ms. */
   durationMs: number;
+  /** How long collapsing takes, in ms; 0 = the row goes at once. */
+  leaveMs: number;
   /** The app's day it was marked done on. */
   day: IsoDate;
 }
@@ -77,18 +81,22 @@ function after(id: ID, ms: number, fn: () => void): void {
 function leave(id: ID): void {
   const e = entries.get(id);
   if (!e || e.phase !== "counting") return;
+  if (e.leaveMs <= 0) return forget(id);
   put(id, { ...e, phase: "leaving", endsAt: null });
-  after(id, LEAVE_MS, () => forget(id));
+  after(id, e.leaveMs, () => forget(id));
 }
 
 export const lingering = {
   /** A task this page just marked done: keep it in its lists for a while. */
   add(
     task: TaskView,
-    done: Pick<DoneTasksSettings, "mode" | "seconds">,
+    done: Pick<DoneTasksSettings, "mode" | "seconds"> &
+      Partial<Pick<DoneTasksSettings, "hideSeconds">>,
     today: IsoDate,
   ): void {
     const durationMs = done.seconds * 1000;
+    const leaveMs =
+      done.hideSeconds === undefined ? LEAVE_MS : done.hideSeconds * 1000;
     if (done.mode === "untilTomorrow") {
       clearTimer(task.id);
       put(task.id, {
@@ -96,6 +104,7 @@ export const lingering = {
         phase: "kept",
         endsAt: null,
         durationMs,
+        leaveMs,
         day: today,
       });
       return;
@@ -105,6 +114,7 @@ export const lingering = {
       phase: "counting",
       endsAt: Date.now() + durationMs,
       durationMs,
+      leaveMs,
       day: today,
     });
     after(task.id, durationMs, () => leave(task.id));

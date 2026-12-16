@@ -151,8 +151,10 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   checked. By default (Settings -> General -> Done tasks: "Hide after a
   countdown") it shows a subtle highlight that shrinks right to left as a
   progress bar and the seconds left; after 5 s the row collapses upward over
-  2 s. Settings set the countdown (3, 5, 10, 20 or 30 s) and the highlight
-  (subtle, medium, strong). Hovering does not pause it; reopening the task
+  2 s. Settings set the countdown (10, 5, 2, 1 or 0.5 s), how long hiding
+  takes (instant, 0.5, 1 or 2 s) and the highlight (subtle, medium, strong),
+  and say the chosen times in words. An older stored countdown (3, 20 or
+  30 s) keeps working until changed. Hovering does not pause it; reopening the task
   keeps the row as an open task. "Keep until tomorrow" keeps such rows until
   the day changes (midnight).
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,

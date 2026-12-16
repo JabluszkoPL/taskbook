@@ -189,7 +189,10 @@ export function TaskRow({
       onKeyDown={onKeyDown}
       style={
         leaving
-          ? ({ "--row-h": `${collapseFrom}px` } as CSSProperties)
+          ? ({
+              "--row-h": `${collapseFrom}px`,
+              "--leave-ms": `${linger?.leaveMs ?? 2000}ms`,
+            } as CSSProperties)
           : undefined
       }
       {...dragProps}
