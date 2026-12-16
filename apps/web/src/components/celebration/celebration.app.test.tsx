@@ -297,6 +297,69 @@ describe("celebration: marking tasks done", () => {
   });
 });
 
+describe("celebration: an AI assistant marking tasks done (MCP)", () => {
+  const FIFTH = task({ id: "t5", title: "Send the invoice", dueDate: TODAY });
+
+  /** The host's event for an MCP completion, naming the task done. */
+  function doneByAssistant(t: ReturnType<typeof task>): void {
+    act(() =>
+      dispatchLiveEvent({
+        type: "change",
+        actor: "mcp",
+        entities: ["history", "tasks"],
+        taskIds: [t.id],
+        projectIds: [],
+        completed: [{ ...t, status: "done" }],
+        at: "",
+      }),
+    );
+  }
+
+  it("shows it like a click: the row stays checked, a toast, the 5th celebrates", async () => {
+    const host = counting(4, {});
+    let open = [FIFTH];
+    renderApp("/", {
+      ...host.routes,
+      "GET /api/agenda": (req, params) => agenda(open)(req, params),
+    });
+    await screen.findByRole("checkbox", {
+      name: 'Mark "Send the invoice" done',
+    });
+
+    // The host has it done (and off the agenda) before the event goes out.
+    host.set(5);
+    open = [];
+    doneByAssistant(FIFTH);
+
+    expect(
+      await screen.findByText('Done by your AI assistant: "Send the invoice"'),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("5 tasks done today")).toBeInTheDocument();
+    expect(celebrate.current()).toMatchObject({ count: 5, preview: false });
+    // The row stayed after the refetch, now checked, counting down.
+    const box = await screen.findByRole("checkbox", {
+      name: 'Reopen "Send the invoice"',
+    });
+    expect(box).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("does not celebrate when the count crosses nothing", async () => {
+    const host = counting(1, {});
+    renderApp("/", {
+      ...host.routes,
+      "GET /api/agenda": agenda([FIFTH]),
+    });
+    await screen.findByText("Send the invoice");
+    host.set(2);
+    doneByAssistant(FIFTH);
+    expect(
+      await screen.findByText('Done by your AI assistant: "Send the invoice"'),
+    ).toBeInTheDocument();
+    await arrivedLater();
+    expect(banner()).toBeNull();
+  });
+});
+
 describe("celebration: counts that jump by themselves", () => {
   const FIFTH = task({ id: "t5", title: "Send the invoice", dueDate: TODAY });
 

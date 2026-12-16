@@ -1748,7 +1748,7 @@ describe("done today", () => {
     expect(done()).toBe(5);
   });
 
-  it("ignores tasks created done, imports and other actors", () => {
+  it("ignores tasks created done and imports, and counts MCP once", () => {
     store.createTask({ title: "born done", status: "done" });
     expect(done()).toBe(0);
 
@@ -1758,16 +1758,34 @@ describe("done today", () => {
     expect(store.listTasks({ status: ["done"] })).toHaveLength(2);
     expect(done()).toBe(0);
 
+    // An AI assistant (MCP) finishing a task counts like the user.
     store.completeTask(add("by a model"), "mcp");
     store.updateTask(add("also by a model"), { status: "done" }, "mcp");
-    expect(done()).toBe(0);
+    expect(done()).toBe(2);
 
-    // The user finishing what a model reopened still counts, once.
+    // Done by a model, reopened, done by the user: still once.
     const shared = add("shared");
     store.completeTask(shared, "mcp");
     store.reopenTask(shared, "mcp");
     store.completeTask(shared);
-    expect(done()).toBe(1);
+    expect(done()).toBe(3);
+  });
+
+  it("tells listeners which tasks a change marked done", () => {
+    const seen: ChangeEvent[] = [];
+    store.onChange((e) => seen.push(e));
+    const a = add("a");
+    const b = add("b");
+    store.bulk({ ids: [a, b], action: "status", status: "done" }, "mcp");
+    expect(seen.at(-1)?.actor).toBe("mcp");
+    expect(
+      seen
+        .at(-1)
+        ?.completed?.map((t) => t.title)
+        .sort(),
+    ).toEqual(["a", "b"]);
+    store.updateTask(a, { title: "renamed" });
+    expect(seen.at(-1)?.completed).toBeUndefined();
   });
 
   it("starts again at Warsaw midnight", () => {

@@ -1,12 +1,15 @@
 /**
- * When to celebrate. The host counts the tasks the user finished today
- * (bootstrap `doneToday`); every 5th one earns a full-window celebration in
- * the window that made the completion, and nowhere else.
+ * When to celebrate. The host counts the tasks the user (or their AI
+ * assistant, over MCP) finished today (bootstrap `doneToday`); every 5th one
+ * earns a full-window celebration in the window that made the completion
+ * (every open window, for the MCP), and nowhere else.
  *
  * Two things must meet: the count crosses a multiple of 5 between two
- * bootstrap answers, and this window sent a completion in the last seconds
- * (the mark, set by lib/api.ts before its request leaves). So a first load,
- * a restore, the MCP or another window never start one here.
+ * bootstrap answers, and a completion was seen in the last seconds (the
+ * mark): one this window sent (set by lib/api.ts before its request
+ * leaves), or one an AI assistant made over MCP (set when the host's
+ * `change` event names it, so every open window joins in). So a first load,
+ * a restore or another window's click never start one here.
  *
  * Settings can preview the variants. A preview is only a demonstration: an
  * earned celebration replaces it, and each preview of "Play all" starts
@@ -120,7 +123,7 @@ let queue: Queued[] = [];
 /** The sound settings as last heard, for the previews in the queue. */
 let latest: SoundSettings = NO_SOUND;
 let prev: DoneToday | null = null;
-/** Completions this window sent and nothing has celebrated yet. */
+/** Completions this window sent (or saw from the MCP) not yet celebrated. */
 let marks: Mark[] = [];
 let lastId = 0;
 const listeners = new Set<() => void>();

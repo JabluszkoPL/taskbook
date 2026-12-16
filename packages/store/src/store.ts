@@ -297,12 +297,28 @@ export class Store {
       projectIds: [...changes.projectIds],
       at,
     };
+    const completed = this.completedViews(changes.completedTaskIds);
+    if (completed.length) event.completed = completed;
     for (const l of this.listeners) {
       try {
         l(event);
       } catch {
         // A listener's failure must not undo or block a committed change.
       }
+    }
+  }
+
+  /** The tasks a change marked done that are still done after it. */
+  private completedViews(ids: ReadonlySet<ID>): TaskView[] {
+    if (ids.size === 0) return [];
+    try {
+      const tasks = [...ids]
+        .map((id) => reads.getTask(this.db, id))
+        .filter((t): t is Task => t?.status === "done");
+      return reads.taskViews(this.db, tasks);
+    } catch {
+      // The broadcast must not fail a committed change.
+      return [];
     }
   }
 

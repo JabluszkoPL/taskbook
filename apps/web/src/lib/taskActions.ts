@@ -16,6 +16,7 @@ import {
 import { useConfirm } from "../components/ui/ConfirmDialog";
 import { useToast } from "../components/ui/Toast";
 import { api, errorMessage } from "./api";
+import { celebrate } from "./celebrate";
 import { useAppData } from "./appData";
 import { shortDate } from "./format";
 import { lingering } from "./lingering";
@@ -55,6 +56,20 @@ export function doneMessage(
   if (!task.recurrence || task.status !== "done") return undefined;
   const next = dueAfterCompletion(task.recurrence, task.dueDate, today);
   return `Done. Next one ${shortDate(next, today)}`;
+}
+
+/** What the page says when an AI assistant (over MCP) finished tasks. */
+export function assistantDoneMessage(
+  tasks: readonly TaskView[],
+  today: IsoDate,
+): string {
+  if (tasks.length !== 1)
+    return `${tasks.length} tasks done by your AI assistant`;
+  const task = tasks[0]!;
+  const next = doneMessage(task, today);
+  return `Done by your AI assistant: "${task.title}"${
+    next ? `. ${next.replace(/^Done\. /, "")}` : ""
+  }`;
 }
 
 export function useTaskActions() {
@@ -134,6 +149,20 @@ export function useTaskActions() {
         markDeletedHere([task.id]);
         lingering.forget(task.id);
         return (await run(api.deleteTask(task.id), "Task deleted")) !== null;
+      },
+      /**
+       * An AI assistant marked these done over MCP (the host's `change`
+       * event names them): show it as if they were ticked here. The rows
+       * stay with their countdown and their checks sparkle, a toast says
+       * so, and they count toward the next celebration. Called before the
+       * event's refetch lands, so the rows never drop out first.
+       */
+      doneByAssistant: (tasks: readonly TaskView[]) => {
+        const done = tasks.filter((t) => t.status === "done");
+        if (!done.length) return;
+        for (const t of done) linger(t);
+        celebrate.markLocalCompletion();
+        toast(assistantDoneMessage(done, today));
       },
     };
   }, [toast, confirm, today, mode, seconds, hideSeconds]);

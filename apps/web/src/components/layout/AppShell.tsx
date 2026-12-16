@@ -70,6 +70,9 @@ export function AppShell() {
     () =>
       onLiveEvent((event) => {
         if (event.type === "open_task") latest.current.openTask(event.taskId);
+        // An AI assistant finished tasks: show it like a click here.
+        if (event.type === "change" && event.actor === "mcp" && event.completed)
+          latest.current.act.doneByAssistant(event.completed);
         if (event.type === "notification") {
           showBrowserNotification(event.notification, (n) => {
             void api.markRead(n.id).catch(() => {});

@@ -475,17 +475,18 @@ export function queryHistory(
 }
 
 /**
- * How many tasks the user marked done on `day` (Europe/Warsaw), each once.
+ * How many tasks the user (or an AI assistant over MCP, on their behalf)
+ * marked done on `day` (Europe/Warsaw), each once.
  * Counted from history, not from the tasks table, so within a day it only
  * grows: reopening, cancelling or deleting a task afterwards does not lower
  * it, and completing the same task twice counts once. Tasks created already
- * done (an import) and completions by other actors do not count. A restore
+ * done (an import) and completions by the system do not count. A restore
  * replaces history, so the count then follows the backup's.
  */
 export function doneOn(db: SqliteDriver, day: IsoDate): number {
   const r = db.get<Row>(
     `SELECT COUNT(DISTINCT task_id) AS n FROM history
-      WHERE kind = 'task_completed' AND actor = 'user'
+      WHERE kind = 'task_completed' AND actor IN ('user', 'mcp')
         AND at >= ? AND at < ?`,
     [boundary(day, false), boundary(day, true)],
   );

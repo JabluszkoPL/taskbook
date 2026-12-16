@@ -230,7 +230,7 @@ describe("REST API", () => {
     expect(history.data.events[0].kind).toBe("task_deleted");
   });
 
-  it("counts the tasks the user finished today in bootstrap", async () => {
+  it("counts the tasks the user (or MCP) finished today in bootstrap", async () => {
     await start();
     const doneToday = async () =>
       (await api<Bootstrap>("GET", "/api/bootstrap")).data.doneToday;
@@ -261,14 +261,14 @@ describe("REST API", () => {
     await api("POST", `/api/tasks/${ids[0]}/complete`);
     expect(await doneToday()).toBe(4);
 
-    // A model's completion is not the user's.
+    // An AI assistant's completion (MCP) counts like the user's.
     await add("for a model");
     const viaMcp = await call("complete_task", { task: "for a model" });
     expect(viaMcp.json.result.isError).toBeFalsy();
     expect(
       (await api<TaskView[]>("GET", "/api/tasks?status=done")).data,
     ).toHaveLength(4);
-    expect(await doneToday()).toBe(4);
+    expect(await doneToday()).toBe(5);
 
     // 23:00 UTC is midnight in Warsaw: a new day starts at zero.
     clock = new Date("2026-12-14T23:00:00.000Z");
@@ -518,6 +518,23 @@ describe("live events (SSE)", () => {
     );
     expect(changes[1].taskIds).toEqual([taskId]);
     expect(seen.at(-1)).toEqual({ type: "open_task", taskId });
+  });
+
+  it("names the tasks an MCP completion marked done", async () => {
+    await start();
+    const id = (await api<TaskView>("POST", "/api/tasks", { title: "Ship it" }))
+      .data.id;
+    const seen = await events(
+      (s) => s.some((e) => e.type === "change" && e.actor === "mcp"),
+      () => call("complete_task", { task: id }),
+    );
+    const change = seen.find(
+      (e): e is Extract<LiveEvent, { type: "change" }> =>
+        e.type === "change" && e.actor === "mcp",
+    );
+    expect(change?.completed).toEqual([
+      expect.objectContaining({ id, title: "Ship it", status: "done" }),
+    ]);
   });
 
   it("sends settings with a settings change", async () => {

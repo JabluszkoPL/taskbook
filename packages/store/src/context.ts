@@ -76,6 +76,8 @@ export interface ChangeSet {
   entities: Set<ChangeEntity>;
   taskIds: Set<ID>;
   projectIds: Set<ID>;
+  /** Tasks marked done (a `task_completed` event), for ChangeEvent.completed. */
+  completedTaskIds: Set<ID>;
 }
 
 export function createTx(
@@ -90,6 +92,7 @@ export function createTx(
     entities: new Set(),
     taskIds: new Set(),
     projectIds: new Set(),
+    completedTaskIds: new Set(),
   };
   const nowIso = now.toISOString();
   const tx: Tx = {
@@ -117,6 +120,8 @@ export function createTx(
         ],
       );
       changes.entities.add("history");
+      const done = e.kind === "task_completed" && (e.taskId ?? e.entityId);
+      if (done) changes.completedTaskIds.add(done);
     },
     touch(entity, ids) {
       changes.entities.add(entity);

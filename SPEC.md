@@ -169,13 +169,15 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   window edges, a signature animation and a banner with the day's count. The
   host counts from history, each task once: subtasks count, reopening or
   deleting a task does not lower the count and completing it again does not
-  add; cancelled tasks, tasks created already done (import) and MCP
-  completions do not count. A backup restore replaces history, so the day's
+  add; cancelled tasks and tasks created already done (import) do not count.
+  A task an AI assistant marks done over MCP counts and shows like a click:
+  its row stays checked with the countdown, the check sparkles, and a toast
+  says "Done by your AI assistant". A backup restore replaces history, so the day's
   count becomes the backup's. A repeating task and its next occurrence are two
   tasks. A bulk that crosses one or more multiples of 5 celebrates once. A new
   day starts the count from zero, so its first completions can earn one too.
-  Only the window that made the completion celebrates, and only while it is
-  visible. Four variants rotate by day and milestone: Confetti cannons, Stage
+  Only the window that made the completion celebrates (every open window,
+  for an MCP completion), and only while it is visible. Four variants rotate by day and milestone: Confetti cannons, Stage
   clear, Loot drop, Fireworks finale, each with its own short sound
   synthesized in the page (no audio files; original tunes and pixel art, not
   copies of any game's). The overlay never takes focus or clicks, and its

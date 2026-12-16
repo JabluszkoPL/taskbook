@@ -8,6 +8,7 @@
  * replayed).
  */
 import type { Actor, ID, Notification, Settings } from "@taskbook/core";
+import type { TaskView } from "./views";
 
 /** What kind of data a change touched; the client refetches those. */
 export type ChangeEntity =
@@ -28,6 +29,12 @@ export interface ChangeEvent {
   taskIds: ID[];
   /** Projects whose content or header changed. */
   projectIds: ID[];
+  /**
+   * Tasks this change marked done, as they are now (left out when none). The
+   * page treats a completion by the MCP like a click: the row stays with its
+   * countdown, the check sparkles, and it counts toward celebrations.
+   */
+  completed?: TaskView[];
   at: string;
 }
 
