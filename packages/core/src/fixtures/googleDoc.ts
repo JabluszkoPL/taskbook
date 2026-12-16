@@ -4,7 +4,7 @@
  */
 export const GOOGLE_DOC_FIXTURE = String.raw`
 # **Recurring**
-☐ Refresh features status [huuugegames.atlassian.net](https://example.atlassian.net/wiki/x) 📅 2026-12-11
+☐ Refresh features status [acme.atlassian.net](https://example.atlassian.net/wiki/x) 📅 2026-12-11
 ☐ Weekly sync prep 📅 2027-01-15
 # **Alpha**
 ☑ Post on \#alpha-squad: first playable build 📅 2026-12-04

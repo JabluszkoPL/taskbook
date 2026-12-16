@@ -11,6 +11,7 @@ import {
   blockedByText,
   describeRecurrence,
   isClosed,
+  isConfluenceUrl,
   jiraStatusTone,
   waitingDays,
   warsawToday,
@@ -202,11 +203,30 @@ export function PeopleAvatars({ ids, max = 3 }: { ids: ID[]; max?: number }) {
 }
 
 export const ATTACHMENT_ICON: Record<AttachmentKind, IconName> = {
-  slack_channel: "hash",
-  slack_message: "message",
+  slack_channel: "slack",
+  slack_message: "slack",
   jira: "jira",
   link: "link",
 };
+
+/** A link to a Confluence page gets its own icon and name. */
+function attachmentLook(a: AttachmentData): {
+  icon: IconName;
+  kindLabel: string;
+  className: string;
+} {
+  if (a.kind === "link" && isConfluenceUrl(a.url))
+    return {
+      icon: "confluence",
+      kindLabel: "Confluence page",
+      className: "att-confluence",
+    };
+  return {
+    icon: ATTACHMENT_ICON[a.kind],
+    kindLabel: ATTACHMENT_KIND_LABEL[a.kind],
+    className: `att-${a.kind}`,
+  };
+}
 
 export const ATTACHMENT_KIND_LABEL: Record<AttachmentKind, string> = {
   slack_channel: "Slack channel",
@@ -287,17 +307,19 @@ export function AttachmentChip({
   onRemove?: () => void;
   onEditStatus?: () => void;
 }) {
-  const href = safeHref(attachmentHref(attachment));
+  const { settings } = useAppData();
+  const href = safeHref(attachmentHref(attachment, settings.jira.site));
   const label = attachmentLabel(attachment);
+  const look = attachmentLook(attachment);
   const body = (
     <>
-      <Icon name={ATTACHMENT_ICON[attachment.kind]} size={13} />
+      <Icon name={look.icon} size={13} />
       <span className="att-label">{label}</span>
     </>
   );
-  const title = `${ATTACHMENT_KIND_LABEL[attachment.kind]}: ${href || attachment.url || label}`;
+  const title = `${look.kindLabel}: ${href || attachment.url || label}`;
   return (
-    <span className={`att-chip att-${attachment.kind}`}>
+    <span className={`att-chip ${look.className}`}>
       {href ? (
         <a
           href={href}

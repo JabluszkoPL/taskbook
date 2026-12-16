@@ -118,18 +118,29 @@ export function JiraSection() {
             }))}
           />
         </SettingsRow>
-        <SettingsRow label="Jira site" htmlFor={`${id}-site`} stacked>
+        <SettingsRow
+          label="Jira site"
+          htmlFor={`${id}-site`}
+          stacked
+          hint={
+            <p className="settings-hint">
+              Where your tickets live. Bare keys like ABC-123 open here.
+            </p>
+          }
+        >
           <DraftInput
             id={`${id}-site`}
             type="url"
             value={jira.site}
             placeholder="https://acme.atlassian.net"
             validate={(v) =>
-              normalizeJiraSite(v)
+              !v.trim() || normalizeJiraSite(v)
                 ? null
                 : "The site is an https address, like https://acme.atlassian.net."
             }
-            onCommit={(v) => patch({ site: normalizeJiraSite(v) ?? v })}
+            onCommit={(v) =>
+              patch({ site: v.trim() ? (normalizeJiraSite(v) ?? v) : "" })
+            }
           />
         </SettingsRow>
         <SettingsRow

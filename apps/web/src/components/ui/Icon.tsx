@@ -190,7 +190,27 @@ const PATHS = {
     "M10 14 21 3",
     "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
   ],
-  jira: ["M12 2 2 12l10 10 10-10L12 2Z", "M12 8l-4 4 4 4 4-4-4-4Z"],
+  // Link icons: original glyphs that hint at each service, not its logo.
+  // Jira: three stacked corner chevrons.
+  jira: ["M13 3h8v8", "M9 7h8v8", "M5 11h8v8"],
+  // Slack: a pinwheel of four rounded bars, each with a dot.
+  slack: [
+    "M10 3v7",
+    "M14 21v-7",
+    "M3 14h7",
+    "M21 10h-7",
+    "M14.5 5.5h.01",
+    "M18.5 14.5h.01",
+    "M9.5 18.5h.01",
+    "M5.5 9.5h.01",
+  ],
+  // Confluence: a page with two waves.
+  confluence: [
+    "M6 3h8.5L19 7.5V21H6Z",
+    "M14 3v5h5",
+    "M8.5 12.5c1.17-1.33 2.33-1.33 3.5 0s2.33 1.33 3.5 0",
+    "M8.5 16.5c1.17-1.33 2.33-1.33 3.5 0s2.33 1.33 3.5 0",
+  ],
   plug: [
     "M12 22v-5",
     "M9 8V2",

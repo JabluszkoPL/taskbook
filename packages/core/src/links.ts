@@ -6,11 +6,12 @@
  *  - a Jira browse URL, or a bare `ABC-123`        -> jira
  *  - `#channel-name`                               -> slack_channel
  *  - any other http(s) URL, mailto: or slack: URL  -> link (other schemes: none)
+ *
+ * A bare Jira key gets its URL from the Jira site in Settings > Jira
+ * (`jiraSite`); with no site set it is a key without a URL.
  */
 import type { AttachmentData, AttachmentKind } from "./types";
 import { ATTACHMENT_KINDS } from "./types";
-
-export const JIRA_BROWSE_BASE = "https://huuugegames.atlassian.net/browse/";
 
 const JIRA_KEY = /^[A-Z][A-Z0-9]{1,9}-\d{1,7}$/;
 const CHANNEL_NAME = /^#[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;
@@ -19,8 +20,34 @@ export function isJiraKey(value: string): boolean {
   return JIRA_KEY.test(value);
 }
 
-export function jiraUrl(key: string): string {
-  return JIRA_BROWSE_BASE + key;
+/** `<site>/browse/<key>`, or "" when no Jira site is set. */
+export function jiraUrl(key: string, jiraSite = ""): string {
+  const site = jiraSite.trim().replace(/\/+$/, "");
+  return site ? `${site}/browse/${key}` : "";
+}
+
+/**
+ * The Jira site a ticket URL lives on (`https://acme.atlassian.net` for
+ * `https://acme.atlassian.net/browse/ABC-1`), or null for any other URL.
+ */
+export function jiraSiteOf(url: string): string | null {
+  const u = parseHttpUrl(url.trim());
+  if (!u || u.protocol !== "https:") return null;
+  return /\/browse\/[A-Z][A-Z0-9]+-\d+\/?$/.test(u.pathname) ? u.origin : null;
+}
+
+/**
+ * True for a Confluence page: `https://<x>.atlassian.net/wiki/...` or any
+ * page on a `confluence.` host. Shown with its own icon; still a `link`.
+ */
+export function isConfluenceUrl(url: string): boolean {
+  const u = parseHttpUrl(url.trim());
+  if (!u) return false;
+  const host = u.hostname.toLowerCase();
+  return (
+    (host.endsWith(".atlassian.net") && /^\/wiki(\/|$)/.test(u.pathname)) ||
+    host.startsWith("confluence.")
+  );
 }
 
 export function emptyAttachment(kind: AttachmentKind): AttachmentData {
@@ -78,12 +105,19 @@ function parseHttpUrl(value: string): URL | null {
  * What `input` is as an attachment, or null when it is none of the forms
  * above (plain text). Whitespace around it is ignored.
  */
-export function detectAttachment(input: string): AttachmentData | null {
+export function detectAttachment(
+  input: string,
+  jiraSite = "",
+): AttachmentData | null {
   const value = input.trim();
   if (!value || /\s/.test(value)) return null;
 
   if (isJiraKey(value)) {
-    return { ...emptyAttachment("jira"), key: value, url: jiraUrl(value) };
+    return {
+      ...emptyAttachment("jira"),
+      key: value,
+      url: jiraUrl(value, jiraSite),
+    };
   }
   if (CHANNEL_NAME.test(value)) {
     return { ...emptyAttachment("slack_channel"), channel: value };
@@ -127,6 +161,7 @@ export function detectAttachment(input: string): AttachmentData | null {
  */
 export function normalizeAttachment(
   input: Partial<AttachmentData>,
+  jiraSite = "",
 ): AttachmentData | null {
   const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
   let base: AttachmentData;
@@ -142,7 +177,7 @@ export function normalizeAttachment(
   } else {
     const detected =
       (url && detectAttachment(url)) ||
-      (key && detectAttachment(key)) ||
+      (key && detectAttachment(key, jiraSite)) ||
       (channel &&
         detectAttachment(channel.startsWith("#") ? channel : `#${channel}`));
     if (!detected) return null;
@@ -162,7 +197,7 @@ export function normalizeAttachment(
   if (out.kind === "jira") {
     if (!out.key && out.url) out.key = detectAttachment(out.url)?.key ?? "";
     if (!out.key && !out.url) return null;
-    if (out.key && !out.url) out.url = jiraUrl(out.key);
+    if (out.key && !out.url) out.url = jiraUrl(out.key, jiraSite);
   }
   if (out.kind === "slack_channel") {
     if (out.channel && !out.channel.startsWith("#"))
@@ -194,10 +229,13 @@ export function attachmentLabel(a: AttachmentData): string {
   }
 }
 
-/** Where a chip opens, or "" when there is nowhere to go. */
-export function attachmentHref(a: AttachmentData): string {
+/**
+ * Where a chip opens, or "" when there is nowhere to go (a Jira key with no
+ * URL opens on `jiraSite`, when one is set).
+ */
+export function attachmentHref(a: AttachmentData, jiraSite = ""): string {
   if (a.url) return a.url;
-  if (a.kind === "jira" && a.key) return jiraUrl(a.key);
+  if (a.kind === "jira" && a.key) return jiraUrl(a.key, jiraSite);
   return "";
 }
 

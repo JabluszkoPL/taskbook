@@ -1,8 +1,7 @@
 # Taskbook - spec
 
-A personal, local-first to-do app for a game producer (Robert). It replaces a
-Google Doc to-do list (and Notion before it, which is now banned at work).
-One user, one Mac. English UI.
+A personal, local-first to-do app. It replaces a to-do list kept in a Google
+Doc. One user, one Mac. English UI.
 
 Reference implementation for architecture, code style and design:
 **`~/Projects/planner-t3`** (Planner). Read its `AGENTS.md`,
@@ -109,12 +108,16 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   mentions in a task's title or notes link the person to the task. No real
   Slack/Google integration.
 - **Attachment** (on a task or a project): kind `slack_channel` (name like
-  `#hc-3ps-beta-test`, optional URL), `slack_message` (permalink, optional
+  `#alpha-beta-test`, optional URL), `slack_message` (permalink, optional
   channel, author, quoted text), `jira` (key ->
-  `https://huuugegames.atlassian.net/browse/KEY`), `link` (url + title).
+  `<Jira site>/browse/KEY`, the site from Settings > Jira; no site = a key
+  without a URL), `link` (url + title).
   Pasting a URL auto-detects the kind: `*.slack.com/archives/<C...>/p<ts>` ->
   slack_message, `*.slack.com/archives/<C...>` -> slack_channel, Jira browse
-  URL or bare `ABC-123` -> jira, else link. Shown as chips that open the URL.
+  URL or bare `ABC-123` -> jira, else link. Shown as chips that open the URL,
+  with an icon per kind: original glyphs that hint at Slack and Jira (not
+  their logos), and a page with waves for a link to a Confluence page
+  (`*.atlassian.net/wiki/...` or a `confluence.` host).
   A `jira` attachment can carry its ticket's **status** (free text as Jira
   names it: "In Progress", "Code Review", "Done") and when it was last set.
   Taskbook reads it from Jira by itself when Settings > Jira is set up (below);
@@ -328,11 +331,13 @@ Bearer <token>"`, Codex, and JSON config), celebrations (on/off default
   variant and Play all; a preview plays even when celebrations are off, stops
   when you leave the section, and an earned celebration replaces it), Jira
   (below), backup, import, about/version.
-- **Jira status refresh** (Settings > Jira): the site (default
-  `https://huuugegames.atlassian.net`), the Atlassian email and an API token
+- **Jira status refresh** (Settings > Jira): the site (like
+  `https://acme.atlassian.net`; none by default, and a database that never
+  set one takes it from the Jira links it already has), the Atlassian email
+  and an API token
   (from id.atlassian.com; kept by the host in `<dataDir>/jira-token`, 0600,
   never in the database, a backup or an API response), on/off (default on, but
-  nothing runs without email and token), and how often: 15 min, 30 min
+  nothing runs without site, email and token), and how often: 15 min, 30 min
   (default) or 1 hour. The host asks Jira for the status of every ticket
   linked from an open task or a live project
   (`POST /rest/api/3/issue/bulkfetch`, 100 keys per call, status field only), shortly
@@ -392,7 +397,7 @@ JSON with task ids, titles, due, status, project, people and links.
 
 ```
 # **Recurring**
-☐ Refresh features status [huuugegames.atlassian.net](https://example.atlassian.net/wiki/x) 📅 2026-12-11
+☐ Refresh features status [acme.atlassian.net](https://example.atlassian.net/wiki/x) 📅 2026-12-11
 ☐ Weekly sync prep 📅 2027-01-15
 # **Alpha**
 ☑ Post on \#alpha-squad: first playable build 📅 2026-12-04

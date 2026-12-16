@@ -253,7 +253,10 @@ was set does not fire; other edits (notes, title) don't affect it. Quiet weekend
 `jira`: the host reads ticket statuses from `site` with `email` and the saved
 API token every `refreshMinutes` (default 30), for Jira links on open tasks
 and live projects; see SPEC.md "Jira status refresh". Saving `jira` refreshes
-at once when active.
+at once when active. `site` is `""` until set (`""` clears it); a bare Jira
+key added as a link gets the URL `<site>/browse/<key>`, or none without a
+site. A database that never set a site takes the one most of its Jira links
+point at when it opens.
 
 `openAtLogin` is only stored here; the desktop app applies it.
 `celebrations` is only stored here too; the web app plays them. `volume` is

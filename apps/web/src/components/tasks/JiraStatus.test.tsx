@@ -10,7 +10,7 @@ function jira(
     taskId: "t1",
     projectId: null,
     kind: "jira",
-    url: `https://huuugegames.atlassian.net/browse/${over.key}`,
+    url: `https://acme.atlassian.net/browse/${over.key}`,
     title: "",
     channel: "",
     author: "",
@@ -31,11 +31,11 @@ const T = task({
   attachments: [
     jira({
       id: "a1",
-      key: "HCBC-7",
+      key: "ABC-7",
       status: "In Progress",
       statusUpdatedAt: "2026-12-14T07:00:00.000Z",
     }),
-    jira({ id: "a2", key: "HCBC-8", sortOrder: 1 }),
+    jira({ id: "a2", key: "ABC-8", sortOrder: 1 }),
   ],
 });
 
@@ -61,7 +61,7 @@ describe("Jira statuses", () => {
       "Jira status: In Progress (updated 3 h ago)",
     );
     // No status yet: no badge, and rows have no editor.
-    expect(within(row).getByText("HCBC-8")).toBeInTheDocument();
+    expect(within(row).getByText("ABC-8")).toBeInTheDocument();
     expect(
       within(row).queryByRole("button", { name: /Jira status/ }),
     ).toBeNull();
@@ -79,10 +79,10 @@ describe("Jira statuses", () => {
     // A ticket without a status: set one.
     await user.click(
       await screen.findByRole("button", {
-        name: "Set the Jira status of HCBC-8",
+        name: "Set the Jira status of ABC-8",
       }),
     );
-    const input = screen.getByLabelText("HCBC-8 status");
+    const input = screen.getByLabelText("ABC-8 status");
     expect(input).toHaveFocus();
     await user.type(input, "  Code Review {Enter}");
     await waitFor(() =>
@@ -90,16 +90,16 @@ describe("Jira statuses", () => {
         status: "Code Review",
       }),
     );
-    expect(screen.queryByLabelText("HCBC-8 status")).toBeNull();
+    expect(screen.queryByLabelText("ABC-8 status")).toBeNull();
 
     // The badge edits the stored one; Escape cancels, Clear clears.
     const badge = screen.getByRole("button", {
       name: "Jira status: In Progress (updated 3 h ago). Change",
     });
     await user.click(badge);
-    expect(screen.getByLabelText("HCBC-7 status")).toHaveValue("In Progress");
+    expect(screen.getByLabelText("ABC-7 status")).toHaveValue("In Progress");
     await user.keyboard("{Escape}");
-    expect(screen.queryByLabelText("HCBC-7 status")).toBeNull();
+    expect(screen.queryByLabelText("ABC-7 status")).toBeNull();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
 
     await user.click(badge);

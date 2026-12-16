@@ -166,10 +166,10 @@ export class JiraSync {
     this.options.token.clear();
   }
 
-  /** Enabled, with an email and a token. */
+  /** Enabled, with a site, an email and a token. */
   active(): boolean {
     const s = this.options.store.settings().jira;
-    return s.enabled && !!s.email && !!this.options.token.get();
+    return s.enabled && !!s.site && !!s.email && !!this.options.token.get();
   }
 
   info(): JiraInfo {
@@ -240,6 +240,14 @@ export class JiraSync {
       return this.last;
     };
     const secret = token.get();
+    if (!s.site)
+      return finish({
+        ok: false,
+        message: "Add your Jira site first.",
+        checked: 0,
+        changed: 0,
+        missing: [],
+      });
     if (!s.email || !secret)
       return finish({
         ok: false,

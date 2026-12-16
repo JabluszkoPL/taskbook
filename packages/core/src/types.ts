@@ -186,9 +186,9 @@ export const ATTACHMENT_KINDS: readonly AttachmentKind[] = [
 /**
  * What an attachment is, without where it hangs. Fields that don't apply to a
  * kind are empty strings.
- *  - `slack_channel`: `channel` (`#hc-3ps-beta-test`), optional `url`.
+ *  - `slack_channel`: `channel` (`#alpha-beta-test`), optional `url`.
  *  - `slack_message`: `url` (permalink), optional `channel`, `author`, `quote`.
- *  - `jira`: `key` (`HCBC-123`), `url` derived from it.
+ *  - `jira`: `key` (`ABC-123`), `url` derived from it.
  *  - `link`: `url` + `title`.
  */
 export interface AttachmentData {
@@ -454,7 +454,11 @@ export const JIRA_REFRESH_MINUTES: readonly JiraRefreshMinutes[] = [15, 30, 60];
  */
 export interface JiraSettings {
   enabled: boolean;
-  /** `https://<name>.atlassian.net`, no path. */
+  /**
+   * `https://<name>.atlassian.net`, no path; "" = not set. Bare Jira keys
+   * (`ABC-123`) link to `<site>/browse/<key>`. A database opened with no
+   * site takes it from the Jira links it already has.
+   */
   site: string;
   /** The Atlassian account the API token belongs to. */
   email: string;
@@ -494,7 +498,7 @@ export const DEFAULT_SETTINGS: Settings = {
   celebrations: { enabled: true, sound: false, volume: "medium" },
   jira: {
     enabled: true,
-    site: "https://huuugegames.atlassian.net",
+    site: "",
     email: "",
     refreshMinutes: 30,
   },

@@ -128,7 +128,7 @@ describe("templateFromProject", () => {
                 {
                   kind: "jira",
                   key: "A-1",
-                  url: "https://huuugegames.atlassian.net/browse/A-1",
+                  url: "https://acme.atlassian.net/browse/A-1",
                   title: "",
                   channel: "",
                   author: "",

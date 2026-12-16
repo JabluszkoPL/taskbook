@@ -60,7 +60,7 @@ describe("Google Doc importer: the synthetic example", () => {
       expect.objectContaining({
         kind: "link",
         url: "https://example.atlassian.net/wiki/x",
-        title: "huuugegames.atlassian.net",
+        title: "acme.atlassian.net",
       }),
     ]);
     expect(
@@ -269,10 +269,10 @@ describe("Google Doc importer: edge cases", () => {
 
   it("makes project-level links project links and keeps the text", () => {
     const plan = parse(
-      "# P\nSpec: [Confluence](https://example.atlassian.net/wiki/spaces/X) and HC-1",
+      "# P\nSpec: [Confluence](https://example.atlassian.net/wiki/spaces/X) and QA-1",
     );
     expect(plan.projects[0].description).toBe(
-      "Spec: [Confluence](https://example.atlassian.net/wiki/spaces/X) and HC-1",
+      "Spec: [Confluence](https://example.atlassian.net/wiki/spaces/X) and QA-1",
     );
     expect(plan.projects[0].links).toEqual([
       expect.objectContaining({ title: "Confluence", kind: "link" }),

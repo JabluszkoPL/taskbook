@@ -3,6 +3,9 @@ import {
   attachmentLabel,
   detectAttachment,
   findUrls,
+  isConfluenceUrl,
+  jiraSiteOf,
+  jiraUrl,
   JIRA_STATUS_MAX,
   jiraStatusTone,
   normalizeJiraSite,
@@ -32,10 +35,18 @@ describe("detectAttachment", () => {
   });
 
   it("detects Jira URLs and bare keys", () => {
+    expect(
+      detectAttachment("ABC-123", "https://acme.atlassian.net"),
+    ).toMatchObject({
+      kind: "jira",
+      key: "ABC-123",
+      url: "https://acme.atlassian.net/browse/ABC-123",
+    });
+    // No Jira site set: a key without a URL.
     expect(detectAttachment("ABC-123")).toMatchObject({
       kind: "jira",
       key: "ABC-123",
-      url: "https://huuugegames.atlassian.net/browse/ABC-123",
+      url: "",
     });
     expect(
       detectAttachment("https://example.atlassian.net/browse/XYZ-9"),
@@ -67,9 +78,16 @@ describe("detectAttachment", () => {
 
 describe("normalizeAttachment", () => {
   it("derives the Jira URL from a key and the key from a URL", () => {
-    expect(normalizeAttachment({ kind: "jira", key: "hcbc-1" })?.url).toBe(
-      "https://huuugegames.atlassian.net/browse/HCBC-1",
-    );
+    expect(
+      normalizeAttachment(
+        { kind: "jira", key: "abc-1" },
+        "https://acme.atlassian.net/",
+      )?.url,
+    ).toBe("https://acme.atlassian.net/browse/ABC-1");
+    expect(normalizeAttachment({ kind: "jira", key: "abc-1" })).toMatchObject({
+      key: "ABC-1",
+      url: "",
+    });
     expect(
       normalizeAttachment({
         kind: "jira",
@@ -238,7 +256,7 @@ describe("normalizeJiraSite", () => {
   it.each([
     ["https://acme.atlassian.net", "https://acme.atlassian.net"],
     ["acme.atlassian.net", "https://acme.atlassian.net"],
-    ["https://acme.atlassian.net/browse/HC-1", "https://acme.atlassian.net"],
+    ["https://acme.atlassian.net/browse/QA-1", "https://acme.atlassian.net"],
     ["  https://jira.example.com:8443/ ", "https://jira.example.com:8443"],
     ["http://acme.atlassian.net", null],
     ["https://user:pw@acme.atlassian.net", null],
@@ -247,5 +265,45 @@ describe("normalizeJiraSite", () => {
     ["", null],
   ])("%s -> %s", (input, out) => {
     expect(normalizeJiraSite(input)).toBe(out);
+  });
+});
+
+describe("Jira site and Confluence links", () => {
+  it("builds a ticket URL only when a site is set", () => {
+    expect(jiraUrl("ABC-1", "https://acme.atlassian.net")).toBe(
+      "https://acme.atlassian.net/browse/ABC-1",
+    );
+    expect(jiraUrl("ABC-1")).toBe("");
+    expect(
+      attachmentHref(
+        { ...detectAttachment("ABC-2")! },
+        "https://acme.atlassian.net",
+      ),
+    ).toBe("https://acme.atlassian.net/browse/ABC-2");
+    expect(attachmentHref(detectAttachment("ABC-2")!)).toBe("");
+  });
+
+  it("reads the site from a ticket URL", () => {
+    expect(jiraSiteOf("https://acme.atlassian.net/browse/ABC-1")).toBe(
+      "https://acme.atlassian.net",
+    );
+    expect(jiraSiteOf("https://jira.example.com/browse/QA-12/")).toBe(
+      "https://jira.example.com",
+    );
+    expect(jiraSiteOf("https://acme.atlassian.net/wiki/spaces/X")).toBeNull();
+    expect(jiraSiteOf("http://acme.atlassian.net/browse/ABC-1")).toBeNull();
+  });
+
+  it("knows a Confluence page", () => {
+    expect(
+      isConfluenceUrl("https://acme.atlassian.net/wiki/spaces/X/pages/1"),
+    ).toBe(true);
+    expect(isConfluenceUrl("https://confluence.example.com/display/X")).toBe(
+      true,
+    );
+    expect(isConfluenceUrl("https://acme.atlassian.net/browse/ABC-1")).toBe(
+      false,
+    );
+    expect(isConfluenceUrl("https://example.com/wiki/Page")).toBe(false);
   });
 });

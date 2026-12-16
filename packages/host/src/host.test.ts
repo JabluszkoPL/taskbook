@@ -363,7 +363,7 @@ describe("REST API", () => {
     const att = await api<{ id: string; kind: string }>(
       "POST",
       `/api/tasks/${id}/attachments`,
-      { text: "HCBC-1" },
+      { text: "ABC-1" },
     );
     expect(att.data.kind).toBe("jira");
     const set = await api<{ status: string; statusUpdatedAt: string | null }>(

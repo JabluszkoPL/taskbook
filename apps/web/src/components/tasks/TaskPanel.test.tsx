@@ -155,12 +155,12 @@ describe("task panel", () => {
     const input = await screen.findByRole("textbox", {
       name: "Add attachment",
     });
-    await user.type(input, "HCBC-123");
+    await user.type(input, "ABC-123");
     expect(screen.getByText("Jira")).toBeInTheDocument();
     await user.keyboard("{Enter}");
     await waitFor(() =>
       expect(server.called("POST /api/tasks/t1/attachments")[0]?.body).toEqual({
-        text: "HCBC-123",
+        text: "ABC-123",
       }),
     );
   });

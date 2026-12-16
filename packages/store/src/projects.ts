@@ -25,6 +25,7 @@ import {
 import { badRequest, type Tx } from "./context";
 import type { SqlValue } from "./driver";
 import { allProjects, requireProject, requireStage, stagesOf } from "./reads";
+import { readSettings } from "./settings";
 import {
   PROJECT_INSERT,
   STAGE_INSERT,
@@ -405,7 +406,11 @@ export function addProjectLink(
   input: AttachmentInput,
 ): Attachment {
   requireProject(tx.db, projectId);
-  const att = insertAttachment(tx, { projectId }, resolveAttachment(input));
+  const att = insertAttachment(
+    tx,
+    { projectId },
+    resolveAttachment(input, readSettings(tx.db).jira.site),
+  );
   tx.record({
     kind: "attachment_added",
     entity: "project",

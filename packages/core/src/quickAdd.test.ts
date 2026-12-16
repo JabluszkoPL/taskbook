@@ -400,7 +400,7 @@ describe("quick add: project, stage, people, links", () => {
 
   it("turns URLs into attachments and removes them", () => {
     const r = parse(
-      "Reply https://acme.slack.com/archives/C0C1SBQSPC4/p1796813696961559 see https://example.atlassian.net/browse/HC-1 tomorrow",
+      "Reply https://acme.slack.com/archives/C0C1SBQSPC4/p1796813696961559 see https://example.atlassian.net/browse/QA-1 tomorrow",
     );
     expect(r.title).toBe("Reply see");
     expect(r.attachments.map((a) => a.kind)).toEqual(["slack_message", "jira"]);

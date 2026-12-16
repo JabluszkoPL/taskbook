@@ -112,7 +112,12 @@ import {
 } from "./projects";
 import * as reads from "./reads";
 import { getMeta, migrate, setMeta } from "./schema";
-import { applySettingsPatch, readSettings, writeSettings } from "./settings";
+import {
+  applySettingsPatch,
+  inferJiraSite,
+  readSettings,
+  writeSettings,
+} from "./settings";
 import {
   addComment,
   addPeople,
@@ -160,8 +165,9 @@ export class Store {
   private readonly listeners = new Set<ChangeListener>();
 
   /**
-   * Migrate, then seed the Inbox and (once) the example template, and date
-   * any task left without a due date by an older build.
+   * Migrate, then seed the Inbox and (once) the example template, take a
+   * never-set Jira site from the Jira links (settings.ts), and date any task
+   * left without a due date by an older build.
    */
   constructor(db: SqliteDriver, options: StoreOptions = {}) {
     this.db = db;
@@ -169,6 +175,7 @@ export class Store {
     this.makeId = options.newId ?? (() => globalThis.crypto.randomUUID());
     this.schemaVersion = migrate(db);
     backfillCompletionLog(db);
+    inferJiraSite(db);
     this.seed();
     this.fillMissingDueDates();
     this.pruneHistory();

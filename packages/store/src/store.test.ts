@@ -229,7 +229,7 @@ describe("every mutation writes history in the same transaction", () => {
     ],
     [
       "addProjectLink",
-      (s) => s.addProjectLink(s.inbox().id, { text: "HC-1" }),
+      (s) => s.addProjectLink(s.inbox().id, { text: "QA-1" }),
       "attachment_added",
     ],
     ["createTask", (s) => s.createTask({ title: "x" }), "task_created"],
@@ -282,7 +282,7 @@ describe("every mutation writes history in the same transaction", () => {
       "removeAttachment",
       (s) =>
         s.removeAttachment(
-          s.createTask({ title: "x", attachments: [{ text: "HC-1" }] })
+          s.createTask({ title: "x", attachments: [{ text: "QA-1" }] })
             .attachments[0].id,
         ),
       "attachment_removed",
@@ -291,7 +291,7 @@ describe("every mutation writes history in the same transaction", () => {
       "setAttachmentStatus",
       (s) =>
         s.setAttachmentStatus(
-          s.createTask({ title: "x", attachments: [{ text: "HC-1" }] })
+          s.createTask({ title: "x", attachments: [{ text: "QA-1" }] })
             .attachments[0].id,
           "In Progress",
         ),
@@ -621,7 +621,7 @@ describe("tasks", () => {
         {
           text: "https://acme.slack.com/archives/C0C1SBQSPC4/p1796813696961559",
         },
-        { text: "HCBC-1" },
+        { text: "ABC-1" },
         { kind: "link", url: "https://example.com", title: "Ex" },
       ],
     });
@@ -864,7 +864,7 @@ describe("drafts", () => {
 });
 
 describe("Jira statuses", () => {
-  const jiraTask = (title = "Ship it", link = "HCBC-7") =>
+  const jiraTask = (title = "Ship it", link = "ABC-7") =>
     store.createTask({ title, attachments: [{ text: link }] });
 
   it("upgrades a version 3 database: attachments have no status", () => {
@@ -874,7 +874,7 @@ describe("Jira statuses", () => {
       "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', 'P', 'c', 'u')",
     );
     db.run(
-      "INSERT INTO attachments (id, project_id, kind, key, created_at) VALUES ('a', 'p', 'jira', 'HC-1', 'c')",
+      "INSERT INTO attachments (id, project_id, kind, key, created_at) VALUES ('a', 'p', 'jira', 'QA-1', 'c')",
     );
     expect(migrate(db)).toBe(SCHEMA_VERSION);
     expect(
@@ -886,7 +886,7 @@ describe("Jira statuses", () => {
 
   it("new attachments start without one", () => {
     expect(jiraTask().attachments[0]).toMatchObject({
-      key: "HCBC-7",
+      key: "ABC-7",
       status: "",
       statusUpdatedAt: null,
     });
@@ -905,9 +905,9 @@ describe("Jira statuses", () => {
       kind: "attachment_changed",
       actor: "mcp",
       taskId: task.id,
-      summary: "HCBC-7 is In Progress",
-      before: { key: "HCBC-7", status: "" },
-      after: { key: "HCBC-7", status: "In Progress" },
+      summary: "ABC-7 is In Progress",
+      before: { key: "ABC-7", status: "" },
+      after: { key: "ABC-7", status: "In Progress" },
     });
     expect(historyCount()).toBe(before + 1);
 
@@ -922,18 +922,16 @@ describe("Jira statuses", () => {
     );
 
     store.setAttachmentStatus(id, "Done");
-    expect(lastEvents()[0].summary).toBe(
-      "HCBC-7 is now Done (was In Progress)",
-    );
+    expect(lastEvents()[0].summary).toBe("ABC-7 is now Done (was In Progress)");
     expect(store.setAttachmentStatus(id, null)).toMatchObject({
       status: "",
       statusUpdatedAt: null,
     });
-    expect(lastEvents()[0].summary).toBe("Cleared the status of HCBC-7");
+    expect(lastEvents()[0].summary).toBe("Cleared the status of ABC-7");
   });
 
   it("works on a project's Jira link", () => {
-    const link = store.addProjectLink(store.inbox().id, { text: "HC-1" });
+    const link = store.addProjectLink(store.inbox().id, { text: "QA-1" });
     store.setAttachmentStatus(link.id, "Backlog");
     expect(store.getProject(store.inbox().id).links[0].status).toBe("Backlog");
     expect(lastEvents()[0]).toMatchObject({
@@ -965,7 +963,7 @@ describe("Jira statuses", () => {
     const b = jiraTask("B");
     const changes: ChangeEvent[] = [];
     store.onChange((e) => changes.push(e));
-    const ids = store.jiraLinks({ key: "HCBC-7" }).map((x) => x.id);
+    const ids = store.jiraLinks({ key: "ABC-7" }).map((x) => x.id);
     expect(ids).toEqual([a.attachments[0].id, b.attachments[0].id]);
     store.setAttachmentStatuses(ids, "Code Review", "mcp");
     expect(changes).toHaveLength(1);
@@ -974,17 +972,17 @@ describe("Jira statuses", () => {
   });
 
   it("lists Jira links on open tasks and live projects", () => {
-    const open = jiraTask("Open", "HC-1");
-    const done = jiraTask("Done", "HC-2");
+    const open = jiraTask("Open", "QA-1");
+    const done = jiraTask("Done", "QA-2");
     store.completeTask(done.id);
     store.createTask({ title: "Plain", attachments: [{ text: "#beta" }] });
     const p = store.createProject({ name: "Old" });
-    store.addProjectLink(p.id, { text: "HC-3" });
-    const live = store.addProjectLink(store.inbox().id, { text: "HC-4" });
+    store.addProjectLink(p.id, { text: "QA-3" });
+    const live = store.addProjectLink(store.inbox().id, { text: "QA-4" });
     expect(store.jiraLinks().map((x) => x.key)).toEqual([
-      "HC-1",
-      "HC-3",
-      "HC-4",
+      "QA-1",
+      "QA-3",
+      "QA-4",
     ]);
     store.updateProject(p.id, { status: "archived" });
     expect(store.jiraLinks().map((x) => x.id)).toEqual([
@@ -998,14 +996,14 @@ describe("Jira statuses", () => {
     const task = store.createTask({
       title: "Weekly",
       recurrence: { kind: "daily" },
-      attachments: [{ text: "HC-9" }],
+      attachments: [{ text: "QA-9" }],
     });
     store.setAttachmentStatus(task.attachments[0].id, "In Progress");
     store.completeTask(task.id);
     const next = store.listTasks({ parentId: null })[0];
     expect(next.id).not.toBe(task.id);
     expect(next.attachments[0]).toMatchObject({
-      key: "HC-9",
+      key: "QA-9",
       status: "In Progress",
       statusUpdatedAt: TEST_NOW,
     });
@@ -1034,9 +1032,9 @@ describe("Jira statuses", () => {
   });
 
   it("applies statuses read from Jira in one change, by Taskbook", () => {
-    const a = jiraTask("A", "HC-1");
-    const b = jiraTask("B", "HC-2");
-    const closed = jiraTask("C", "HC-1");
+    const a = jiraTask("A", "QA-1");
+    const b = jiraTask("B", "QA-2");
+    const closed = jiraTask("C", "QA-1");
     store.completeTask(closed.id);
     store.setAttachmentStatus(b.attachments[0].id, "Done");
     const changes: ChangeEvent[] = [];
@@ -1044,9 +1042,9 @@ describe("Jira statuses", () => {
     t.setNow("2026-12-14T10:00:00.000Z");
     expect(
       store.applyJiraStatuses({
-        "HC-1": "In Progress",
-        "HC-2": "Done",
-        "HC-9": "x",
+        "QA-1": "In Progress",
+        "QA-2": "Done",
+        "QA-9": "x",
       }),
     ).toBe(1);
     expect(changes).toHaveLength(1);
@@ -1069,7 +1067,7 @@ describe("Jira statuses", () => {
     expect(
       store.updateSettings({
         jira: {
-          site: "acme.atlassian.net/browse/HC-1",
+          site: "acme.atlassian.net/browse/QA-1",
           email: " me@example.com ",
           refreshMinutes: 60,
         },
@@ -1285,7 +1283,7 @@ describe("templates", () => {
       stageId: p.stages[0].id,
       dueDate: "2026-12-16",
       dueTime: "11:00",
-      attachments: [{ text: "HC-9" }],
+      attachments: [{ text: "QA-9" }],
     });
     store.createTask({ title: "Sub", parentId: parent.id });
     store.createTask({
@@ -1323,7 +1321,7 @@ describe("templates", () => {
     ]);
     expect(
       tasks.find((x) => x.title.startsWith("Parent"))?.attachments[0].key,
-    ).toBe("HC-9");
+    ).toBe("QA-9");
 
     const stageTpl = store.saveTemplateFromProject(p.id, {
       name: "One only",
@@ -1411,7 +1409,7 @@ describe("backup", () => {
     store.importMarkdown(GOOGLE_DOC_FIXTURE, { dryRun: false });
     const task = store.createTask({
       title: "With @jess",
-      attachments: [{ text: "HC-1" }],
+      attachments: [{ text: "QA-1" }],
     });
     store.addComment(task.id, "hi");
     store.updateSettings({ appearance: "dark" });
@@ -1662,10 +1660,10 @@ describe("search and agenda", () => {
   it("quick-adds a line", () => {
     const p = store.createProject({ name: "Alpha", stages: ["Beta"] });
     const res = store.quickAdd({
-      line: "Send deck @jess #alpha /beta tomorrow 15:00 HCBC https://example.com/x",
+      line: "Send deck @jess #alpha /beta tomorrow 15:00 ABC https://example.com/x",
     });
     expect(res.task).toMatchObject({
-      title: "Send deck @jess HCBC",
+      title: "Send deck @jess ABC",
       projectId: p.id,
       stageId: p.stages[0].id,
       dueDate: "2026-12-15",
@@ -2498,5 +2496,61 @@ describe("stage dates", () => {
       startDate: null,
       endDate: null,
     });
+  });
+});
+
+describe("Jira site", () => {
+  const links = (taskId: string) =>
+    store
+      .getTask(taskId)
+      .task.attachments.map((a) => ({ key: a.key, url: a.url }));
+
+  it("links a bare key to the site in settings, and nowhere without one", () => {
+    const none = store.createTask({
+      title: "A",
+      attachments: [{ text: "QA-1" }],
+    });
+    expect(links(none.id)).toEqual([{ key: "QA-1", url: "" }]);
+    store.updateSettings({ jira: { site: "https://acme.atlassian.net" } });
+    const some = store.createTask({
+      title: "B",
+      attachments: [{ text: "QA-2" }],
+    });
+    expect(links(some.id)).toEqual([
+      { key: "QA-2", url: "https://acme.atlassian.net/browse/QA-2" },
+    ]);
+    store.updateSettings({ jira: { site: "" } });
+    expect(store.settings().jira.site).toBe("");
+  });
+
+  it("takes a never-set site from the Jira links already there", () => {
+    const db = openNodeDatabase(":memory:");
+    migrate(db);
+    db.run(
+      "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', 'P', 'c', 'u')",
+    );
+    for (const [id, url] of [
+      ["a", "https://acme.atlassian.net/browse/QA-1"],
+      ["b", "https://acme.atlassian.net/browse/QA-2"],
+      ["c", "https://other.atlassian.net/browse/QA-3"],
+    ])
+      db.run(
+        "INSERT INTO attachments (id, project_id, kind, key, url, created_at) VALUES (?, 'p', 'jira', 'QA-1', ?, 'c')",
+        [id, url],
+      );
+    expect(new Store(db).settings().jira.site).toBe(
+      "https://acme.atlassian.net",
+    );
+  });
+
+  it("keeps a site cleared on purpose", () => {
+    const db = openNodeDatabase(":memory:");
+    const first = new Store(db);
+    first.updateSettings({ jira: { site: "" } });
+    db.run(
+      "INSERT INTO attachments (id, project_id, kind, key, url, created_at) VALUES ('a', ?, 'jira', 'QA-1', 'https://acme.atlassian.net/browse/QA-1', 'c')",
+      [first.inbox().id],
+    );
+    expect(new Store(db).settings().jira.site).toBe("");
   });
 });

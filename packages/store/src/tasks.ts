@@ -70,6 +70,7 @@ import { recordBlockersDeleted, recordUnblocked } from "./blockers";
 import { badRequest, notFound, type Tx } from "./context";
 import type { SqlValue } from "./driver";
 import { ensurePerson, linkMentions, linkPerson, unlinkPerson } from "./people";
+import { readSettings } from "./settings";
 import {
   getProject,
   getStage,
@@ -195,8 +196,14 @@ function checkRecurrence(value: unknown): Recurrence | null {
   return normalizeRecurrence(value as Recurrence);
 }
 
-/** A pasted string or attachment fields, as attachment data. */
-export function resolveAttachment(input: AttachmentInput): AttachmentData {
+/**
+ * A pasted string or attachment fields, as attachment data. A bare Jira key
+ * links to `jiraSite` (Settings > Jira) when one is set.
+ */
+export function resolveAttachment(
+  input: AttachmentInput,
+  jiraSite = "",
+): AttachmentData {
   if (typeof input !== "object" || input === null)
     throw badRequest("An attachment must be an object.");
   const refuse = (value: string) => {
@@ -219,18 +226,21 @@ export function resolveAttachment(input: AttachmentInput): AttachmentData {
   }
   if (typeof input.text === "string" && input.text.trim()) {
     refuse(input.text.trim());
-    const detected = detectAttachment(input.text.trim());
+    const detected = detectAttachment(input.text.trim(), jiraSite);
     if (!detected) {
       throw badRequest(
         `"${input.text}" is not a URL, a Jira key (ABC-123) or a #channel.`,
       );
     }
     const { text: _text, ...rest } = input;
-    const merged = normalizeAttachment({ ...detected, ...stripEmpty(rest) });
+    const merged = normalizeAttachment(
+      { ...detected, ...stripEmpty(rest) },
+      jiraSite,
+    );
     if (!merged) throw badRequest("That attachment has nothing to point at.");
     return merged;
   }
-  const att = normalizeAttachment(input);
+  const att = normalizeAttachment(input, jiraSite);
   if (!att)
     throw badRequest("An attachment needs a url, a Jira key or a #channel.");
   return att;
@@ -424,7 +434,10 @@ export function createTask(
     ...(req.handles ?? []).map((h) => ensurePerson(tx, String(h))),
     ...(waiting.waitingOn && waitingOn ? [waitingOn] : []),
   ];
-  const attachments = (req.attachments ?? []).map(resolveAttachment);
+  const jiraSite = readSettings(tx.db).jira.site;
+  const attachments = (req.attachments ?? []).map((a) =>
+    resolveAttachment(a, jiraSite),
+  );
 
   const task: Task = {
     id: tx.newId(),
@@ -954,7 +967,11 @@ export function addTaskAttachment(
   input: AttachmentInput,
 ): Attachment {
   const task = requireTask(tx.db, taskId);
-  const att = insertAttachment(tx, { taskId }, resolveAttachment(input));
+  const att = insertAttachment(
+    tx,
+    { taskId },
+    resolveAttachment(input, readSettings(tx.db).jira.site),
+  );
   tx.record({
     kind: "attachment_added",
     entity: "task",

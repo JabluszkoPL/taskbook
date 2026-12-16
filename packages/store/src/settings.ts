@@ -16,6 +16,7 @@ import {
   JIRA_REFRESH_MINUTES,
   TASK_ROW_SIZES,
   isClockTime,
+  jiraSiteOf,
   normalizeJiraSite,
   type JiraRefreshMinutes,
   type Appearance,
@@ -187,8 +188,14 @@ export function applySettingsPatch(
           if (k === "enabled") {
             next.jira.enabled = bool(v, "jira.enabled");
           } else if (k === "site") {
-            const site = typeof v === "string" ? normalizeJiraSite(v) : null;
-            if (!site)
+            // "" clears it; anything else must be an https address.
+            const site =
+              typeof v !== "string"
+                ? null
+                : v.trim() === ""
+                  ? ""
+                  : normalizeJiraSite(v);
+            if (site === null)
               throw badRequest(
                 "jira.site must be an https address, like https://acme.atlassian.net.",
               );
@@ -228,4 +235,39 @@ export function writeSettings(db: SqliteDriver, settings: Settings): void {
       [key, JSON.stringify(settings[key])],
     );
   }
+}
+
+/**
+ * A database whose Jira site was never set takes it from the Jira links it
+ * already has (the site most of them point at), so their chips and the
+ * status refresh keep working. A site cleared on purpose ("") stays clear.
+ * Returns the site it set, or null.
+ */
+export function inferJiraSite(db: SqliteDriver): string | null {
+  const row = db.get<{ value: string }>(
+    "SELECT value FROM settings WHERE key = 'jira'",
+  );
+  if (row) {
+    try {
+      const stored = JSON.parse(row.value) as unknown;
+      if (typeof stored === "object" && stored !== null && "site" in stored)
+        return null;
+    } catch {
+      // A mangled value reads as the defaults: infer below.
+    }
+  }
+  const counts = new Map<string, number>();
+  for (const { url } of db.all<{ url: string }>(
+    "SELECT url FROM attachments WHERE kind = 'jira' AND url <> ''",
+  )) {
+    const site = jiraSiteOf(url);
+    if (site) counts.set(site, (counts.get(site) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  for (const [site, n] of counts)
+    if (!best || n > (counts.get(best) ?? 0)) best = site;
+  if (!best) return null;
+  const current = readSettings(db);
+  writeSettings(db, { ...current, jira: { ...current.jira, site: best } });
+  return best;
 }

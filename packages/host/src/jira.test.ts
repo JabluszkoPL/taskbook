@@ -73,7 +73,7 @@ describe("fetchJiraStatuses", () => {
   });
 
   it("explains a refused token and an unreachable site", async () => {
-    const args = { site: SITE, email: "e@x.io", token: "t", keys: ["HC-1"] };
+    const args = { site: SITE, email: "e@x.io", token: "t", keys: ["QA-1"] };
     await expect(
       fetchJiraStatuses({ ...args, fetch: fakeJira({}, 401).fetch }),
     ).rejects.toThrow(/refused the email and API token/);
@@ -107,7 +107,7 @@ describe("JiraSync", () => {
     token.set("secret-token");
   };
 
-  it("does nothing until enabled with an email and a token", async () => {
+  it("does nothing until enabled with a site, an email and a token", async () => {
     const jira = fakeJira({});
     const s = sync(jira.fetch);
     expect(s.active()).toBe(false);
@@ -115,6 +115,8 @@ describe("JiraSync", () => {
     store.updateSettings({ jira: { email: "me@example.com" } });
     expect(s.active()).toBe(false);
     token.set("secret-token");
+    expect(s.active()).toBe(false);
+    store.updateSettings({ jira: { site: SITE } });
     expect(s.active()).toBe(true);
     store.updateSettings({ jira: { enabled: false } });
     expect(await s.tick()).toBeNull();
@@ -125,25 +127,25 @@ describe("JiraSync", () => {
     setUp();
     const a = store.createTask({
       title: "A",
-      attachments: [{ text: "HC-1" }, { text: "HC-2" }],
+      attachments: [{ text: "QA-1" }, { text: "QA-2" }],
     });
-    store.createTask({ title: "B", attachments: [{ text: "HC-1" }] });
+    store.createTask({ title: "B", attachments: [{ text: "QA-1" }] });
     const done = store.createTask({
       title: "Done",
-      attachments: [{ text: "HC-3" }],
+      attachments: [{ text: "QA-3" }],
     });
     store.completeTask(done.id);
-    const jira = fakeJira({ "HC-1": "In Progress", "HC-3": "Done" });
+    const jira = fakeJira({ "QA-1": "In Progress", "QA-3": "Done" });
     const r = await sync(jira.fetch).refresh();
-    expect(jira.calls[0].body.issueIdsOrKeys).toEqual(["HC-1", "HC-2"]);
+    expect(jira.calls[0].body.issueIdsOrKeys).toEqual(["QA-1", "QA-2"]);
     expect(r).toMatchObject({
       ok: true,
       at: TEST_NOW,
       checked: 2,
       changed: 2,
-      missing: ["HC-2"],
+      missing: ["QA-2"],
       message:
-        "Checked 1 ticket, 2 statuses changed. Not found or not visible: HC-2.",
+        "Checked 1 ticket, 2 statuses changed. Not found or not visible: QA-2.",
     });
     expect(store.taskView(a.id).attachments.map((x) => x.status)).toEqual([
       "In Progress",
@@ -154,8 +156,8 @@ describe("JiraSync", () => {
 
   it("waits the chosen interval between automatic refreshes", async () => {
     setUp();
-    store.createTask({ title: "A", attachments: [{ text: "HC-1" }] });
-    const jira = fakeJira({ "HC-1": "Done" });
+    store.createTask({ title: "A", attachments: [{ text: "QA-1" }] });
+    const jira = fakeJira({ "QA-1": "Done" });
     const s = sync(jira.fetch);
     expect(await s.tick()).not.toBeNull();
     expect(s.info().nextSyncAt).toBe("2026-12-14T09:30:00.000Z");
@@ -173,7 +175,7 @@ describe("JiraSync", () => {
 
   it("keeps statuses when Jira fails, and says why", async () => {
     setUp();
-    const t = store.createTask({ title: "A", attachments: [{ text: "HC-1" }] });
+    const t = store.createTask({ title: "A", attachments: [{ text: "QA-1" }] });
     store.setAttachmentStatus(t.attachments[0].id, "Done");
     const r = await sync(fakeJira({}, 500).fetch).refresh();
     expect(r).toMatchObject({ ok: false, changed: 0 });
@@ -209,7 +211,7 @@ describe("REST", () => {
   }
 
   it("saves the token, refreshes on demand and clears the token", async () => {
-    const jira = fakeJira({ "HC-1": "Code Review" });
+    const jira = fakeJira({ "QA-1": "Code Review" });
     host = await startHost({
       dataDir: dir,
       port: 0,
@@ -220,7 +222,7 @@ describe("REST", () => {
     });
     const task = host.store.createTask({
       title: "A",
-      attachments: [{ text: "HC-1" }],
+      attachments: [{ text: "QA-1" }],
     });
     const before = await api<JiraInfo>("GET", "/api/jira");
     expect(before.data).toMatchObject({
