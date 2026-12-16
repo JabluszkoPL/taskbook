@@ -1,8 +1,13 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import type { HistoryPage, HistoryQuery } from "@taskbook/contracts";
-import type { Actor, HistoryEvent, HistoryKind } from "@taskbook/core";
-import { errorMessage } from "../../lib/api";
+import {
+  undoPlan,
+  type Actor,
+  type HistoryEvent,
+  type HistoryKind,
+} from "@taskbook/core";
+import { api, errorMessage } from "../../lib/api";
 import { useAppData } from "../../lib/appData";
 import { formatInstant, relativeTime } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
@@ -10,6 +15,7 @@ import { useQuery } from "../../lib/useQuery";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { Icon, type IconName } from "../ui/Icon";
+import { useToast } from "../ui/Toast";
 
 const ACTOR_LABEL: Record<Actor, string> = {
   user: "You",
@@ -46,6 +52,19 @@ interface HistoryListProps {
 export function HistoryList({ events, showSubject = false }: HistoryListProps) {
   const app = useAppData();
   const { openTask } = useTaskPanel();
+  const toast = useToast();
+  const [undoing, setUndoing] = useState<string | null>(null);
+  const undo = async (e: HistoryEvent) => {
+    setUndoing(e.id);
+    try {
+      await api.undoHistory(e.id);
+      toast("Change undone");
+    } catch (err) {
+      toast(errorMessage(err), { isError: true });
+    } finally {
+      setUndoing(null);
+    }
+  };
   return (
     <ol className="history-list">
       {events.map((e) => {
@@ -84,6 +103,17 @@ export function HistoryList({ events, showSubject = false }: HistoryListProps) {
                   >
                     {project.name}
                   </Link>
+                )}
+                {undoPlan(e) && (
+                  <button
+                    type="button"
+                    className="link-btn history-undo"
+                    disabled={undoing === e.id}
+                    aria-label={`Undo: ${e.summary}`}
+                    onClick={() => void undo(e)}
+                  >
+                    Undo
+                  </button>
                 )}
               </div>
             </div>

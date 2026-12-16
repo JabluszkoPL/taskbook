@@ -45,6 +45,8 @@ import type {
   BackupFile,
 } from "@taskbook/contracts";
 import {
+  HISTORY_RETENTION,
+  undoPlan,
   parseGoogleDocMarkdown,
   parseQuickAdd,
   warsawParts,
@@ -65,7 +67,15 @@ import {
   type Template,
 } from "@taskbook/core";
 import { exportBackup, restoreBackup } from "./backup";
-import { badRequest, createTx, type ChangeSet, type Tx } from "./context";
+import {
+  badRequest,
+  conflict,
+  createTx,
+  notFound,
+  type ChangeSet,
+  type Tx,
+} from "./context";
+import { historyFromRow } from "./rows";
 import type { SqliteDriver } from "./driver";
 import { applyImportPlan } from "./importApply";
 import {
@@ -147,6 +157,71 @@ export class Store {
     this.schemaVersion = migrate(db);
     this.seed();
     this.fillMissingDueDates();
+    this.pruneHistory();
+  }
+
+  /**
+   * Drop history beyond {@link HISTORY_RETENTION}: older than its days, or
+   * past its newest-events cap. Returns how many events went. Maintenance,
+   * not a change of anything history describes, so it records no event.
+   */
+  pruneHistory(): number {
+    return this.mutate("system", (tx) => {
+      const cutoff = new Date(
+        tx.now.getTime() - HISTORY_RETENTION.days * 86_400_000,
+      ).toISOString();
+      const top = tx.db.get<{ s: number | null }>(
+        "SELECT MAX(seq) AS s FROM history",
+      );
+      const keepAbove = Number(top?.s ?? 0) - HISTORY_RETENTION.maxEvents;
+      const before = tx.db.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM history",
+      );
+      tx.db.run("DELETE FROM history WHERE at < ? OR seq <= ?", [
+        cutoff,
+        keepAbove,
+      ]);
+      const after = tx.db.get<{ n: number }>(
+        "SELECT COUNT(*) AS n FROM history",
+      );
+      const removed = Number(before?.n ?? 0) - Number(after?.n ?? 0);
+      if (removed > 0) tx.touch("history");
+      return removed;
+    });
+  }
+
+  /**
+   * Undo one history event: put the fields it changed back to their old
+   * values, as a new change (with its own history). Refused when the event
+   * cannot be undone or the entity has changed since.
+   */
+  undoHistory(eventId: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => {
+      const row = tx.db.get("SELECT * FROM history WHERE id = ?", [eventId]);
+      if (!row) throw notFound("history event", eventId);
+      const plan = undoPlan(historyFromRow(row));
+      if (!plan) throw badRequest("This change cannot be undone.");
+      const current: Record<string, unknown> | null =
+        plan.entity === "task"
+          ? (reads.getTask(tx.db, plan.id) as never)
+          : plan.entity === "project"
+            ? (reads.getProject(tx.db, plan.id) as never)
+            : plan.entity === "stage"
+              ? (reads.getStage(tx.db, plan.id) as never)
+              : (reads.getPerson(tx.db, plan.id) as never);
+      if (!current) throw conflict(`That ${plan.entity} no longer exists.`);
+      const norm = (k: string, v: unknown) =>
+        JSON.stringify(k === "draft" ? (v ?? "") : (v ?? null));
+      for (const [k, v] of Object.entries(plan.expect)) {
+        if (norm(k, current[k]) !== norm(k, v))
+          throw conflict("It has changed since; undo the newer change first.");
+      }
+      const patch = plan.patch as never;
+      if (plan.entity === "task") updateTask(tx, plan.id, patch);
+      else if (plan.entity === "project") updateProject(tx, plan.id, patch);
+      else if (plan.entity === "stage") updateStage(tx, plan.id, patch);
+      else updatePerson(tx, plan.id, patch);
+    });
   }
 
   /** Every task has a due date: give undated ones today (see tasks.ts). */

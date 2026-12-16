@@ -380,9 +380,18 @@ export interface CelebrationSettings {
   volume: CelebrationVolume;
 }
 
+/**
+ * How tall task rows are: `compact` keeps the title and its meta (project,
+ * stage, counts, attachments) on one line when they fit; `twoLine` always
+ * puts the meta on a second line under the title.
+ */
+export type TaskRowSize = "compact" | "twoLine";
+export const TASK_ROW_SIZES: readonly TaskRowSize[] = ["compact", "twoLine"];
+
 /** Everything the user can change in Settings, except the MCP token. */
 export interface Settings {
   appearance: Appearance;
+  taskRows: TaskRowSize;
   notifications: NotificationSettings;
   openAtLogin: boolean;
   mcp: McpSettings;
@@ -392,6 +401,7 @@ export interface Settings {
 
 export const DEFAULT_SETTINGS: Settings = {
   appearance: "system",
+  taskRows: "compact",
   notifications: {
     due: true,
     reminder: true,

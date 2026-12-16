@@ -6,6 +6,7 @@
 import { describeRecurrence } from "./recurrence";
 import type {
   HistoryChange,
+  HistoryEvent,
   ID,
   Person,
   Project,
@@ -258,4 +259,85 @@ export function diffPerson(before: Person, after: Person): HistoryChange[] {
     "person_changed",
     ["name"],
   );
+}
+
+/* -------------------------------- retention ------------------------------- */
+
+/**
+ * History is kept for a limited time: events older than `days` go, and so
+ * do any beyond the newest `maxEvents`, whichever cuts more.
+ */
+export const HISTORY_RETENTION = { days: 14, maxEvents: 2000 } as const;
+
+/* ---------------------------------- undo ---------------------------------- */
+
+/**
+ * How to undo one history event: patch `entity` `id` back to its `before`
+ * values. `expect` holds the values the event left (its `after`); the undo
+ * only applies while the entity still has them, so it never overwrites a
+ * later change.
+ */
+export interface UndoPlan {
+  entity: "task" | "project" | "stage" | "person";
+  id: ID;
+  patch: Record<string, unknown>;
+  expect: Record<string, unknown>;
+}
+
+const TASK_FIELD: Partial<Record<HistoryEvent["kind"], string>> = {
+  task_renamed: "title",
+  notes_changed: "notes",
+  draft_changed: "draft",
+  status_changed: "status",
+  task_completed: "status",
+  task_reopened: "status",
+  reminder_changed: "reminderAt",
+  recurrence_changed: "recurrence",
+  moved_project: "projectId",
+  moved_stage: "stageId",
+  parent_changed: "parentId",
+};
+
+const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** The undo for an event, or null when it cannot be undone. */
+export function undoPlan(e: HistoryEvent): UndoPlan | null {
+  if (e.actor === "system" || !e.entityId) return null;
+  if (e.entity === "task") {
+    if (e.kind === "due_changed") {
+      if (!isRecord(e.before) || !isRecord(e.after) || !e.before.dueDate)
+        return null;
+      return {
+        entity: "task",
+        id: e.entityId,
+        patch: e.before,
+        expect: e.after,
+      };
+    }
+    const field = TASK_FIELD[e.kind];
+    if (!field) return null;
+    const before = field === "draft" ? (e.before ?? "") : (e.before ?? null);
+    const after = field === "draft" ? (e.after ?? "") : (e.after ?? null);
+    if (field === "projectId" && !before) return null;
+    return {
+      entity: "task",
+      id: e.entityId,
+      patch: { [field]: before },
+      expect: { [field]: after },
+    };
+  }
+  const kinds: Partial<Record<HistoryEvent["entity"], HistoryEvent["kind"]>> = {
+    project: "project_changed",
+    stage: "stage_changed",
+    person: "person_changed",
+  };
+  if (kinds[e.entity] !== e.kind) return null;
+  if (!isRecord(e.before) || !isRecord(e.after)) return null;
+  return {
+    entity: e.entity as UndoPlan["entity"],
+    id: e.entityId,
+    patch: e.before,
+    expect: e.after,
+  };
 }

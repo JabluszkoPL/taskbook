@@ -90,7 +90,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   slack_message, `*.slack.com/archives/<C...>` -> slack_channel, Jira browse
   URL or bare `ABC-123` -> jira, else link. Shown as chips that open the URL.
 - **Comment**: text on a task, with time. Part of the task's history.
-- **History event**: append-only log of every change (task created, renamed,
+- **History event**: log of every change (kept 14 days, newest 2000; field
+  changes can be undone from the list) (task created, renamed,
   status changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, comment,
   deleted, template applied, project created / changed). Each event: entity,
@@ -209,7 +210,9 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   doc content.
 - **Backup**: export / import full JSON; automatic daily JSON snapshot in the
   data dir (keep 14).
-- **Settings**: appearance (system/light/dark), notifications, open at login,
+- **Settings**: appearance (system/light/dark), task rows (compact, the
+  default, or two lines with the meta under the title), notifications, open at
+  login,
   done tasks (see below),
   MCP section (like Planner's: enable, allow writes toggle default ON, token,
   New token, copy buttons for Claude Code `claude mcp add --transport http

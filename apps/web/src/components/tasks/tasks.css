@@ -264,6 +264,11 @@
   column-gap: 8px;
   row-gap: 2px;
 }
+/* Settings > Task rows > Two lines: the meta always sits under the title. */
+.task-row.two-line .task-main {
+  flex-direction: column;
+  align-items: flex-start;
+}
 .task-title {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -906,6 +911,10 @@ textarea.title-input.closed {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.history-undo {
+  font-size: 12px;
+  margin-left: auto;
 }
 .history-more {
   margin-top: var(--space-3);

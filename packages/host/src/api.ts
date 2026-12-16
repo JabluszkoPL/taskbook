@@ -341,6 +341,10 @@ export function buildApi(deps: ApiDeps): Router {
 
   /* ------------------------------- history ------------------------------ */
   r.get("/api/history", (c) => store.history(historyFilter(c.query)));
+  r.post("/api/history/:id/undo", (c) => {
+    store.undoHistory(c.params.id);
+    return undefined;
+  });
 
   /* ---------------------------- notifications --------------------------- */
   r.get("/api/notifications", (c) =>

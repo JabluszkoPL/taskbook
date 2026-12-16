@@ -163,6 +163,7 @@ export class NotificationScheduler {
     const now = store.now();
     const fresh: Notification[] = [];
     try {
+      store.pruneHistory();
       const caughtUp = store.catchUpRecurring();
       if (caughtUp.length)
         log?.(`scheduler: caught up ${caughtUp.length} repeating task(s)`);

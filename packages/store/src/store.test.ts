@@ -1317,6 +1317,65 @@ describe("history queries", () => {
   });
 });
 
+describe("history retention", () => {
+  it("drops events older than the retention days", () => {
+    const old = store.createTask({ title: "old" });
+    t.setNow("2026-12-29T09:00:00.000Z"); // 15 days on
+    store.createTask({ title: "new" });
+    expect(store.pruneHistory()).toBeGreaterThan(0);
+    const events = store.history({ limit: 100 }).events;
+    expect(events.some((e) => e.taskId === old.id)).toBe(false);
+    expect(events.some((e) => e.kind === "task_created")).toBe(true);
+  });
+
+  it("keeps at most the newest maxEvents", () => {
+    for (let i = 0; i < 30; i++) store.createTask({ title: `t${i}` });
+    const top = Number(
+      store.db.get<{ s: number }>("SELECT MAX(seq) AS s FROM history")?.s,
+    );
+    store.db.run("UPDATE history SET seq = seq + 5000 WHERE seq = ?", [top]);
+    store.pruneHistory();
+    expect(historyCount()).toBe(1);
+  });
+});
+
+describe("undo", () => {
+  it("puts a task field back and records the undo", () => {
+    const task = store.createTask({ title: "a" });
+    store.updateTask(task.id, { title: "b", dueDate: "2026-12-20" });
+    const [due, renamed] = store.history({ taskId: task.id, limit: 2 }).events;
+    store.undoHistory(renamed.id);
+    store.undoHistory(due.id);
+    const now = store.taskView(task.id);
+    expect(now.title).toBe("a");
+    expect(now.dueDate).toBe(task.dueDate);
+    expect(lastEvents()[0].kind).toBe("due_changed");
+  });
+
+  it("undoes a completion and a project rename", () => {
+    const task = store.createTask({ title: "a" });
+    store.completeTask(task.id);
+    store.undoHistory(lastEvents()[0].id);
+    expect(store.taskView(task.id).status).toBe("todo");
+    const p = store.createProject({ name: "P" });
+    store.updateProject(p.id, { name: "Q" });
+    store.undoHistory(lastEvents()[0].id);
+    expect(store.getProject(p.id).name).toBe("P");
+  });
+
+  it("refuses when the field has changed since, or the kind is not undoable", () => {
+    const task = store.createTask({ title: "a" });
+    store.updateTask(task.id, { title: "b" });
+    const renamed = lastEvents()[0];
+    store.updateTask(task.id, { title: "c" });
+    expect(() => store.undoHistory(renamed.id)).toThrow(StoreError);
+    const created = store
+      .history({ taskId: task.id, limit: 10 })
+      .events.find((e) => e.kind === "task_created")!;
+    expect(() => store.undoHistory(created.id)).toThrow(/cannot be undone/);
+  });
+});
+
 describe("search and agenda", () => {
   it("finds tasks, projects and people", () => {
     store.createProject({ name: "Beta launch" });

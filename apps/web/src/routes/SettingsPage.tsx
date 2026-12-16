@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type {
   Appearance,
+  TaskRowSize,
   CelebrationSettings,
   CelebrationVolume,
   DoneHighlight,
@@ -144,6 +145,27 @@ function GeneralSection() {
               ),
               ariaLabel: "Dark",
             },
+          ]}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Task rows"
+        hint={
+          <p className="settings-hint">
+            {app.settings.taskRows === "twoLine"
+              ? "Project, attachments and counts sit on a second line under every title."
+              : "Project, attachments and counts follow the title on one line when they fit."}
+          </p>
+        }
+      >
+        <Segmented<TaskRowSize>
+          label="Task rows"
+          size="sm"
+          value={app.settings.taskRows}
+          onChange={(taskRows) => void act.run(api.patchSettings({ taskRows }))}
+          options={[
+            { value: "compact", label: "Compact" },
+            { value: "twoLine", label: "Two lines" },
           ]}
         />
       </SettingsRow>

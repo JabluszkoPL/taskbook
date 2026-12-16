@@ -277,6 +277,7 @@ export const api = {
   /* history and notifications */
   history: (query: HistoryQuery = {}) =>
     get<HistoryPage>("/api/history", { ...query }),
+  undoHistory: (id: ID) => post<void>(`/api/history/${enc(id)}/undo`),
   markRead: (id: ID) =>
     post<void>(`/api/notifications/${enc(id)}/read`, undefined, [
       "notifications",

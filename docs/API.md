@@ -156,6 +156,17 @@ Each `HistoryEvent`: `seq`, `at`, `actor` (`user` / `mcp` / `import`), `kind`
 sentence such as "Due date changed from 2026-12-11 to 2026-12-14"), `before`,
 `after`.
 
+History is kept for 14 days and at most the newest 2000 events
+(`HISTORY_RETENTION` in core); the host prunes the rest at start and on each
+scheduler tick.
+
+`POST /api/history/:id/undo` -> 204. Puts the fields the event changed back
+(task title, notes, draft, status, due, reminder, repeat, project, stage,
+parent; project, stage and person fields), recorded as a new change. `400`
+when the kind cannot be undone (core's `undoPlan` returns null), `409` when
+the entity changed since or is gone. Undoing a completion of a repeating
+task reopens it; the next occurrence it created stays.
+
 ## Notifications
 
 | Method | Path                                | Returns            | Notes                                                  |
@@ -177,7 +188,7 @@ was set does not fire; other edits (notes, title) don't affect it. Quiet weekend
 
 | Method | Path             | Body            | Returns    | Notes                                                                                                                                                                                                                                                                        |
 | ------ | ---------------- | --------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/settings`  |                 | `Settings` | `appearance`, `notifications {due, reminder, digest, digestTime, quietWeekends}`, `openAtLogin`, `mcp {enabled, allowWrites}`, `doneTasks {mode: countdown \| untilTomorrow, seconds: 1-60, highlight: subtle \| medium \| strong}`, `celebrations {enabled, sound, volume}` |
+| GET    | `/api/settings`  |                 | `Settings` | `appearance`, `taskRows: compact \| twoLine`, `notifications {due, reminder, digest, digestTime, quietWeekends}`, `openAtLogin`, `mcp {enabled, allowWrites}`, `doneTasks {mode: countdown \| untilTomorrow, seconds: 1-60, highlight: subtle \| medium \| strong}`, `celebrations {enabled, sound, volume}` |
 | PATCH  | `/api/settings`  | `SettingsPatch` | `Settings` | partial, nested objects merged; unknown keys refused                                                                                                                                                                                                                         |
 | GET    | `/api/mcp`       |                 | `McpInfo`  | `enabled`, `allowWrites`, `url`, `token`, and `setup.{claudeCode, codex, json}` ready to copy                                                                                                                                                                                |
 | POST   | `/api/mcp/token` |                 | `McpInfo`  | New token: clients with the old one are locked out                                                                                                                                                                                                                           |

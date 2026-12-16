@@ -13,12 +13,14 @@ import {
   DONE_SECONDS_MAX,
   DONE_SECONDS_MIN,
   DONE_TASKS_MODES,
+  TASK_ROW_SIZES,
   isClockTime,
   type Appearance,
   type DoneHighlight,
   type DoneTasksMode,
   type CelebrationVolume,
   type Settings,
+  type TaskRowSize,
 } from "@taskbook/core";
 import { badRequest } from "./context";
 import type { SqliteDriver } from "./driver";
@@ -75,6 +77,11 @@ export function applySettingsPatch(
           throw badRequest("appearance must be system, light or dark.");
         }
         next.appearance = value as Appearance;
+        break;
+      case "taskRows":
+        if (!TASK_ROW_SIZES.includes(value as TaskRowSize))
+          throw badRequest("taskRows must be compact or twoLine.");
+        next.taskRows = value as TaskRowSize;
         break;
       case "openAtLogin":
         next.openAtLogin = bool(value, "openAtLogin");

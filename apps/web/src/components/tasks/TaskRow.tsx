@@ -162,6 +162,7 @@ export function TaskRow({
       className={
         "task-row" +
         (closed ? " closed" : "") +
+        (app.settings.taskRows === "twoLine" ? " two-line" : "") +
         (task.recurrence ? " repeating" : "") +
         (phase && phase !== "reopened" ? " lingering" : "") +
         (phase === "counting" ? " counting" : "") +
