@@ -4,6 +4,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { celebrate } from "../lib/celebrate";
 import { resetCelebrationSound } from "../lib/celebrationSound";
 import { lingering } from "../lib/lingering";
+import { resetSidebarQuery, setSidebarCollapsed } from "../lib/sidebar";
 
 // jsdom has no canvas: its getContext answers null and logs "Not
 // implemented" on every call. Answer null quietly, so a celebration scene
@@ -22,6 +23,8 @@ afterEach(() => {
   lingering.reset();
   celebrate.reset();
   resetCelebrationSound();
+  setSidebarCollapsed(false);
+  resetSidebarQuery();
   vi.useRealTimers();
   vi.unstubAllGlobals();
   localStorage.clear();

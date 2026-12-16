@@ -228,29 +228,71 @@
   font-variant-numeric: tabular-nums;
 }
 
-@media (max-width: 760px) {
-  :root {
-    --sidebar-w: 64px;
-  }
-  .sidebar {
-    padding-inline: var(--space-2);
-  }
-  .sidebar-brand span,
-  .sidebar-link span,
-  .sidebar-link kbd,
-  .sidebar-new span,
-  .sidebar-new kbd,
-  .sidebar-count,
-  .live-dot {
-    display: none;
-  }
-  .sidebar-toggle,
-  .sidebar-items {
-    display: none;
-  }
-  .sidebar-link {
-    justify-content: center;
-  }
+/*
+ * Collapsed: icons only, by choice or in a narrow window (lib/sidebar.ts).
+ * Labels stay in the page for screen readers; links carry them as titles.
+ */
+:root[data-sidebar="collapsed"] {
+  --sidebar-w: 64px;
+}
+.sidebar.collapsed {
+  padding-inline: var(--space-2);
+  overflow-x: hidden;
+}
+.sidebar.collapsed .sidebar-label,
+.sidebar.collapsed .sidebar-item-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+.sidebar.collapsed .sidebar-brand {
+  justify-content: center;
+  padding-inline: 0;
+}
+.sidebar.collapsed kbd,
+.sidebar.collapsed .live-dot,
+.sidebar.collapsed .version-label,
+.sidebar.collapsed .sidebar-toggle,
+.sidebar.collapsed .sidebar-item-meta {
+  display: none;
+}
+.sidebar.collapsed .sidebar-link,
+.sidebar.collapsed .sidebar-new {
+  justify-content: center;
+  position: relative;
+}
+/* The Today count rides on the icon's corner. */
+.sidebar.collapsed .sidebar-count {
+  position: absolute;
+  top: 1px;
+  right: 4px;
+  min-width: 16px;
+  padding: 0 4px;
+  font-size: 10px;
+  line-height: 15px;
+  margin: 0;
+}
+.sidebar.collapsed .sidebar-items {
+  padding: 0;
+  align-items: stretch;
+}
+.sidebar.collapsed .sidebar-item {
+  justify-content: center;
+  padding: 6px 0;
+}
+.sidebar.collapsed .sidebar-item-dot {
+  width: 9px;
+  height: 9px;
+}
+.sidebar.collapsed .sidebar-item-emoji {
+  font-size: 15px;
+  width: auto;
 }
 
 /*
@@ -835,13 +877,7 @@
     animation: none;
   }
 }
-@media (max-width: 760px) {
-  .update-browser,
-  .update-bar {
-    display: none;
-  }
-  /* The collapsed sidebar hides link text, not the tile. */
-  .sidebar-link .update-tile {
-    display: inline-grid;
-  }
+.sidebar.collapsed .update-browser,
+.sidebar.collapsed .update-bar {
+  display: none;
 }

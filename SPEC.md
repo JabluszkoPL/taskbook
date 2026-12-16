@@ -171,7 +171,11 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,
   view; run actions.
 - **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
-  `Esc` close panel.
+  `Esc` close panel, `[` collapse / expand the sidebar.
+- **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
+  the palette) shrinks it to icons only (project emoji / dots, the Today
+  count as a corner badge, labels as tooltips); the choice is remembered on
+  this device. A narrow window (<= 760 px) is always icons only.
 - **Celebrations**: marking a task done pops its check with a ring and
   sparkles, and the row stays in place, checked, for 30 s (hovering holds it)
   before it fades out. Every 5th task the user marks done in a Europe/Warsaw

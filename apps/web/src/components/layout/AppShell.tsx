@@ -12,6 +12,7 @@ import { connectLive, onLiveEvent } from "../../lib/live";
 import { showBrowserNotification } from "../../lib/notify";
 import { useTaskPanel } from "../../lib/panel";
 import { useSelection } from "../../lib/selection";
+import { toggleSidebar } from "../../lib/sidebar";
 import { useTaskActions } from "../../lib/taskActions";
 import { CelebrationHost } from "../celebration/CelebrationHost";
 import { CommandPalette } from "../palette/CommandPalette";
@@ -137,6 +138,9 @@ export function AppShell() {
             check.click();
           }
         }
+      } else if (e.key === "[") {
+        e.preventDefault();
+        toggleSidebar();
       } else if (key === "/") {
         e.preventDefault();
         setPaletteOpen(true);

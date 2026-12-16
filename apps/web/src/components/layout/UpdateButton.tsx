@@ -141,7 +141,7 @@ export function UpdateButton() {
             <Icon name={icon} size={13} />
           )}
         </span>
-        <span>{label}</span>
+        <span className="sidebar-label">{label}</span>
       </button>
       {view.kind === "failed" && (
         <button

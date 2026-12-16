@@ -323,6 +323,7 @@ function ShortcutList() {
     ["Space, ⌘-click, ⇧-click", "Select tasks for bulk actions"],
     ["F2 or double-click", "Rename a task in place"],
     ["Esc", "Clear the selection, then close the panel"],
+    ["[", "Collapse or expand the sidebar"],
   ];
   return (
     <dl className="shortcut-list">

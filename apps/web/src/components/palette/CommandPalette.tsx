@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { dueText } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
+import { toggleSidebar } from "../../lib/sidebar";
 import { Icon, type IconName } from "../ui/Icon";
 import "./palette.css";
 
@@ -128,6 +129,14 @@ export function CommandPalette({
         label: "Connect an AI assistant (MCP)",
         icon: "sparkle",
         run: go("/settings/mcp"),
+      },
+      {
+        id: "a-sidebar",
+        group: "Actions",
+        label: "Collapse or expand the sidebar",
+        hint: "[",
+        icon: "panelLeft",
+        run: toggleSidebar,
       },
       {
         id: "a-theme",

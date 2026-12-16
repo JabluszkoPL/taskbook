@@ -1,8 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, matchPath, useLocation } from "react-router-dom";
 import { useSyncExternalStore } from "react";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { liveStatus, onLiveStatus } from "../../lib/live";
+import { toggleSidebar, useSidebar } from "../../lib/sidebar";
 import { Icon, type IconName } from "../ui/Icon";
 import { UpdateButton } from "./UpdateButton";
 import "./layout.css";
@@ -25,12 +26,15 @@ interface SidebarProps {
 /**
  * Navigation, Planner-style: brand, New task and Search, the views, the
  * projects list (collapsible), and at the bottom the desktop app's update
- * button (when there is one) and settings.
+ * button (when there is one), the collapse button and settings. Collapsed
+ * (by choice, or in a narrow window) it shows icons only; labels stay for
+ * screen readers and show as tooltips.
  */
 export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
   const { pathname } = useLocation();
   const app = useAppData();
   const [projectsOpen, setProjectsOpen] = useState(readOpen);
+  const { collapsed, forced } = useSidebar();
   const status = useSyncExternalStore(
     onLiveStatus,
     liveStatus,
@@ -55,11 +59,24 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
     }
   };
 
+  // The width is a root variable: the Mac app's title bar follows it too.
+  useEffect(() => {
+    const root = document.documentElement;
+    if (collapsed) root.dataset.sidebar = "collapsed";
+    else delete root.dataset.sidebar;
+    return () => {
+      delete root.dataset.sidebar;
+    };
+  }, [collapsed]);
+
   return (
-    <aside className="sidebar" aria-label="Sidebar">
-      <div className="sidebar-brand">
+    <aside
+      className={"sidebar" + (collapsed ? " collapsed" : "")}
+      aria-label="Sidebar"
+    >
+      <div className="sidebar-brand" title={collapsed ? "Taskbook" : undefined}>
         <Icon name="book" size={18} className="sidebar-brand-icon" />
-        <span>Taskbook</span>
+        <span className="sidebar-label">Taskbook</span>
       </div>
 
       <div className="sidebar-quick">
@@ -70,7 +87,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           title="New task (N)"
         >
           <Icon name="plus" size={14} />
-          <span>New task</span>
+          <span className="sidebar-label">New task</span>
           <kbd className="kbd-on-accent">N</kbd>
         </button>
         <button
@@ -80,7 +97,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           title="Search and commands (⌘K)"
         >
           <Icon name="search" size={16} />
-          <span>Search</span>
+          <span className="sidebar-label">Search</span>
           <kbd>⌘K</kbd>
         </button>
       </div>
@@ -208,6 +225,19 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
 
       <div className="sidebar-footer">
         <UpdateButton />
+        {!forced && (
+          <button
+            type="button"
+            className="sidebar-link sidebar-footer-btn sidebar-collapse"
+            onClick={toggleSidebar}
+            aria-pressed={collapsed}
+            title={collapsed ? "Expand sidebar ([)" : "Collapse sidebar ([)"}
+          >
+            <Icon name="panelLeft" size={16} />
+            <span className="sidebar-label">Collapse sidebar</span>
+            <kbd aria-hidden="true">[</kbd>
+          </button>
+        )}
         <NavLink
           to="/settings"
           icon="settings"
@@ -258,9 +288,10 @@ function NavLink({
         (small ? " sidebar-footer-btn" : "")
       }
       aria-current={active ? "page" : undefined}
+      title={label}
     >
       <Icon name={icon} size={small ? 16 : 17} />
-      <span>{label}</span>
+      <span className="sidebar-label">{label}</span>
       {children}
     </Link>
   );
