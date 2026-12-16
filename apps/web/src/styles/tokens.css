@@ -99,6 +99,14 @@
   --cat-9: #4f86a0;
   --cat-fallback: #a59b8c;
 
+  /* --- service colours for link icons (Slack, Jira, Confluence) --- */
+  --brand-slack-blue: #36c5f0;
+  --brand-slack-green: #2eb67d;
+  --brand-slack-yellow: #ecb22e;
+  --brand-slack-red: #e01e5a;
+  --brand-atlassian: #0052cc;
+  --brand-atlassian-light: #2684ff;
+
   /* --- spacing scale --- */
   --space-1: 4px;
   --space-2: 8px;
@@ -210,6 +218,9 @@
     --cat-9: #74a8c2;
     --cat-fallback: #8a8174;
 
+    --brand-atlassian: #4c9aff;
+    --brand-atlassian-light: #85b8ff;
+
     --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
     --shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45);
     --shadow-modal: 0 18px 50px rgba(0, 0, 0, 0.6);
@@ -289,6 +300,9 @@
   --cat-8: #e39a5d;
   --cat-9: #74a8c2;
   --cat-fallback: #8a8174;
+
+  --brand-atlassian: #4c9aff;
+  --brand-atlassian-light: #85b8ff;
 
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-pop: 0 6px 20px rgba(0, 0, 0, 0.45);

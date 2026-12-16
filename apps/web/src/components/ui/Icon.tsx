@@ -190,19 +190,20 @@ const PATHS = {
     "M10 14 21 3",
     "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6",
   ],
-  // Link icons: original glyphs that hint at each service, not its logo.
+  // Link icons: original glyphs that hint at each service, not its logo,
+  // in the service's colours (PATH_COLORS below).
   // Jira: three stacked corner chevrons.
   jira: ["M13 3h8v8", "M9 7h8v8", "M5 11h8v8"],
   // Slack: a pinwheel of four rounded bars, each with a dot.
   slack: [
     "M10 3v7",
-    "M14 21v-7",
-    "M3 14h7",
+    "M5.5 9.5h.01",
     "M21 10h-7",
     "M14.5 5.5h.01",
+    "M14 21v-7",
     "M18.5 14.5h.01",
+    "M3 14h7",
     "M9.5 18.5h.01",
-    "M5.5 9.5h.01",
   ],
   // Confluence: a page with two waves.
   confluence: [
@@ -302,6 +303,34 @@ export type IconName = keyof typeof PATHS;
 
 export const ICON_NAMES = Object.keys(PATHS) as IconName[];
 
+/**
+ * Icons drawn in their own colours rather than the text colour: one CSS
+ * colour per path, in path order (tokens.css "service colours").
+ */
+const SLACK = [
+  "var(--brand-slack-blue)",
+  "var(--brand-slack-green)",
+  "var(--brand-slack-yellow)",
+  "var(--brand-slack-red)",
+];
+const PATH_COLORS: Partial<Record<IconName, readonly string[]>> = {
+  slack: SLACK.flatMap((c) => [c, c]),
+  jira: [
+    "var(--brand-atlassian-light)",
+    "var(--brand-atlassian-light)",
+    "var(--brand-atlassian)",
+  ],
+  confluence: [
+    "var(--brand-atlassian)",
+    "var(--brand-atlassian)",
+    "var(--brand-atlassian-light)",
+    "var(--brand-atlassian-light)",
+  ],
+};
+
+/** A heavier line where the default is too thin to read small. */
+const STROKE_WIDTH: Partial<Record<IconName, number>> = { slack: 2.4 };
+
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, "name"> {
   name: IconName;
   size?: number;
@@ -324,7 +353,7 @@ export function Icon({
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.75}
+      strokeWidth={STROKE_WIDTH[name] ?? 1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       className={"icon" + (className ? " " + className : "")}
@@ -334,9 +363,12 @@ export function Icon({
       focusable="false"
       {...rest}
     >
-      {PATHS[name].map((d) => (
-        <path key={d} d={d} />
-      ))}
+      {PATHS[name].map((d, i) => {
+        const color = PATH_COLORS[name]?.[i];
+        return (
+          <path key={d} d={d} style={color ? { stroke: color } : undefined} />
+        );
+      })}
     </svg>
   );
 }

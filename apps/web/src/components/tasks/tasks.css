@@ -454,14 +454,6 @@
   flex: none;
   color: var(--muted);
 }
-.att-slack_channel .icon,
-.att-slack_message .icon {
-  color: var(--cat-4);
-}
-.att-jira .icon,
-.att-confluence .icon {
-  color: var(--cat-1);
-}
 .att-label {
   overflow: hidden;
   text-overflow: ellipsis;
