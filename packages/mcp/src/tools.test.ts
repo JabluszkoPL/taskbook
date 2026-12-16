@@ -566,3 +566,24 @@ describe("review fixes", () => {
     );
   });
 });
+
+describe("short task ids", () => {
+  it("finds a task by a unique id prefix, # optional", () => {
+    const a = store.createTask({ title: "First" });
+    const b = store.createTask({ title: "Second" });
+    const short = a.id.replace(/-/g, "").slice(0, 8);
+    expect(run("get_task", { task: short }).title).toBe("First");
+    expect(run("get_task", { task: `#${short}` }).title).toBe("First");
+    run("complete_task", { task: `#${b.id.slice(0, 8)}` });
+    expect(store.getTask(b.id).task.status).toBe("done");
+  });
+
+  it("refuses a prefix shared by several tasks", () => {
+    const a = store.createTask({ title: "First" });
+    store.createTask({ title: "Second" });
+    // Test ids share their first 7 characters ("xxxx000N").
+    expect(fails("get_task", { task: a.id.slice(0, 7) })).toMatch(
+      /2 task ids start with/,
+    );
+  });
+});

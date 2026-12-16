@@ -15,6 +15,7 @@ import {
   detectAttachment,
   isClosed,
   isoWeekday,
+  shortId,
   takeLinks,
   TASK_STATUSES,
   type ID,
@@ -354,6 +355,17 @@ function TaskDetailView({
           )}
         </nav>
         <span className="spacer" />
+        <button
+          type="button"
+          className="task-id"
+          title="Copy the task's id, to name it to Claude or in search"
+          aria-label={`Copy task id ${shortId(task.id)}`}
+          onClick={() =>
+            void copyText(`#${shortId(task.id)}`, "Task id copied")
+          }
+        >
+          #{shortId(task.id)}
+        </button>
         <IconButton
           label="Delete task"
           danger

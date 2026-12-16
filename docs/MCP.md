@@ -66,7 +66,9 @@ Arguments that name a project, stage, task, person or template take its id
 or its exact name (case-insensitive; people also by `@handle`). An ambiguous
 name is refused with the candidates' ids. Most task tools prefer an open
 task over closed ones with the same title; `reopen_task` and `delete_task`
-never guess and ask for an id instead. Tools that take a `task` also take
+never guess and ask for an id instead. A task also goes by its short id,
+the `#3f9c2a71` shown at the top of its panel (any unique prefix of 6+
+characters, `#` optional). Tools that take a `task` also take
 `in_project` to narrow a title. Dates are `YYYY-MM-DD`, times `HH:MM`,
 reminders `YYYY-MM-DDTHH:MM`, all Europe/Warsaw. Results are compact JSON
 with ids, titles, `due`, `status`, `project`, `stage`, `people` and `links`.

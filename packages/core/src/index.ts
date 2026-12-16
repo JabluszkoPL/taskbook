@@ -9,6 +9,7 @@ export * from "./dates";
 export * from "./links";
 export * from "./mentions";
 export * from "./match";
+export * from "./ids";
 export * from "./postpone";
 export * from "./recurrence";
 export * from "./dateText";

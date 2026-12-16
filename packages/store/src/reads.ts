@@ -26,6 +26,8 @@ import {
   sortTasks,
   warsawToInstant,
   type ID,
+  idPrefix,
+  idStartsWith,
   type IsoDate,
   type Person,
   type Project,
@@ -500,12 +502,18 @@ export function search(
 ): SearchResults {
   const q = normName(query);
   if (!q) return { tasks: [], projects: [], people: [] };
+  // A short id (the panel's `#3f9c2a71`) finds its task first.
+  const prefix = idPrefix(query);
+  const byId = (t: Task) => (prefix && idStartsWith(t.id, prefix) ? 0 : 1);
   const tasks = allTasks(db)
     .filter(
       (t) =>
-        t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q),
+        byId(t) === 0 ||
+        t.title.toLowerCase().includes(q) ||
+        t.notes.toLowerCase().includes(q),
     )
     .sort((a, b) => {
+      if (byId(a) !== byId(b)) return byId(a) - byId(b);
       // Open before closed, title hits before notes hits, then by due.
       const ao = a.status === "done" || a.status === "cancelled" ? 1 : 0;
       const bo = b.status === "done" || b.status === "cancelled" ? 1 : 0;

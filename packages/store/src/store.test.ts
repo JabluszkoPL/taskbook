@@ -1386,6 +1386,14 @@ describe("search and agenda", () => {
     expect(r.people.map((x) => x.handle)).toEqual(["bea"]);
   });
 
+  it("finds a task by its short id", () => {
+    store.createTask({ title: "Other" });
+    const t = store.createTask({ title: "Wanted" });
+    expect(
+      store.search(`#${t.id.slice(0, 8)}`).tasks.map((x) => x.title),
+    ).toEqual(["Wanted"]);
+  });
+
   it("builds the agenda", () => {
     store.createTask({ title: "late", dueDate: "2026-12-10" });
     store.createTask({ title: "today", dueDate: "2026-12-14" });

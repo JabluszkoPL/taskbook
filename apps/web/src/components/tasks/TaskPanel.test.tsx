@@ -22,6 +22,18 @@ function setup() {
 }
 
 describe("task panel", () => {
+  it("shows the short task id and copies it", async () => {
+    const { user } = renderApp("/?task=3f9c2a71-0b4e-4c1d-9a2b-123456789abc", {
+      "GET /api/tasks/:id": () =>
+        detail({ ...T, id: "3f9c2a71-0b4e-4c1d-9a2b-123456789abc" }),
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Copy task id 3f9c2a71" }),
+    );
+    expect(await navigator.clipboard.readText()).toBe("#3f9c2a71");
+    expect(await screen.findByText("Task id copied")).toBeTruthy();
+  });
+
   it("edits the title in place", async () => {
     const { user, server } = setup();
     const title = await screen.findByRole("textbox", { name: "Title" });

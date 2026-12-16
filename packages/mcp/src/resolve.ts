@@ -6,7 +6,13 @@
  * ambiguous name is refused with the candidates' ids rather than guessed.
  * People also match by handle, with or without `@`.
  */
-import { normName, normalizeHandle, type ID } from "@taskbook/core";
+import {
+  idPrefix,
+  idStartsWith,
+  normName,
+  normalizeHandle,
+  type ID,
+} from "@taskbook/core";
 import type {
   ProjectView,
   TaskView,
@@ -94,7 +100,8 @@ export function findPerson(store: Store, ref: string): ProjectPerson {
 type ProjectPerson = ReturnType<Store["listPeople"]>[number];
 
 /**
- * A task by id or exact title, optionally within one project. Closed tasks
+ * A task by id, short id (a unique id prefix like the panel's `#3f9c2a71`)
+ * or exact title, optionally within one project. Closed tasks
  * count too, but (unless preferOpen is false) an open task wins over closed
  * ones with the same title.
  */
@@ -114,6 +121,9 @@ export function findTask(
   });
   const byId = all.find((t) => t.id === ref);
   if (byId) return byId;
+  const prefix = idPrefix(ref);
+  const byPrefix = prefix ? all.filter((t) => idStartsWith(t.id, prefix)) : [];
+  if (byPrefix.length === 1) return byPrefix[0];
   const key = normName(ref);
   let hits = all.filter((t) => normName(t.title) === key);
   const open = hits.filter(
@@ -135,7 +145,15 @@ export function findTask(
         .join(", ")}.`,
     );
   }
+  if (byPrefix.length > 1) {
+    throw new ToolError(
+      `${byPrefix.length} task ids start with "${ref}". Pass more of the id: ${byPrefix
+        .slice(0, 20)
+        .map((t) => `${t.id} ("${t.title}")`)
+        .join(", ")}.`,
+    );
+  }
   throw new ToolError(
-    `No task${projectId ? ` in "${projects.get(projectId)}"` : ""} has the id or exact title "${ref}". Use list_tasks with text to search.`,
+    `No task${projectId ? ` in "${projects.get(projectId)}"` : ""} has the id, short id or exact title "${ref}". Use list_tasks with text to search.`,
   );
 }
