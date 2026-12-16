@@ -18,8 +18,18 @@ export function stage(
   projectId: string,
   name: string,
   sortOrder = 0,
+  over: Partial<Stage> = {},
 ): Stage {
-  return { id, projectId, name, note: "", sortOrder };
+  return {
+    id,
+    projectId,
+    name,
+    note: "",
+    sortOrder,
+    startDate: null,
+    endDate: null,
+    ...over,
+  };
 }
 
 export function project(
@@ -38,6 +48,7 @@ export function project(
     links: [],
     counts: { total: 0, open: 0, overdue: 0, dueToday: 0, done: 0 },
     nextDue: null,
+    currentStageId: null,
     ...over,
   };
 }

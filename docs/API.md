@@ -76,19 +76,32 @@ for today: it can go up or down. The web app celebrates every 5th one.
 
 | Method | Path                                 | Body                    | Returns             | Notes                                                                                                 |
 | ------ | ------------------------------------ | ----------------------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order. Each has `stages`, `links`, `counts`, `nextDue`                         |
+| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order. Each has `stages`, `links`, `counts`, `nextDue`, `currentStageId`       |
 | POST   | `/api/projects`                      | `CreateProjectRequest`  | `ProjectView` (201) | `stages: string[]` creates them in order                                                              |
 | POST   | `/api/projects/reorder`              | `ReorderRequest {ids}`  | `ProjectView[]`     | listed ids first in that order; Inbox stays first                                                     |
 | GET    | `/api/projects/:id`                  |                         | `ProjectView`       |                                                                                                       |
 | PATCH  | `/api/projects/:id`                  | `UpdateProjectRequest`  | `ProjectView`       | name, color, emoji, description, status (`active` / `paused` / `archived`; not for Inbox)             |
 | DELETE | `/api/projects/:id`                  |                         | 204                 | deletes its tasks too (history stays); Inbox refused. The UI should prefer archiving                  |
 | GET    | `/api/projects/:id/history`          | query as `/api/history` | `HistoryPage`       | the project's activity                                                                                |
-| POST   | `/api/projects/:id/stages`           | `CreateStageRequest`    | `Stage` (201)       | `index` to insert at a position                                                                       |
+| POST   | `/api/projects/:id/stages`           | `CreateStageRequest`    | `Stage` (201)       | `index` to insert at a position; optional `startDate` / `endDate`                                     |
 | POST   | `/api/projects/:id/stages/reorder`   | `ReorderRequest`        | `Stage[]`           |                                                                                                       |
-| PATCH  | `/api/stages/:id`                    | `UpdateStageRequest`    | `Stage`             | name, note                                                                                            |
+| PATCH  | `/api/stages/:id`                    | `UpdateStageRequest`    | `Stage`             | name, note, `startDate`, `endDate` (`null` clears; end before start is a `400`)                       |
 | DELETE | `/api/stages/:id`                    |                         | 204                 | its tasks stay in the project without a stage                                                         |
 | POST   | `/api/projects/:id/links`            | `AttachmentInput`       | `Attachment` (201)  | a project link (Confluence, Jira epic, Slack channel, URL). Remove with `DELETE /api/attachments/:id` |
 | POST   | `/api/projects/:id/save-as-template` | `SaveTemplateRequest`   | `Template` (201)    | whole project (`kind: project`) or one `stageId` (`kind: stage`); offsets from `anchorDate`           |
+| GET    | `/api/timeline?from=&to=`            | query `TimelineQuery`   | `TimelineView`      | active and paused projects (no Inbox, nothing archived) with each stage's `span`; see below           |
+
+A stage may have its own `startDate` / `endDate` (inclusive `YYYY-MM-DD`,
+either may be absent, end on or after start). A change is logged in the
+project's history (`stage_changed`, undoable). Its **span** (`StageSpan
+{ start, end, startDerived, endDerived }`, core `timeline.ts`) uses its own
+dates where set and fills the rest from its tasks' due dates (earliest and
+latest, open and done; cancelled ones do not count); `null` when it has
+neither. `currentStageId` is the stage whose span holds today (when several
+do, the one that started last, then the later stage). `/api/timeline` lists
+every stage without `from` / `to`; with them (either may be left out) only
+stages whose span overlaps that range. Templates never carry stage dates:
+saving one leaves them out, creating a project from one leaves them empty.
 
 ## Tasks
 
@@ -262,7 +275,9 @@ A restore takes the backup's settings through the PATCH validation one value
 at a time, groups key by key: a value that does not pass, or a key this
 version does not know, reads its default, and the other values of its group
 are still restored. `mcp` is never taken from a backup; it stays this Mac's.
-History is replaced too, so `doneToday` then follows the backup's.
+History is replaced too, so `doneToday` then follows the backup's. A
+backup from before stage dates restores with none (a pair with the end before
+the start is dropped).
 `taskBlockers` (the blocked-by links) may be missing from an older backup;
 links to a task the backup lacks, self-links, repeats and loops are dropped.
 

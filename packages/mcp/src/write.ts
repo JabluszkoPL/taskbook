@@ -4,9 +4,11 @@
  */
 import type { UpdateTaskRequest } from "@taskbook/contracts";
 import {
+  checkStageDates,
   detectAttachment,
   idPrefix,
   idStartsWith,
+  isIsoDate,
   normName,
   type ID,
   type ProjectStatus,
@@ -528,6 +530,7 @@ export function updateProject(
     emoji?: string;
     description?: string;
     add_stages?: string[];
+    stage_dates?: StageDatesArg[];
   },
 ) {
   const p = findProject(ctx.store, args.project);
@@ -540,13 +543,78 @@ export function updateProject(
       ? { description: args.description }
       : {}),
   };
-  if (Object.keys(patch).length === 0 && !args.add_stages?.length) {
+  if (
+    Object.keys(patch).length === 0 &&
+    !args.add_stages?.length &&
+    !args.stage_dates?.length
+  ) {
     throw new ToolError("Nothing to change.");
+  }
+  // Check every stage date before changing anything.
+  const known = [...p.stages.map((s) => s.name), ...(args.add_stages ?? [])];
+  for (const d of args.stage_dates ?? []) {
+    if (d.start_date === undefined && d.end_date === undefined)
+      throw new ToolError(
+        `stage_dates for "${d.stage}" needs start_date or end_date.`,
+      );
+    for (const v of [d.start_date, d.end_date]) {
+      if (v && !isIsoDate(v))
+        throw new ToolError(
+          `Stage dates must be YYYY-MM-DD, or "" to clear, not "${v}".`,
+        );
+    }
+    const isNew =
+      !p.stages.some((s) => s.id === d.stage) &&
+      !p.stages.some((s) => normName(s.name) === normName(d.stage)) &&
+      known.some((n) => normName(n) === normName(d.stage));
+    const current = isNew ? null : findStage(p, d.stage);
+    const pick = (v: string | undefined, was: string | null | undefined) =>
+      v === undefined ? (was ?? null) : v || null;
+    const problem = checkStageDates(
+      pick(d.start_date, current?.startDate),
+      pick(d.end_date, current?.endDate),
+    );
+    if (problem) throw new ToolError(`Stage "${d.stage}": ${problem}`);
   }
   if (Object.keys(patch).length) ctx.store.updateProject(p.id, patch, ACTOR);
   for (const name of args.add_stages ?? [])
     ctx.store.createStage(p.id, { name }, ACTOR);
-  return { updated: projectSummary(ctx.store.getProject(p.id)) };
+  if (args.stage_dates?.length) {
+    const fresh = ctx.store.getProject(p.id);
+    for (const d of args.stage_dates) {
+      const stage = findStage(fresh, d.stage);
+      ctx.store.updateStage(
+        stage.id,
+        {
+          ...(d.start_date !== undefined
+            ? { startDate: d.start_date || null }
+            : {}),
+          ...(d.end_date !== undefined ? { endDate: d.end_date || null } : {}),
+        },
+        ACTOR,
+      );
+    }
+  }
+  const after = ctx.store.getProject(p.id);
+  return {
+    updated: projectSummary(after),
+    ...(args.stage_dates?.length
+      ? {
+          stages: after.stages.map((s) => ({
+            name: s.name,
+            startDate: s.startDate,
+            endDate: s.endDate,
+          })),
+        }
+      : {}),
+  };
+}
+
+/** One entry of update_project's `stage_dates`: "" clears a date. */
+export interface StageDatesArg {
+  stage: string;
+  start_date?: string;
+  end_date?: string;
 }
 
 export function applyTemplate(

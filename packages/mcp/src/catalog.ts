@@ -177,7 +177,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_projects",
     "List projects",
-    "Projects with id, status, stages, counts (open, overdue, due today, done), the next deadline and links. Archived projects only with include_archived.",
+    "Projects with id, status, stages (with their set dates, if any), the current stage (the one running today), counts (open, overdue, due today, done), the next deadline and links. Archived projects only with include_archived.",
     obj({
       include_archived: bool("Include archived projects (default false)."),
     }),
@@ -186,7 +186,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_project",
     "Get a project",
-    "One project: description, links, stages with their open tasks in order, open tasks without a stage, and recent history.",
+    "One project: description, links, the current stage, stages in order with their set dates, their span (own dates, or derived from their tasks' due dates) and open tasks, open tasks without a stage, and recent history.",
     obj(
       {
         project: PROJECT,
@@ -195,6 +195,17 @@ const ENTRIES: ToolEntry[] = [
       ["project"],
     ),
     (ctx, args) => read.getProject(ctx, args),
+  ),
+  readTool(
+    "get_timeline",
+    "Get the timeline",
+    'Stages of active projects (paused too with include_paused) that run in a date range, as spans: start, end, and from "dates" (the stage\'s own dates), "tasks" (derived from its tasks\' due dates) or both; plus each project\'s current stage. Default range: three months from the start of last month.',
+    obj({
+      from: date("Range start (default: first day of last month)"),
+      to: date("Range end, inclusive (default: three months after from)"),
+      include_paused: bool("Include paused projects (default false)."),
+    }),
+    (ctx, args) => read.getTimeline(ctx, args),
   ),
   readTool(
     "list_tasks",
@@ -577,7 +588,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "update_project",
     "Update a project",
-    "Rename a project, change its status (active, paused, archived), color, emoji or description, or add stages.",
+    "Rename a project, change its status (active, paused, archived), color, emoji or description, add stages, or set when stages run (stage_dates; applied after add_stages, so new stages can be dated in the same call).",
     obj(
       {
         project: PROJECT,
@@ -587,6 +598,18 @@ const ENTRIES: ToolEntry[] = [
         emoji: text("One emoji, or empty for none."),
         description: text("New description."),
         add_stages: list("Stage names to append.", undefined, 50),
+        stage_dates: list(
+          'Planned dates of stages. Each: the stage and a start_date and/or end_date (YYYY-MM-DD, inclusive; "" clears one). End must not be before start. A date left out keeps its value.',
+          obj(
+            {
+              stage: STAGE,
+              start_date: text('YYYY-MM-DD, or "" to clear.'),
+              end_date: text('YYYY-MM-DD, or "" to clear.'),
+            },
+            ["stage"],
+          ),
+          50,
+        ),
       },
       ["project"],
     ),
@@ -725,4 +748,5 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.
 - A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
+- Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today).
 - create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields.`;

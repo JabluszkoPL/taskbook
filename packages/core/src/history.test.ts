@@ -153,13 +153,49 @@ describe("diffProject / diffStage / diffPerson", () => {
     expect(diffProject(project, { ...project, sortOrder: 3 })).toEqual([]);
   });
 
-  it("diffs stages and people", () => {
+  it("diffs stage dates with the stage's name", () => {
+    const s0 = {
+      id: "s",
+      projectId: "p",
+      name: "Beta",
+      note: "",
+      sortOrder: 0,
+      startDate: null,
+      endDate: "2026-12-20",
+    };
     expect(
-      diffStage(
-        { id: "s", projectId: "p", name: "A", note: "", sortOrder: 0 },
-        { id: "s", projectId: "p", name: "B", note: "", sortOrder: 1 },
-      ),
-    ).toHaveLength(1);
+      diffStage(s0, { ...s0, startDate: "2026-12-01", endDate: null }),
+    ).toEqual([
+      {
+        kind: "stage_changed",
+        summary: 'Stage "Beta" start date set to 2026-12-01',
+        before: { startDate: null },
+        after: { startDate: "2026-12-01" },
+      },
+      {
+        kind: "stage_changed",
+        summary: 'Stage "Beta" end date cleared (was 2026-12-20)',
+        before: { endDate: "2026-12-20" },
+        after: { endDate: null },
+      },
+    ]);
+    expect(diffStage(s0, { ...s0, endDate: "2026-12-24" })[0].summary).toBe(
+      'Stage "Beta" end date changed from 2026-12-20 to 2026-12-24',
+    );
+    expect(diffStage(s0, { ...s0 })).toEqual([]);
+  });
+
+  it("diffs stages and people", () => {
+    const s0 = {
+      id: "s",
+      projectId: "p",
+      name: "A",
+      note: "",
+      sortOrder: 0,
+      startDate: null,
+      endDate: null,
+    };
+    expect(diffStage(s0, { ...s0, name: "B", sortOrder: 1 })).toHaveLength(1);
     const person: Person = {
       id: "u",
       name: "Jess",

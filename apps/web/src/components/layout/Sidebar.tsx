@@ -130,6 +130,12 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           label="All tasks"
           active={pathname === "/tasks"}
         />
+        <NavLink
+          to="/timeline"
+          icon="timeline"
+          label="Timeline"
+          active={pathname === "/timeline"}
+        />
 
         <div className="sidebar-section-row">
           <NavLink

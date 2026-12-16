@@ -16,12 +16,17 @@ import {
   type BackupFile,
   type SettingsPatch,
 } from "@taskbook/contracts";
-import { findBlockerCycle, type BlockerEdge } from "@taskbook/core";
+import {
+  checkStageDates,
+  findBlockerCycle,
+  type BlockerEdge,
+} from "@taskbook/core";
 import { badRequest, type Tx } from "./context";
 import type { SqliteDriver, SqlValue } from "./driver";
 import {
   ATTACHMENT_INSERT,
   PROJECT_INSERT,
+  STAGE_INSERT,
   TASK_INSERT,
   attachmentFromRow,
   attachmentParams,
@@ -32,6 +37,7 @@ import {
   projectFromRow,
   projectParams,
   stageFromRow,
+  stageParams,
   taskFromRow,
   taskParams,
   templateFromRow,
@@ -131,10 +137,14 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
   try {
     for (const p of d.projects) db.run(PROJECT_INSERT, projectParams(p));
     for (const s of d.stages) {
-      db.run(
-        "INSERT INTO stages (id, project_id, name, note, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-        [s.id, s.projectId, s.name, s.note, s.sortOrder, tx.nowIso],
-      );
+      // Older backups have no stage dates; a malformed pair is dropped
+      // rather than failing the whole restore.
+      const start = s.startDate ?? null;
+      const end = s.endDate ?? null;
+      const dates = checkStageDates(start, end)
+        ? { startDate: null, endDate: null }
+        : { startDate: start, endDate: end };
+      db.run(STAGE_INSERT, stageParams({ ...s, ...dates }, tx.nowIso));
     }
     for (const p of d.people) {
       db.run(

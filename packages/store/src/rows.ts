@@ -84,7 +84,26 @@ export function stageFromRow(r: Row): Stage {
     name: s(r.name),
     note: s(r.note),
     sortOrder: n(r.sort_order),
+    startDate: sn(r.start_date),
+    endDate: sn(r.end_date),
   };
+}
+
+export const STAGE_INSERT =
+  "INSERT INTO stages (id, project_id, name, note, sort_order, start_date, end_date, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)";
+
+export function stageParams(st: Stage, createdAt: string): SqlValue[] {
+  return [
+    st.id,
+    st.projectId,
+    st.name,
+    st.note,
+    st.sortOrder,
+    // A backup from before stage dates has none.
+    st.startDate ?? null,
+    st.endDate ?? null,
+    createdAt,
+  ];
 }
 
 export function taskFromRow(r: Row): Task {

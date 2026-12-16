@@ -36,6 +36,8 @@ import type {
   SettingsPatch,
   TaskDetail,
   TaskView,
+  TimelineStage,
+  TimelineView,
   TemplateSummary,
   UpdatePersonRequest,
   UpdateProjectRequest,
@@ -403,6 +405,23 @@ export class Store {
       [reads.requireProject(this.db, id)],
       this.today(),
     )[0];
+  }
+
+  /**
+   * Active and paused projects with their stages' spans; with from / to,
+   * only stages whose span overlaps that range.
+   */
+  timeline(query: { from?: IsoDate; to?: IsoDate } = {}): TimelineView {
+    return reads.timeline(this.db, this.today(), query);
+  }
+
+  /** A project's stages with their spans, in stage order (any status). */
+  stageSpans(projectId: ID): TimelineStage[] {
+    reads.requireProject(this.db, projectId);
+    return reads.stagesWithSpans(
+      reads.stagesOf(this.db, projectId),
+      reads.stageTaskRanges(this.db, [projectId]),
+    );
   }
 
   listTasks(

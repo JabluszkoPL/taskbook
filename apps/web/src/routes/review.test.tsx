@@ -14,6 +14,7 @@ import {
   MAYA,
   person,
   project,
+  stage,
   task,
 } from "../test/fixtures";
 
@@ -305,9 +306,9 @@ describe("project settings stages", () => {
     const three = {
       ...ALPHA,
       stages: [
-        { id: "s1", projectId: "alpha", name: "One", note: "", sortOrder: 0 },
-        { id: "s2", projectId: "alpha", name: "Two", note: "", sortOrder: 1 },
-        { id: "s3", projectId: "alpha", name: "Three", note: "", sortOrder: 2 },
+        stage("s1", "alpha", "One", 0),
+        stage("s2", "alpha", "Two", 1),
+        stage("s3", "alpha", "Three", 2),
       ],
     };
     const { server } = renderApp(

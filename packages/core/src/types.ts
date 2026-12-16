@@ -57,6 +57,13 @@ export interface Stage {
   /** Free text; the Google Doc importer puts a heading's date here. */
   note: string;
   sortOrder: number;
+  /**
+   * When the stage is planned to run, inclusive. Either may be absent; when
+   * both are set, end >= start. Without them the timeline derives a span
+   * from the stage's task due dates (see timeline.ts).
+   */
+  startDate: IsoDate | null;
+  endDate: IsoDate | null;
 }
 
 /* --------------------------------- tasks ---------------------------------- */

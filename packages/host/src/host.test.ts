@@ -15,8 +15,9 @@ import type {
   ProjectView,
   TaskDetail,
   TaskView,
+  TimelineView,
 } from "@taskbook/contracts";
-import type { Notification } from "@taskbook/core";
+import type { Notification, Stage } from "@taskbook/core";
 import { WRITES_OFF_MESSAGE } from "@taskbook/mcp";
 import { SCHEMA_VERSION } from "@taskbook/store";
 import { startHost, type HostOptions, type RunningHost } from "./host";
@@ -228,6 +229,63 @@ describe("REST API", () => {
       `/api/projects/${project.data.id}/history`,
     );
     expect(history.data.events[0].kind).toBe("task_deleted");
+  });
+
+  it("dates stages and serves the timeline", async () => {
+    await start();
+    const project = await api<ProjectView>("POST", "/api/projects", {
+      name: "Alpha",
+      stages: ["Pre", "Beta"],
+    });
+    const [pre, beta] = project.data.stages;
+    const dated = await api<Stage>("PATCH", `/api/stages/${beta.id}`, {
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+    });
+    expect(dated.data).toMatchObject({
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+    });
+    const bad = await api("PATCH", `/api/stages/${beta.id}`, {
+      endDate: "2026-11-30",
+    });
+    expect(bad.status).toBe(400);
+    await api("POST", "/api/tasks", {
+      title: "Kickoff",
+      projectId: project.data.id,
+      stageId: pre.id,
+      dueDate: "2026-11-10",
+    });
+    const all = await api<TimelineView>("GET", "/api/timeline");
+    expect(all.data.today).toBe("2026-12-14");
+    expect(all.data.projects).toHaveLength(1);
+    expect(all.data.projects[0]).toMatchObject({
+      name: "Alpha",
+      currentStageId: beta.id,
+    });
+    expect(all.data.projects[0].stages.map((s) => s.span)).toEqual([
+      {
+        start: "2026-11-10",
+        end: "2026-11-10",
+        startDerived: true,
+        endDerived: true,
+      },
+      {
+        start: "2026-12-01",
+        end: "2026-12-31",
+        startDerived: false,
+        endDerived: false,
+      },
+    ]);
+    const dec = await api<TimelineView>(
+      "GET",
+      "/api/timeline?from=2026-12-01&to=2026-12-31",
+    );
+    expect(dec.data.projects[0].stages.map((s) => s.name)).toEqual(["Beta"]);
+    expect(
+      (await api("GET", "/api/timeline?from=2026-12-31&to=2026-12-01")).status,
+    ).toBe(400);
+    expect((await api("GET", "/api/timeline?from=soon")).status).toBe(400);
   });
 
   it("counts the tasks the user (or MCP) finished today in bootstrap", async () => {

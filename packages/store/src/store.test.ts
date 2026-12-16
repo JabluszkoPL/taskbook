@@ -2270,3 +2270,233 @@ describe("celebration settings", () => {
     });
   });
 });
+
+describe("stage dates", () => {
+  const project = () =>
+    store.createProject({ name: "Alpha", stages: ["Pre", "Beta"] });
+
+  it("upgrades a version 4 database: stages have no dates", () => {
+    const db = openNodeDatabase(":memory:");
+    migrate(
+      db,
+      MIGRATIONS.filter((m) => m.version <= 4),
+    );
+    db.run(
+      "INSERT INTO projects (id, name, created_at, updated_at) VALUES ('p', 'P', 'c', 'u')",
+    );
+    db.run(
+      "INSERT INTO stages (id, project_id, name, created_at) VALUES ('s', 'p', 'Beta', 'c')",
+    );
+    expect(migrate(db)).toBe(SCHEMA_VERSION);
+    expect(
+      db.get("SELECT name, start_date, end_date FROM stages WHERE id = 's'"),
+    ).toEqual({ name: "Beta", start_date: null, end_date: null });
+  });
+
+  it("new stages have none; a stage can be created with them", () => {
+    const p = project();
+    expect(p.stages[0]).toMatchObject({ startDate: null, endDate: null });
+    const s = store.createStage(p.id, {
+      name: "Release",
+      startDate: "2027-01-04",
+      endDate: "2027-01-08",
+    });
+    expect(store.getProject(p.id).stages[2]).toMatchObject({
+      id: s.id,
+      startDate: "2027-01-04",
+      endDate: "2027-01-08",
+    });
+  });
+
+  it("sets, changes and clears dates, with project history", () => {
+    const p = project();
+    const beta = p.stages[1];
+    store.updateStage(beta.id, {
+      startDate: "2026-12-01",
+      endDate: "2026-12-20",
+    });
+    expect(lastEvents(2).map((e) => [e.kind, e.projectId, e.summary])).toEqual([
+      ["stage_changed", p.id, 'Stage "Beta" end date set to 2026-12-20'],
+      ["stage_changed", p.id, 'Stage "Beta" start date set to 2026-12-01'],
+    ]);
+    const before = historyCount();
+    store.updateStage(beta.id, { startDate: "2026-12-01" });
+    expect(historyCount()).toBe(before);
+    store.updateStage(beta.id, { endDate: null }, "mcp");
+    expect(lastEvents()[0]).toMatchObject({
+      actor: "mcp",
+      summary: 'Stage "Beta" end date cleared (was 2026-12-20)',
+      before: { endDate: "2026-12-20" },
+      after: { endDate: null },
+    });
+    expect(store.getProject(p.id).stages[1]).toMatchObject({
+      startDate: "2026-12-01",
+      endDate: null,
+    });
+    expect(
+      store.history({ projectId: p.id }).events.map((e) => e.summary),
+    ).toContain('Stage "Beta" start date set to 2026-12-01');
+  });
+
+  it("undoes a date change", () => {
+    const beta = project().stages[1];
+    store.updateStage(beta.id, { startDate: "2026-12-01" });
+    store.undoHistory(lastEvents()[0].id);
+    expect(store.getProject(beta.projectId).stages[1].startDate).toBeNull();
+  });
+
+  it("refuses bad dates and an end before the start", () => {
+    const beta = project().stages[1];
+    const fails = (patch: object, message: RegExp) =>
+      expect(() => store.updateStage(beta.id, patch)).toThrow(message);
+    fails({ startDate: "2026-02-30" }, /startDate must be a date/);
+    fails({ endDate: 20261201 }, /endDate must be a date/);
+    fails(
+      { startDate: "2026-12-10", endDate: "2026-12-09" },
+      /end date can't be before/,
+    );
+    store.updateStage(beta.id, { startDate: "2026-12-10" });
+    fails({ endDate: "2026-12-01" }, /end date can't be before/);
+    // "" clears, like null.
+    store.updateStage(beta.id, { startDate: "" as never });
+    expect(store.getProject(beta.projectId).stages[1].startDate).toBeNull();
+  });
+
+  it("knows the current stage from own dates or task dates", () => {
+    const p = project();
+    const [pre, beta] = p.stages;
+    expect(store.getProject(p.id).currentStageId).toBeNull();
+    // Derived: Pre's tasks run 2026-12-10..2026-12-16 around today (12-14).
+    store.createTask({
+      title: "a",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-10",
+    });
+    store.createTask({
+      title: "b",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-16",
+    });
+    expect(store.getProject(p.id).currentStageId).toBe(pre.id);
+    // Own dates that started later win.
+    store.updateStage(beta.id, {
+      startDate: "2026-12-12",
+      endDate: "2026-12-31",
+    });
+    expect(store.getProject(p.id).currentStageId).toBe(beta.id);
+    expect(
+      store.listProjects().find((x) => x.id === p.id)?.currentStageId,
+    ).toBe(beta.id);
+  });
+
+  it("lists active and paused projects on the timeline with spans", () => {
+    const p = project();
+    const [pre, beta] = p.stages;
+    store.createTask({
+      title: "a",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-11-02",
+    });
+    const done = store.createTask({
+      title: "b",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-11-20",
+    });
+    store.completeTask(done.id);
+    const gone = store.createTask({
+      title: "c",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2027-05-01",
+    });
+    store.updateTask(gone.id, { status: "cancelled" });
+    store.updateStage(beta.id, {
+      startDate: "2026-12-01",
+      endDate: "2026-12-31",
+    });
+    const paused = store.createProject({ name: "Paused", status: "paused" });
+    store.createProject({ name: "Old", status: "archived" });
+
+    const tl = store.timeline();
+    expect(tl.today).toBe("2026-12-14");
+    expect(tl.projects.map((x) => x.name)).toEqual(["Alpha", "Paused"]);
+    const alpha = tl.projects[0];
+    expect(alpha.currentStageId).toBe(beta.id);
+    expect(alpha.stages.map((s) => [s.name, s.span])).toEqual([
+      [
+        "Pre",
+        {
+          start: "2026-11-02",
+          end: "2026-11-20",
+          startDerived: true,
+          endDerived: true,
+        },
+      ],
+      [
+        "Beta",
+        {
+          start: "2026-12-01",
+          end: "2026-12-31",
+          startDerived: false,
+          endDerived: false,
+        },
+      ],
+    ]);
+    expect(tl.projects[1]).toMatchObject({ id: paused.id, stages: [] });
+
+    const december = store.timeline({ from: "2026-12-01", to: "2026-12-31" });
+    expect(december).toMatchObject({ from: "2026-12-01", to: "2026-12-31" });
+    expect(december.projects[0].stages.map((s) => s.name)).toEqual(["Beta"]);
+    expect(store.stageSpans(p.id).map((s) => s.span?.start)).toEqual([
+      "2026-11-02",
+      "2026-12-01",
+    ]);
+  });
+
+  it("templates leave stage dates out both ways", () => {
+    const p = project();
+    store.updateStage(p.stages[0].id, { startDate: "2026-12-01" });
+    store.createTask({ title: "a", projectId: p.id, stageId: p.stages[0].id });
+    const tpl = store.saveTemplateFromProject(p.id, {
+      name: "T",
+      anchorDate: "2026-12-14",
+    });
+    expect(JSON.stringify(tpl.stages)).not.toContain("2026-12-01");
+    const res = store.createProjectFromTemplate(tpl.id, {
+      anchorDate: "2027-01-04",
+      name: "Q",
+    });
+    for (const s of store.getProject(res.projectId).stages)
+      expect(s).toMatchObject({ startDate: null, endDate: null });
+  });
+
+  it("backs dates up, and restores a backup made before them", () => {
+    const beta = project().stages[1];
+    store.updateStage(beta.id, {
+      startDate: "2026-12-01",
+      endDate: "2026-12-20",
+    });
+    const backup = JSON.parse(JSON.stringify(store.exportBackup("1.0.0")));
+    const other = makeTestStore().store;
+    other.restoreBackup(backup);
+    expect(other.getProject(beta.projectId).stages[1]).toMatchObject({
+      startDate: "2026-12-01",
+      endDate: "2026-12-20",
+    });
+    for (const row of backup.data.stages) {
+      delete row.startDate;
+      delete row.endDate;
+    }
+    const older = makeTestStore().store;
+    older.restoreBackup(backup);
+    expect(older.getProject(beta.projectId).stages[1]).toMatchObject({
+      name: "Beta",
+      startDate: null,
+      endDate: null,
+    });
+  });
+});

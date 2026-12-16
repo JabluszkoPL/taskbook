@@ -254,13 +254,35 @@ export function diffProject(before: Project, after: Project): HistoryChange[] {
 }
 
 export function diffStage(before: Stage, after: Stage): HistoryChange[] {
-  return diffFields(
+  const out = diffFields(
     before,
     after,
     { name: "Stage name", note: "Stage note" },
     "stage_changed",
     ["name"],
   );
+  const dates = [
+    ["startDate", "start date"],
+    ["endDate", "end date"],
+  ] as const;
+  for (const [key, label] of dates) {
+    // A record from before stage dates has none.
+    const a = before[key] ?? null;
+    const b = after[key] ?? null;
+    if (a === b) continue;
+    const what = `Stage ${quote(after.name)} ${label}`;
+    out.push({
+      kind: "stage_changed",
+      summary: !a
+        ? `${what} set to ${b}`
+        : !b
+          ? `${what} cleared (was ${a})`
+          : `${what} changed from ${a} to ${b}`,
+      before: { [key]: a },
+      after: { [key]: b },
+    });
+  }
+  return out;
 }
 
 export function diffPerson(before: Person, after: Person): HistoryChange[] {

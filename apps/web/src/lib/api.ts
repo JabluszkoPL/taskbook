@@ -52,6 +52,8 @@ import type {
   TaskListQuery,
   TaskView,
   TemplateSummary,
+  TimelineQuery,
+  TimelineView,
   UpdatePersonRequest,
   UpdateProjectRequest,
   UpdateStageRequest,
@@ -199,6 +201,8 @@ export const api = {
   updateStage: (id: ID, req: UpdateStageRequest) =>
     patch<Stage>(`/api/stages/${enc(id)}`, req),
   deleteStage: (id: ID) => del(`/api/stages/${enc(id)}`),
+  timeline: (query: TimelineQuery = {}) =>
+    get<TimelineView>("/api/timeline", { ...query }),
   addProjectLink: (projectId: ID, input: AttachmentInput) =>
     post<Attachment>(`/api/projects/${enc(projectId)}/links`, input),
   saveAsTemplate: (projectId: ID, req: SaveTemplateRequest) =>

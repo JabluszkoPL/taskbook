@@ -54,11 +54,19 @@ export interface CreateStageRequest {
   note?: string;
   /** Insert at this position (0 = first). Default: last. */
   index?: number;
+  /** When the stage runs (inclusive); null or absent = not set. */
+  startDate?: IsoDate | null;
+  /** On or after startDate when both are set. */
+  endDate?: IsoDate | null;
 }
 
 export interface UpdateStageRequest {
   name?: string;
   note?: string;
+  /** null clears it. */
+  startDate?: IsoDate | null;
+  /** null clears it; on or after startDate when both are set. */
+  endDate?: IsoDate | null;
 }
 
 /* ------------------------------ attachments ------------------------------- */
@@ -218,6 +226,14 @@ export interface TaskListQuery {
   blocked?: "true" | "false";
   sort?: TaskSort;
   limit?: string;
+}
+
+/* -------------------------------- timeline -------------------------------- */
+
+/** `GET /api/timeline`: with from / to, only stages whose span overlaps. */
+export interface TimelineQuery {
+  from?: IsoDate;
+  to?: IsoDate;
 }
 
 /* --------------------------------- people --------------------------------- */

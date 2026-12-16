@@ -30,6 +30,7 @@ const VIEWS: { label: string; to: string; icon: IconName }[] = [
   { label: "Upcoming", to: "/upcoming", icon: "calendar" },
   { label: "All tasks", to: "/tasks", icon: "list" },
   { label: "Projects", to: "/projects", icon: "folder" },
+  { label: "Timeline", to: "/timeline", icon: "timeline" },
   { label: "People", to: "/people", icon: "users" },
   { label: "Templates", to: "/templates", icon: "template" },
   { label: "History", to: "/history", icon: "history" },

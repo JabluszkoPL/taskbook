@@ -501,8 +501,31 @@ textarea.project-desc:focus {
 .stage-fields {
   flex: 1;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 6px;
+}
+.project-card-stage {
+  color: var(--text);
+  font-weight: 500;
+}
+.stage-dates {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.stage-dates input {
+  width: 9.5em;
+}
+.stage-dates-sep {
+  color: var(--faint);
+}
+@media (max-width: 900px) {
+  .stage-fields {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .stage-dates {
+    grid-column: 1 / -1;
+  }
 }
 .stage-add {
   display: flex;

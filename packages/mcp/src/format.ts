@@ -11,6 +11,7 @@ import {
   type Attachment,
   type HistoryEvent,
   type TaskRef,
+  type StageSpan,
   type Template,
 } from "@taskbook/core";
 import type { Store } from "@taskbook/store";
@@ -94,7 +95,28 @@ export function taskRef(r: TaskRef) {
   return { id: r.id, title: r.title, status: r.status };
 }
 
+/**
+ * A stage span for a model: the days and where they come from - `dates`
+ * (the stage's own start and end), `tasks` (its tasks' due dates) or
+ * `dates and tasks` (one own date, the other end from tasks).
+ */
+export function spanSummary(span: StageSpan | null) {
+  if (!span) return null;
+  return {
+    start: span.start,
+    end: span.end,
+    from:
+      !span.startDerived && !span.endDerived
+        ? "dates"
+        : span.startDerived && span.endDerived
+          ? "tasks"
+          : "dates and tasks",
+  };
+}
+
 export function projectSummary(p: ProjectView) {
+  const current = p.stages.find((s) => s.id === p.currentStageId);
+  const dated = p.stages.filter((s) => s.startDate || s.endDate);
   return {
     id: p.id,
     name: p.name,
@@ -102,6 +124,16 @@ export function projectSummary(p: ProjectView) {
     ...(p.emoji ? { emoji: p.emoji } : {}),
     ...(p.isInbox ? { inbox: true } : {}),
     stages: p.stages.map((s) => s.name),
+    ...(dated.length
+      ? {
+          stageDates: dated.map((s) => ({
+            stage: s.name,
+            start: s.startDate,
+            end: s.endDate,
+          })),
+        }
+      : {}),
+    ...(current ? { currentStage: current.name } : {}),
     open: p.counts.open,
     overdue: p.counts.overdue,
     dueToday: p.counts.dueToday,

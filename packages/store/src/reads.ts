@@ -14,18 +14,24 @@ import type {
   TaskDetail,
   TaskView,
   TemplateSummary,
+  TimelineStage,
+  TimelineView,
 } from "@taskbook/contracts";
 import {
   addDays,
   buildAgenda,
   compareByDue,
   countBlueprints,
+  currentStageId,
   isIsoDate,
   matchesFilter,
   normName,
   sortTasks,
+  spanOverlaps,
+  stageSpan,
   warsawToInstant,
   type Attachment,
+  type DateRange,
   type ID,
   idPrefix,
   idStartsWith,
@@ -130,6 +136,81 @@ export function requireStage(db: SqliteDriver, id: ID): Stage {
   return s;
 }
 
+/**
+ * The earliest and latest due date of each stage's tasks (open and done,
+ * subtasks included; cancelled ones left out), for the stages of the given
+ * projects. The SQL twin of core's taskDateRanges.
+ */
+export function stageTaskRanges(
+  db: SqliteDriver,
+  projectIds: ID[],
+): Map<ID, DateRange> {
+  const out = new Map<ID, DateRange>();
+  if (projectIds.length === 0) return out;
+  for (const r of db.all<Row>(
+    `SELECT stage_id, MIN(due_date) AS min, MAX(due_date) AS max FROM tasks
+      WHERE stage_id IS NOT NULL AND due_date IS NOT NULL AND status <> 'cancelled'
+        AND project_id IN (SELECT value FROM json_each(?))
+      GROUP BY stage_id`,
+    [JSON.stringify(projectIds)],
+  )) {
+    out.set(String(r.stage_id), { min: String(r.min), max: String(r.max) });
+  }
+  return out;
+}
+
+/** Each stage with its span (see core timeline.ts), in stage order. */
+export function stagesWithSpans(
+  stages: Stage[],
+  ranges: Map<ID, DateRange>,
+): TimelineStage[] {
+  return stages.map((s) => ({ ...s, span: stageSpan(s, ranges.get(s.id)) }));
+}
+
+/**
+ * Active and paused projects (no Inbox, nothing archived) with their stages'
+ * spans. With `from` / `to`, only stages whose span overlaps that range.
+ */
+export function timeline(
+  db: SqliteDriver,
+  today: IsoDate,
+  query: { from?: IsoDate; to?: IsoDate } = {},
+): TimelineView {
+  const projects = allProjects(db).filter(
+    (p) => !p.isInbox && p.status !== "archived",
+  );
+  const ids = projects.map((p) => p.id);
+  const ranges = stageTaskRanges(db, ids);
+  const stages = new Map<ID, Stage[]>();
+  for (const r of db.all<Row>(
+    "SELECT * FROM stages WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
+    [JSON.stringify(ids)],
+  )) {
+    const st = stageFromRow(r);
+    stages.set(st.projectId, [...(stages.get(st.projectId) ?? []), st]);
+  }
+  const ranged = query.from !== undefined || query.to !== undefined;
+  return {
+    today,
+    from: query.from ?? null,
+    to: query.to ?? null,
+    projects: projects.map((p) => {
+      const all = stagesWithSpans(stages.get(p.id) ?? [], ranges);
+      return {
+        id: p.id,
+        name: p.name,
+        emoji: p.emoji,
+        color: p.color,
+        status: p.status,
+        currentStageId: currentStageId(all, today),
+        stages: ranged
+          ? all.filter((s) => spanOverlaps(s.span, query.from, query.to))
+          : all,
+      };
+    }),
+  };
+}
+
 export function projectViews(
   db: SqliteDriver,
   projects: Project[],
@@ -169,6 +250,10 @@ export function projectViews(
     const s = stageFromRow(r);
     stages.set(s.projectId, [...(stages.get(s.projectId) ?? []), s]);
   }
+  const ranges = stageTaskRanges(
+    db,
+    projects.map((p) => p.id),
+  );
   const links = new Map<string, ReturnType<typeof attachmentFromRow>[]>();
   for (const r of db.all<Row>(
     "SELECT * FROM attachments WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
@@ -180,9 +265,10 @@ export function projectViews(
   return projects.map((p) => {
     const c = counts.get(p.id);
     const nd = next.get(p.id);
+    const own = stages.get(p.id) ?? [];
     return {
       ...p,
-      stages: stages.get(p.id) ?? [],
+      stages: own,
       links: links.get(p.id) ?? [],
       counts: {
         total: Number(c?.total ?? 0),
@@ -199,6 +285,7 @@ export function projectViews(
             dueTime: nd.due_time === null ? null : String(nd.due_time),
           }
         : null,
+      currentStageId: currentStageId(stagesWithSpans(own, ranges), today),
     };
   });
 }

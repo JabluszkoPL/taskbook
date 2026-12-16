@@ -250,6 +250,16 @@ export function buildApi(deps: ApiDeps): Router {
     store.deleteStage(c.params.id);
     return undefined;
   });
+  r.get("/api/timeline", (c) => {
+    const from = qDate(c.query, "from");
+    const to = qDate(c.query, "to");
+    if (from && to && to < from)
+      throw badRequest("to must be on or after from.");
+    return store.timeline({
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+    });
+  });
 
   /* -------------------------------- tasks ------------------------------- */
   r.get("/api/tasks", (c) => {

@@ -14,7 +14,7 @@ import {
   type TaskStatus,
 } from "@taskbook/core";
 
-const MONTHS = [
+export const MONTHS = [
   "Jan",
   "Feb",
   "Mar",

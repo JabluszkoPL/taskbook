@@ -1,7 +1,15 @@
 /**
  * Read tools. Each returns compact JSON (see ./format).
  */
-import type { ID, TaskStatus } from "@taskbook/core";
+import {
+  TIMELINE_MONTHS,
+  addDays,
+  addMonths,
+  spanOverlaps,
+  timelineRange,
+  type ID,
+  type TaskStatus,
+} from "@taskbook/core";
 import { ToolError, type ToolContext } from "./context";
 import {
   historyLine,
@@ -10,6 +18,7 @@ import {
   personSummary,
   projectSummary,
   taskRef,
+  spanSummary,
   taskSummary,
   templateDetail,
 } from "./format";
@@ -59,19 +68,78 @@ export function getProject(
   );
   const byStage = (stageId: ID | null) =>
     open.filter((t) => t.stageId === stageId).map((t) => taskSummary(t, l));
+  const spans = new Map(ctx.store.stageSpans(p.id).map((s) => [s.id, s.span]));
+  const { stageDates: _dates, ...summary } = projectSummary(p);
   return {
-    ...projectSummary(p),
+    ...summary,
     description: p.description,
     stages: p.stages.map((s) => ({
       id: s.id,
       name: s.name,
       ...(s.note ? { note: s.note } : {}),
+      startDate: s.startDate,
+      endDate: s.endDate,
+      span: spanSummary(spans.get(s.id) ?? null),
       openTasks: byStage(s.id),
     })),
     openTasksWithoutStage: byStage(null),
     recentHistory: ctx.store
       .history({ projectId: p.id, limit: args.history_limit ?? 15 })
       .events.map(historyLine),
+  };
+}
+
+/**
+ * Active (and, on request, paused) projects with their stages' spans in a
+ * date range; default three months from the start of last month (one end
+ * given: three months from it). Only
+ * stages whose span overlaps the range; projects with none are named in
+ * `withoutStagesInRange`.
+ */
+export function getTimeline(
+  ctx: ToolContext,
+  args: { from?: string; to?: string; include_paused?: boolean },
+) {
+  const today = ctx.store.today();
+  // A missing end is three months from the other; neither = the default.
+  const span = (d: string, months: number) =>
+    addDays(addMonths(d, months), months > 0 ? -1 : 1);
+  const range = timelineRange(today);
+  const from =
+    args.from ?? (args.to ? span(args.to, -TIMELINE_MONTHS) : range.from);
+  const to = args.to ?? (args.from ? span(from, TIMELINE_MONTHS) : range.to);
+  if (to < from) throw new ToolError("to must be on or after from.");
+  const projects = ctx.store
+    .timeline()
+    .projects.filter((p) => p.status === "active" || args.include_paused);
+  const rows = [];
+  const without: string[] = [];
+  for (const p of projects) {
+    const stages = p.stages.filter((s) => spanOverlaps(s.span, from, to));
+    if (!stages.length) {
+      without.push(p.name);
+      continue;
+    }
+    const current = p.stages.find((s) => s.id === p.currentStageId);
+    rows.push({
+      id: p.id,
+      name: p.name,
+      status: p.status,
+      ...(current ? { currentStage: current.name } : {}),
+      stages: stages.map((s) => ({
+        id: s.id,
+        name: s.name,
+        ...spanSummary(s.span)!,
+      })),
+    });
+  }
+  return {
+    today,
+    from,
+    to,
+    projects: rows,
+    ...(without.length ? { withoutStagesInRange: without } : {}),
+    note: 'from "dates" = the stage\'s own start/end; "tasks" = derived from its tasks\' due dates (open and done); "dates and tasks" = one own date, the other from tasks.',
   };
 }
 

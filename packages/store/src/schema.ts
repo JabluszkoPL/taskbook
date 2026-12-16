@@ -227,6 +227,16 @@ CREATE INDEX idx_tasks_waiting_on ON tasks(waiting_on);
 `;
 
 /**
+ * When a stage is planned to run (Stage.startDate / endDate), inclusive
+ * `YYYY-MM-DD` days; NULL = not set. Without them the timeline derives a
+ * span from the stage's tasks.
+ */
+const V7 = `
+ALTER TABLE stages ADD COLUMN start_date TEXT;
+ALTER TABLE stages ADD COLUMN end_date TEXT;
+`;
+
+/**
  * "Blocked by" links between tasks: `task_id` waits for `blocked_by_id`.
  * Either task going deletes the link. Loops are refused by the store.
  */
@@ -248,6 +258,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 4, name: "jira attachment status", up: V4 },
   { version: 5, name: "achievements", up: V5 },
   { version: 6, name: "waiting on a person", up: V6 },
+  { version: 7, name: "stage dates", up: V7 },
   { version: 8, name: "task blockers", up: V8 },
 ];
 

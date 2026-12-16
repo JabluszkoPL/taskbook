@@ -150,6 +150,7 @@ function ProjectCard({ project: p }: { project: ProjectView }) {
   const pct = p.counts.total
     ? Math.round((p.counts.done / p.counts.total) * 100)
     : 0;
+  const current = p.stages.find((s) => s.id === p.currentStageId);
   return (
     <li
       className={"project-card" + (p.status === "archived" ? " archived" : "")}
@@ -167,6 +168,18 @@ function ProjectCard({ project: p }: { project: ProjectView }) {
               : p.isInbox
                 ? "Unsorted tasks"
                 : "No stages"}
+            {current && (
+              <>
+                {" · "}
+                <span className="visually-hidden">Current stage: </span>
+                <span
+                  className="project-card-stage"
+                  title="The stage running today"
+                >
+                  {current.name}
+                </span>
+              </>
+            )}
           </div>
         </div>
         {p.status !== "active" && (

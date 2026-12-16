@@ -12,6 +12,8 @@ import {
   INBOX_NAME,
   PROJECT_STATUSES,
   attachmentLabel,
+  checkStageDates,
+  isIsoDate,
   diffProject,
   diffStage,
   type Attachment,
@@ -23,7 +25,13 @@ import {
 import { badRequest, type Tx } from "./context";
 import type { SqlValue } from "./driver";
 import { allProjects, requireProject, requireStage, stagesOf } from "./reads";
-import { PROJECT_INSERT, projectParams, taskFromRow } from "./rows";
+import {
+  PROJECT_INSERT,
+  STAGE_INSERT,
+  projectParams,
+  stageParams,
+  taskFromRow,
+} from "./rows";
 import { insertAttachment, resolveAttachment } from "./tasks";
 
 function name(value: unknown, what: string): string {
@@ -39,6 +47,19 @@ function str(value: unknown, field: string, max = 20_000): string {
   if (typeof value !== "string") throw badRequest(`${field} must be text.`);
   if (value.length > max) throw badRequest(`${field} is too long.`);
   return value;
+}
+
+/** A stage date from a request: a real YYYY-MM-DD, or null to clear. */
+function stageDate(value: unknown, field: string): string | null {
+  if (value === null || value === "") return null;
+  if (!isIsoDate(value))
+    throw badRequest(`${field} must be a date as YYYY-MM-DD, or null.`);
+  return value;
+}
+
+function checkDates(stage: Stage): void {
+  const problem = checkStageDates(stage.startDate, stage.endDate);
+  if (problem) throw badRequest(problem);
 }
 
 function status(value: unknown): ProjectStatus {
@@ -247,11 +268,15 @@ export function createStage(
     name: name(req.name, "stage"),
     note: req.note === undefined ? "" : str(req.note, "note"),
     sortOrder: existing.length,
+    startDate:
+      req.startDate === undefined
+        ? null
+        : stageDate(req.startDate, "startDate"),
+    endDate:
+      req.endDate === undefined ? null : stageDate(req.endDate, "endDate"),
   };
-  tx.db.run(
-    "INSERT INTO stages (id, project_id, name, note, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-    [stage.id, projectId, stage.name, stage.note, stage.sortOrder, tx.nowIso],
-  );
+  checkDates(stage);
+  tx.db.run(STAGE_INSERT, stageParams(stage, tx.nowIso));
   tx.record({
     kind: "stage_created",
     entity: "stage",
@@ -292,13 +317,17 @@ export function updateStage(tx: Tx, id: ID, patch: UpdateStageRequest): Stage {
   const after: Stage = { ...before };
   if (patch.name !== undefined) after.name = name(patch.name, "stage");
   if (patch.note !== undefined) after.note = str(patch.note, "note");
+  if (patch.startDate !== undefined)
+    after.startDate = stageDate(patch.startDate, "startDate");
+  if (patch.endDate !== undefined)
+    after.endDate = stageDate(patch.endDate, "endDate");
+  checkDates(after);
   const changes = diffStage(before, after);
   if (changes.length === 0) return before;
-  tx.db.run("UPDATE stages SET name = ?, note = ? WHERE id = ?", [
-    after.name,
-    after.note,
-    id,
-  ]);
+  tx.db.run(
+    "UPDATE stages SET name = ?, note = ?, start_date = ?, end_date = ? WHERE id = ?",
+    [after.name, after.note, after.startDate, after.endDate, id],
+  );
   for (const c of changes)
     tx.record({
       ...c,

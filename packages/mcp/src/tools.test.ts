@@ -34,6 +34,7 @@ describe("catalogue", () => {
         "get_agenda",
         "list_projects",
         "get_project",
+        "get_timeline",
         "list_tasks",
         "get_task",
         "list_jira_links",
@@ -699,5 +700,177 @@ describe("short task ids", () => {
     expect(fails("get_task", { task: a.id.slice(0, 7) })).toMatch(
       /2 task ids start with/,
     );
+  });
+});
+
+describe("stage dates and the timeline", () => {
+  beforeEach(() => {
+    const p = store.createProject({
+      name: "Alpha",
+      stages: ["Pre", "Beta", "Release"],
+    });
+    store.createTask({
+      title: "Kickoff",
+      projectId: p.id,
+      stageId: p.stages[0].id,
+      dueDate: "2026-11-05",
+    });
+    store.createTask({
+      title: "Brief",
+      projectId: p.id,
+      stageId: p.stages[0].id,
+      dueDate: "2026-11-20",
+    });
+    store.createProject({ name: "Paused one", status: "paused" });
+  });
+
+  it("update_project sets and clears stage dates, with history as mcp", () => {
+    const r = run("update_project", {
+      project: "Alpha",
+      add_stages: ["Launch"],
+      stage_dates: [
+        { stage: "Beta", start_date: "2026-12-01", end_date: "2026-12-31" },
+        { stage: "Launch", start_date: "2027-01-11" },
+      ],
+    });
+    expect(r.stages).toEqual([
+      { name: "Pre", startDate: null, endDate: null },
+      { name: "Beta", startDate: "2026-12-01", endDate: "2026-12-31" },
+      { name: "Release", startDate: null, endDate: null },
+      { name: "Launch", startDate: "2027-01-11", endDate: null },
+    ]);
+    expect(r.updated).toMatchObject({
+      currentStage: "Beta",
+      stageDates: [
+        { stage: "Beta", start: "2026-12-01", end: "2026-12-31" },
+        { stage: "Launch", start: "2027-01-11", end: null },
+      ],
+    });
+    const events = store.history({ limit: 5 }).events;
+    expect(events[0]).toMatchObject({
+      actor: "mcp",
+      kind: "stage_changed",
+      summary: 'Stage "Launch" start date set to 2027-01-11',
+    });
+    run("update_project", {
+      project: "Alpha",
+      stage_dates: [{ stage: "Beta", end_date: "" }],
+    });
+    expect(
+      store.getProject(r.updated.id).stages.find((s) => s.name === "Beta"),
+    ).toMatchObject({ startDate: "2026-12-01", endDate: null });
+  });
+
+  it("refuses bad stage dates before changing anything", () => {
+    expect(
+      fails("update_project", {
+        project: "Alpha",
+        stage_dates: [
+          { stage: "Pre", start_date: "2026-12-01" },
+          { stage: "Beta", start_date: "2026-12-10", end_date: "2026-12-01" },
+        ],
+      }),
+    ).toMatch(/Stage "Beta": .*end date can't be before/);
+    expect(
+      fails("update_project", {
+        project: "Alpha",
+        stage_dates: [{ stage: "Beta", start_date: "next week" }],
+      }),
+    ).toMatch(/YYYY-MM-DD/);
+    expect(
+      fails("update_project", {
+        project: "Alpha",
+        stage_dates: [{ stage: "Nope", start_date: "2026-12-01" }],
+      }),
+    ).toMatch(/No stage in "Alpha" matches "Nope"/);
+    expect(
+      fails("update_project", {
+        project: "Alpha",
+        stage_dates: [{ stage: "Beta" }],
+      }),
+    ).toMatch(/needs start_date or end_date/);
+    expect(run("get_project", { project: "Alpha" }).stages[0].startDate).toBe(
+      null,
+    );
+  });
+
+  it("get_project shows dates, spans and the current stage", () => {
+    run("update_project", {
+      project: "Alpha",
+      stage_dates: [{ stage: "Beta", start_date: "2026-12-01" }],
+    });
+    store.createTask({
+      title: "Playtest",
+      projectId: store.listProjects().find((p) => p.name === "Alpha")!.id,
+      stageId: store
+        .listProjects()
+        .find((p) => p.name === "Alpha")!
+        .stages.find((s) => s.name === "Beta")!.id,
+      dueDate: "2026-12-18",
+    });
+    const p = run("get_project", { project: "Alpha" });
+    expect(p.currentStage).toBe("Beta");
+    expect(p.stageDates).toBeUndefined();
+    expect(
+      p.stages.map((s: { name: string; span: unknown }) => [s.name, s.span]),
+    ).toEqual([
+      ["Pre", { start: "2026-11-05", end: "2026-11-20", from: "tasks" }],
+      [
+        "Beta",
+        { start: "2026-12-01", end: "2026-12-18", from: "dates and tasks" },
+      ],
+      ["Release", null],
+    ]);
+    expect(p.stages[1]).toMatchObject({
+      startDate: "2026-12-01",
+      endDate: null,
+    });
+    expect(
+      run("list_projects").find((x: { name: string }) => x.name === "Alpha"),
+    ).toMatchObject({ currentStage: "Beta" });
+  });
+
+  it("get_timeline lists stages in a range", () => {
+    run("update_project", {
+      project: "Alpha",
+      stage_dates: [
+        { stage: "Release", start_date: "2027-03-01", end_date: "2027-03-05" },
+      ],
+    });
+    const def = run("get_timeline");
+    expect(def).toMatchObject({
+      today: "2026-12-14",
+      from: "2026-11-01",
+      to: "2027-01-31",
+    });
+    expect(def.withoutStagesInRange).toBeUndefined();
+    expect(def.projects).toEqual([
+      {
+        id: expect.any(String),
+        name: "Alpha",
+        status: "active",
+        stages: [
+          {
+            id: expect.any(String),
+            name: "Pre",
+            start: "2026-11-05",
+            end: "2026-11-20",
+            from: "tasks",
+          },
+        ],
+      },
+    ]);
+    const spring = run("get_timeline", {
+      from: "2027-02-01",
+      include_paused: true,
+    });
+    expect(spring.to).toBe("2027-04-30");
+    expect(
+      spring.projects[0].stages.map((s: { name: string }) => s.name),
+    ).toEqual(["Release"]);
+    expect(spring.withoutStagesInRange).toEqual(["Paused one"]);
+    expect(
+      fails("get_timeline", { from: "2027-02-01", to: "2027-01-01" }),
+    ).toMatch(/on or after from/);
   });
 });

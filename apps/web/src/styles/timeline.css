@@ -1,0 +1,262 @@
+/*
+ * The cross-project timeline (routes/TimelinePage.tsx): a label column and
+ * a track per row; bars are placed in percent of the shown range. Each
+ * project sets --bar (its colour, or a category colour); the --bar-* tokens
+ * say how much of it goes into fill, edge and text in light and dark.
+ */
+.tl-toolbar {
+  margin-bottom: var(--space-2);
+}
+.tl-range {
+  font-size: 18px;
+  min-width: 190px;
+  text-align: center;
+}
+.tl-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 var(--space-3);
+  font-size: 12px;
+}
+.tl-key {
+  --bar: var(--accent);
+  display: inline-block;
+  width: 22px;
+  height: 10px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--bar) var(--bar-fill), var(--panel));
+  border: 1px solid color-mix(in srgb, var(--bar) var(--bar-edge), var(--panel));
+}
+.tl-key.derived {
+  margin-left: var(--space-3);
+  background: color-mix(in srgb, var(--bar) 10%, var(--panel));
+  border-style: dashed;
+}
+
+.tl-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel);
+}
+.timeline {
+  --tl-label: 220px;
+  min-width: 760px;
+}
+
+/* Scale: months, then the day of month each week starts. */
+.tl-head {
+  display: grid;
+  grid-template-columns: var(--tl-label) minmax(0, 1fr);
+  border-bottom: 1px solid var(--border);
+}
+.tl-corner {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+.tl-scale {
+  position: relative;
+}
+.tl-months,
+.tl-weeks {
+  position: relative;
+  height: 22px;
+}
+.tl-month {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 3px 6px;
+  border-left: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+}
+.tl-week {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  padding: 3px 0 0 3px;
+  border-left: 1px solid var(--gridline);
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Body: week lines and today's line behind the rows. */
+.tl-body {
+  position: relative;
+}
+.tl-grid {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--tl-label);
+  right: 0;
+  pointer-events: none;
+}
+.tl-gridline {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--gridline);
+}
+.tl-today {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--today);
+  z-index: 2;
+}
+
+.tl-project + .tl-project {
+  border-top: 1px solid var(--border);
+}
+.tl-stages {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.tl-row {
+  display: grid;
+  grid-template-columns: var(--tl-label) minmax(0, 1fr);
+  min-height: 30px;
+}
+.tl-stages .tl-row {
+  border-top: 1px solid var(--row-border);
+}
+.tl-label {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px var(--space-3);
+  background: var(--panel);
+  border-right: 1px solid var(--border);
+}
+.tl-project-row .tl-label {
+  padding-top: 8px;
+  padding-bottom: 4px;
+}
+.tl-project-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-weight: 600;
+  color: var(--text);
+  text-decoration: none;
+}
+.tl-project-name:hover .tl-name {
+  text-decoration: underline;
+}
+.tl-dot {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--bar);
+}
+.tl-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tl-stage-label {
+  padding-left: calc(var(--space-3) + 16px);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tl-track {
+  position: relative;
+  min-height: 30px;
+}
+.tl-note {
+  position: absolute;
+  top: 50%;
+  left: 8px;
+  transform: translateY(-50%);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tl-note.end {
+  left: auto;
+  right: 8px;
+}
+
+.tl-bar {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  min-width: 6px;
+  padding: 0 6px;
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--bar) var(--bar-edge), var(--panel));
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bar) var(--bar-fill), var(--panel));
+  color: color-mix(in srgb, var(--bar) var(--bar-text), var(--ink));
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.tl-bar:hover {
+  border-color: var(--bar);
+}
+.tl-bar:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.tl-bar.current {
+  font-weight: 700;
+}
+/* Derived from task due dates: lighter and dashed (only the derived end
+   when the stage has one date of its own). */
+.tl-bar.derived {
+  border-style: dashed;
+  background: color-mix(in srgb, var(--bar) 10%, var(--panel));
+}
+.tl-bar.derived-start {
+  border-left-style: dashed;
+}
+.tl-bar.derived-end {
+  border-right-style: dashed;
+}
+/* Running past the shown range: a square, open edge. */
+.tl-bar.clip-start {
+  border-left-width: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.tl-bar.clip-end {
+  border-right-width: 0;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.tl-bar-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (max-width: 760px) {
+  .timeline {
+    --tl-label: 150px;
+  }
+}

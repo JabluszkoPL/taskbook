@@ -17,8 +17,10 @@ import type {
   IsoDate,
   Person,
   Project,
+  ProjectStatus,
   Settings,
   Stage,
+  StageSpan,
   Task,
   TaskRef,
   TemplateKind,
@@ -98,6 +100,11 @@ export interface ProjectView extends Project {
   counts: ProjectCounts;
   /** The earliest open dated task, or null. */
   nextDue: NextDue | null;
+  /**
+   * The stage running today (its span, own dates or derived from its
+   * tasks, contains today; see core timeline.ts), or null.
+   */
+  currentStageId: ID | null;
 }
 
 export interface PersonView extends Person {
@@ -185,4 +192,34 @@ export interface CompletionRecord {
   projectId: ID | null;
   actor: Extract<Actor, "user" | "mcp">;
   recurring: boolean;
+}
+
+/** A stage on the timeline: the stage and when it runs (null = no bar). */
+export interface TimelineStage extends Stage {
+  span: StageSpan | null;
+}
+
+/** One project's row group on the timeline. */
+export interface TimelineProject {
+  id: ID;
+  name: string;
+  emoji: string;
+  color: string;
+  status: ProjectStatus;
+  /** The stage running today, or null. */
+  currentStageId: ID | null;
+  /** In stage order. */
+  stages: TimelineStage[];
+}
+
+/**
+ * `GET /api/timeline`: active and paused projects (not archived, not the
+ * Inbox) in project order, each with its stages' spans.
+ */
+export interface TimelineView {
+  today: IsoDate;
+  /** The range asked for, or null when none was (every stage is listed). */
+  from: IsoDate | null;
+  to: IsoDate | null;
+  projects: TimelineProject[];
 }

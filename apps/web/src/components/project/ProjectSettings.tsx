@@ -7,12 +7,13 @@ import { useTaskActions } from "../../lib/taskActions";
 import { SettingsGroup, SettingsRow } from "../layout/SettingsRows";
 import { AttachmentsField } from "../tasks/AttachmentsField";
 import { Button } from "../ui/Button";
-import { DraftInput } from "../ui/DraftField";
+import { checkDate, DraftInput, MAX_YEAR, MIN_YEAR } from "../ui/DraftField";
 import { reorderIds, upperHalf } from "../../lib/dnd";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { Segmented } from "../ui/Segmented";
+import { useToast } from "../ui/Toast";
 import {
   ApplyTemplateModal,
   ColorPicker,
@@ -20,8 +21,8 @@ import {
 } from "./ProjectModals";
 
 /**
- * A project's settings: look and status, stages (add, rename, note, reorder,
- * delete), links, templates, archive and delete.
+ * A project's settings: look and status, stages (add, rename, note, dates,
+ * reorder, delete), links, templates, archive and delete.
  */
 export function ProjectSettings({ project }: { project: ProjectView }) {
   const id = useId();
@@ -341,8 +342,25 @@ function StagesEditor({ project }: { project: ProjectView }) {
   );
 }
 
+/** Null when a stage date (start or end, "" = none) fits with the other. */
+function checkStageDate(
+  value: string,
+  which: "start" | "end",
+  stage: Stage,
+): string | null {
+  const bad = checkDate(value);
+  if (bad || !value) return bad;
+  if (which === "start" && stage.endDate && value > stage.endDate)
+    return `The start can't be after the end (${stage.endDate}).`;
+  if (which === "end" && stage.startDate && value < stage.startDate)
+    return `The end can't be before the start (${stage.startDate}).`;
+  return null;
+}
+
 function StageFields({ stage }: { stage: Stage }) {
   const act = useTaskActions();
+  const toast = useToast();
+  const reject = (m: string) => toast(m, { isError: true });
   return (
     <div className="stage-fields">
       <DraftInput
@@ -359,6 +377,37 @@ function StageFields({ stage }: { stage: Stage }) {
         value={stage.note}
         onCommit={(note) => act.run(api.updateStage(stage.id, { note }))}
       />
+      <div className="stage-dates">
+        <DraftInput
+          type="date"
+          aria-label={`Start date for ${stage.name}`}
+          title="Start date (optional)"
+          min={`${MIN_YEAR}-01-01`}
+          max={stage.endDate ?? `${MAX_YEAR}-12-31`}
+          value={stage.startDate ?? ""}
+          validate={(v) => checkStageDate(v, "start", stage)}
+          onReject={reject}
+          onCommit={(v) =>
+            act.run(api.updateStage(stage.id, { startDate: v || null }))
+          }
+        />
+        <span className="stage-dates-sep" aria-hidden="true">
+          -
+        </span>
+        <DraftInput
+          type="date"
+          aria-label={`End date for ${stage.name}`}
+          title="End date (optional)"
+          min={stage.startDate ?? `${MIN_YEAR}-01-01`}
+          max={`${MAX_YEAR}-12-31`}
+          value={stage.endDate ?? ""}
+          validate={(v) => checkStageDate(v, "end", stage)}
+          onReject={reject}
+          onCommit={(v) =>
+            act.run(api.updateStage(stage.id, { endDate: v || null }))
+          }
+        />
+      </div>
     </div>
   );
 }

@@ -59,6 +59,15 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   archived), ordered **stages** (e.g. Pre-production, Beta, Release; a project
   may have none), **links** (Confluence, Jira epic, Slack channel, any URL),
   sort order. A built-in "Inbox" project for unsorted tasks.
+- **Stage**: name, note, order, and optional planned **start** and **end**
+  dates (inclusive; either may be absent; end on or after start). Its
+  **span** is its own dates where set, the rest from its tasks' due dates
+  (earliest and latest, open and done; cancelled ones do not count); a stage
+  with neither has no span. A project's **current stage** is the one whose
+  span holds today (when several do, the one that started last, then the
+  later stage). Templates never carry stage dates: saving one leaves them
+  out, a project created from one starts without them (spans come from its
+  tasks).
 - **Task**: title, notes (plain text / light markdown), draft (optional text
   prepared ahead to paste somewhere else, such as a Slack message or a reply:
   it shows on the task's row and board card as a chip that copies
@@ -121,7 +130,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
   status changed, blocker added / removed, unblocked, comment,
-  deleted, template applied, project created / changed). Each event: entity,
+  deleted, template applied, project created / changed, stage renamed or its
+  start / end date set, changed or cleared). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
   catches up a repeating task), time, before/after summary.
   Shown per task, per project and globally.
@@ -178,7 +188,7 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   one, adds the comment "Nudged" and moves the follow-up date 2 working days
   on), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
   person, status, has due, text search; sort), Projects (cards with counts and
-  next deadline), Project page, People (person page = what waits on them
+  next deadline and the current stage), Timeline (below), Project page, People (person page = what waits on them
   and their open tasks),
   Templates, History (global activity feed, filter by project / date),
   Achievements, Notifications, Settings.
@@ -188,7 +198,18 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   done"), **Board** (columns = stages, or toggle columns = status; drag cards),
   **Calendar** (month grid of due dates; drag a task to another day re-dates
   it; there is no "No date" list since every task has a date), **History** (project activity), **Settings** (stages CRUD + reorder,
-  save as template, archive).
+  each stage's start and end date (optional; an end before the start is
+  refused), save as template, archive).
+- **Timeline** (`/timeline`, sidebar and Cmd+K): one row group per active
+  project (paused ones behind a "Show paused" toggle; archived and the Inbox
+  never), each stage a horizontal bar over week columns, a today line, and a
+  range of three months from the start of last month with previous / next
+  month and Today buttons. Bars from the stage's own dates are solid; spans
+  derived from task due dates are lighter and dashed (only the derived end,
+  when the stage has one own date); a stage with no span says "No dates",
+  one outside the range says when it runs. The current stage is marked
+  "now". Clicking a bar or a project's name opens the project; dates are
+  edited in the project's Settings (no dragging).
 - **Task detail** (side panel like a Notion page peek): editable title, status,
   "Waiting on" person picker with `@` autocomplete (and how long it has
   waited),
@@ -328,8 +349,11 @@ case-insensitive; ambiguous -> error listing candidates). Every write records
 history with actor `mcp`. Tools:
 
 Read: `get_agenda` (overdue, today, next N days, waiting with who and
-since when), `list_projects`,
-`get_project` (stages, open tasks, links, recent history), `list_tasks`
+since when), `list_projects` (with stage dates and the current stage),
+`get_project` (stages with their dates and spans, the current stage, open
+tasks, links, recent history), `get_timeline` (stage spans of active, or
+also paused, projects in a date range; default three months from the start
+of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
 text, blocked, include_done, limit), `get_task` (with comments, attachments,
 blocked by, blocking, history),
@@ -345,7 +369,8 @@ to date), `move_task` (project / stage / order), `delete_task`,
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
 `add_blocker` / `remove_blocker` (task, blocked_by),
 `set_jira_status` (a ticket's status on every link to it, or on one task /
-project; `""` clears), `add_comment`, `create_project`, `update_project`, `apply_template`,
+project; `""` clears), `add_comment`, `create_project`, `update_project`
+(also stages' start / end dates), `apply_template`,
 `create_project_from_template`, `save_template_from_project`,
 `upsert_person`, `import_markdown` (`dry_run` default true).
 
