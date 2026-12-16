@@ -98,6 +98,11 @@ export interface Task {
   title: string;
   /** Plain text / light markdown. */
   notes: string;
+  /**
+   * Text prepared ahead to paste somewhere else (a message, a comment):
+   * shown on the task's row with a copy button. "" = none.
+   */
+  draft: string;
   status: TaskStatus;
   /** Every task has one: today unless given (see SPEC "Task"). */
   dueDate: IsoDate;
@@ -182,6 +187,7 @@ export type HistoryKind =
   | "task_created"
   | "task_renamed"
   | "notes_changed"
+  | "draft_changed"
   | "status_changed"
   | "task_completed"
   | "task_reopened"
@@ -255,6 +261,8 @@ export type WeekendRule = "keep" | "friday" | "monday";
 export interface TaskBlueprint {
   title: string;
   notes?: string;
+  /** Text to copy, see {@link Task.draft}. */
+  draft?: string;
   /** Days from the anchor date (may be negative). Absent/null = no due date. */
   offsetDays?: number | null;
   weekend?: WeekendRule;

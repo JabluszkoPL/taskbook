@@ -1,6 +1,7 @@
 /**
  * Small pieces every task surface shares: the done checkbox, the due label,
- * the repeat chip, people avatars, attachment chips and the status badge.
+ * the repeat chip, the draft chip, people avatars, attachment chips and the
+ * status badge.
  */
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { PreviousOccurrence, TaskView } from "@taskbook/contracts";
@@ -18,6 +19,7 @@ import {
   type TaskStatus,
 } from "@taskbook/core";
 import { useAppData } from "../../lib/appData";
+import { draftPreview, useCopyText } from "../../lib/clipboard";
 import { dueText, dueTone, shortDate, STATUS_LABEL } from "../../lib/format";
 import { Avatar } from "../ui/IconTile";
 import { Icon, type IconName } from "../ui/Icon";
@@ -278,3 +280,41 @@ export const STATUS_ICON: Record<TaskStatus, IconName> = {
   done: "checkCircle",
   cancelled: "x",
 };
+
+/**
+ * A task's prepared draft on its row or card, on one line; one click
+ * copies the whole text. Nothing when the task has no draft.
+ */
+export function DraftChip({
+  task,
+}: {
+  task: Pick<TaskView, "title" | "draft">;
+}) {
+  const copy = useCopyText();
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = setTimeout(() => setCopied(false), 1500);
+    return () => clearTimeout(t);
+  }, [copied]);
+  const preview = draftPreview(task.draft);
+  if (!preview) return null;
+  return (
+    <button
+      type="button"
+      className={"draft-chip" + (copied ? " copied" : "")}
+      aria-label={`Copy draft of "${task.title}"`}
+      title={`Copy draft:\n${task.draft.length > 400 ? `${task.draft.slice(0, 400)}…` : task.draft}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        void copy(task.draft, "Draft copied").then(
+          (ok) => ok && setCopied(true),
+        );
+      }}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <Icon name={copied ? "check" : "copy"} size={12} />
+      <span className="draft-chip-text">{preview}</span>
+    </button>
+  );
+}

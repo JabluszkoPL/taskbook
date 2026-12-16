@@ -77,6 +77,8 @@ export interface AttachmentInput extends Partial<AttachmentData> {
 export interface CreateTaskRequest {
   title: string;
   notes?: string;
+  /** Text prepared to copy later; see Task.draft. */
+  draft?: string;
   /** Default: Inbox (or the parent's project for a subtask). */
   projectId?: ID;
   stageId?: ID | null;
@@ -101,6 +103,8 @@ export interface CreateTaskRequest {
 export interface UpdateTaskRequest {
   title?: string;
   notes?: string;
+  /** "" clears it. */
+  draft?: string;
   status?: TaskStatus;
   /** Moving to another project clears the stage unless stageId is given. */
   projectId?: ID;

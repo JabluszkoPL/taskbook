@@ -383,6 +383,50 @@
   color: var(--muted);
   margin-left: 3px;
 }
+/* A task's prepared draft: one click copies it. */
+.draft-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 260px;
+  min-width: 0;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  border: 1px dashed var(--chip-on-border);
+  background: var(--accent-softer);
+  color: var(--chip-on-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: copy;
+}
+.draft-chip:hover {
+  background: var(--accent-soft);
+  border-style: solid;
+}
+.draft-chip:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.draft-chip .icon {
+  flex: none;
+}
+.draft-chip.copied {
+  border-style: solid;
+  background: var(--ok-bg);
+  color: var(--ok);
+}
+.draft-chip-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.task-row.closed .draft-chip {
+  background: var(--hover-soft);
+  border-color: var(--border);
+  color: var(--muted);
+}
 .att-chip {
   display: inline-flex;
   align-items: center;
@@ -716,6 +760,19 @@ textarea.title-input.closed {
 }
 .notes-input:hover {
   border-color: var(--border);
+}
+.draft-input {
+  min-height: 112px;
+}
+.panel-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+.panel-section-head .panel-section-title {
+  margin-bottom: 0;
 }
 .subtask-list {
   list-style: none;

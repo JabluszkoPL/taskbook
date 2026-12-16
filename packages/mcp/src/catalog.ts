@@ -79,6 +79,8 @@ const IN_PROJECT = str(
 );
 const PROJECT = str("The project's id or exact name (case-insensitive).");
 const STAGE = str("A stage of that project: id or exact name.");
+const DRAFT =
+  "Text prepared ahead for the user to copy and paste elsewhere (a message, a reply, a comment): shown on the task's row with a copy button. Write it ready to send. @mentions in it link nobody.";
 const STATUS: JsonSchema = {
   type: "string",
   enum: ["todo", "doing", "waiting", "done", "cancelled"],
@@ -214,7 +216,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_task",
     "Get a task",
-    "One task in full: notes, parent, subtasks, people, links (with attachment ids), comments and its history.",
+    "One task in full: notes, draft, parent, subtasks, people, links (with attachment ids), comments and its history.",
     obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
     (ctx, args) => read.getTask(ctx, args),
   ),
@@ -289,6 +291,7 @@ const ENTRIES: ToolEntry[] = [
       notes: text(
         "Notes (plain text / light markdown). @mentions link people.",
       ),
+      draft: text(DRAFT),
       status: STATUS,
       due: date("Due date; default today (every task has one)"),
       time: time("Due time"),
@@ -310,13 +313,14 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "update_task",
     "Update a task",
-    "Change a task's title, notes, status, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
+    "Change a task's title, notes, draft, status, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
     obj(
       {
         task: TASK,
         in_project: IN_PROJECT,
         title: str("New title."),
         notes: text("New notes (replaces the old ones)."),
+        draft: text(`${DRAFT} Replaces the old one.`),
         status: STATUS,
         due: date("New due date"),
         time: time("New due time"),
@@ -330,9 +334,9 @@ const ENTRIES: ToolEntry[] = [
           "Fields to remove.",
           {
             type: "string",
-            enum: ["time", "reminder", "repeat", "notes"],
+            enum: ["time", "reminder", "repeat", "notes", "draft"],
           },
-          4,
+          5,
         ),
       },
       ["task"],

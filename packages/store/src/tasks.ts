@@ -10,7 +10,8 @@
  *  - Completing a recurring task creates the next occurrence (once).
  *  - An open recurring task whose later dates also passed moves to the latest
  *    of them ({@link catchUpRecurring}), so only one reminder remains.
- *  - `@mentions` in title or notes link (and if new, create) people.
+ *  - `@mentions` in title or notes link (and if new, create) people; the
+ *    draft is text to paste elsewhere, so its mentions link nobody.
  */
 import type {
   AddPeopleRequest,
@@ -96,6 +97,12 @@ export function cleanTitle(value: unknown): string {
 function cleanNotes(value: unknown): string {
   if (typeof value !== "string") throw badRequest("notes must be text.");
   if (value.length > MAX_NOTES) throw badRequest("notes are too long.");
+  return value;
+}
+
+function cleanDraft(value: unknown): string {
+  if (typeof value !== "string") throw badRequest("draft must be text.");
+  if (value.length > MAX_NOTES) throw badRequest("draft is too long.");
   return value;
 }
 
@@ -314,6 +321,7 @@ export function createTask(
     throw badRequest("Body must be an object.");
   const title = cleanTitle(req.title);
   const notes = req.notes === undefined ? "" : cleanNotes(req.notes);
+  const draft = req.draft === undefined ? "" : cleanDraft(req.draft);
 
   let parent: Task | null = null;
   if (req.parentId) {
@@ -371,6 +379,7 @@ export function createTask(
     parentId: parent?.id ?? null,
     title,
     notes,
+    draft,
     status,
     dueDate,
     dueTime,
@@ -452,6 +461,7 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
 
   if (patch.title !== undefined) after.title = cleanTitle(patch.title);
   if (patch.notes !== undefined) after.notes = cleanNotes(patch.notes);
+  if (patch.draft !== undefined) after.draft = cleanDraft(patch.draft);
 
   if (patch.parentId !== undefined && patch.parentId !== before.parentId) {
     if (patch.parentId === null) {
@@ -586,6 +596,7 @@ function spawnNextOccurrence(tx: Tx, task: Task): Task | null {
     {
       title: task.title,
       notes: task.notes,
+      draft: task.draft,
       projectId: task.parentId ? undefined : task.projectId,
       stageId: task.parentId ? undefined : task.stageId,
       parentId: task.parentId,
@@ -620,6 +631,7 @@ function spawnNextOccurrence(tx: Tx, task: Task): Task | null {
       {
         title: sub.title,
         notes: sub.notes,
+        draft: sub.draft,
         parentId: copy.id,
         dueDate: sub.dueDate ? addDays(sub.dueDate, shift) : null,
         dueTime: sub.dueDate ? sub.dueTime : null,

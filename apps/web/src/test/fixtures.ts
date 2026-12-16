@@ -64,6 +64,7 @@ export function task(
     stageId: null,
     parentId: null,
     notes: "",
+    draft: "",
     status: "todo",
     // Out of every view's range unless a test sets one.
     dueDate: "2027-06-30",

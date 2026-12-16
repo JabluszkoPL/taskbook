@@ -167,6 +167,19 @@ export function diffTask(
     });
   }
 
+  if ((before.draft ?? "") !== (after.draft ?? "")) {
+    out.push({
+      kind: "draft_changed",
+      summary: !before.draft
+        ? "Draft added"
+        : !after.draft
+          ? "Draft cleared"
+          : "Draft changed",
+      before: before.draft,
+      after: after.draft,
+    });
+  }
+
   return out;
 }
 

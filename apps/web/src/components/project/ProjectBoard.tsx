@@ -15,6 +15,7 @@ import { useSelection } from "../../lib/selection";
 import { useTaskActions } from "../../lib/taskActions";
 import {
   AttachmentChip,
+  DraftChip,
   DueBadge,
   PeopleAvatars,
   RepeatChip,
@@ -292,6 +293,7 @@ function BoardCard({
           </span>
         )}
         <RepeatChip task={task} />
+        <DraftChip task={task} />
         {task.attachments.slice(0, 2).map((a) => (
           <AttachmentChip key={a.id} attachment={a} />
         ))}

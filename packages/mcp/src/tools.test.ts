@@ -284,6 +284,18 @@ describe("write tools", () => {
     );
   });
 
+  it("sets, reads and clears a task's draft", () => {
+    const { created } = run("create_task", {
+      title: "Answer Jess",
+      draft: "Hi Jess, sure.",
+    });
+    expect(run("get_task", { task: created.id }).draft).toBe("Hi Jess, sure.");
+    run("update_task", { task: created.id, draft: "Hi Jess, tomorrow." });
+    expect(store.getTask(created.id).task.draft).toBe("Hi Jess, tomorrow.");
+    run("update_task", { task: created.id, clear: ["draft"] });
+    expect(run("get_task", { task: created.id }).draft).toBeUndefined();
+  });
+
   it("update, complete (with next occurrence), reopen", () => {
     const { created } = run("create_task", {
       title: "Sync",

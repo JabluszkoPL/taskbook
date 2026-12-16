@@ -645,6 +645,19 @@ function BlueprintRow({
                 />
               </div>
               <div className="field">
+                <label htmlFor={`${idBase}-draft`}>
+                  Draft (text to copy from the task)
+                </label>
+                <textarea
+                  id={`${idBase}-draft`}
+                  rows={3}
+                  value={task.draft ?? ""}
+                  onChange={(e) =>
+                    onChange((t) => void (t.draft = e.target.value))
+                  }
+                />
+              </div>
+              <div className="field">
                 <label htmlFor={`${idBase}-sub`}>
                   Subtasks (one per line, due with the task)
                 </label>

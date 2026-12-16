@@ -178,9 +178,15 @@ ALTER TABLE tasks ADD COLUMN reminder_changed_at TEXT;
 UPDATE tasks SET due_changed_at = created_at, reminder_changed_at = created_at;
 `;
 
+/** Text prepared ahead to copy from the task's row (Task.draft). */
+const V3 = `
+ALTER TABLE tasks ADD COLUMN draft TEXT NOT NULL DEFAULT '';
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
+  { version: 3, name: "task drafts", up: V3 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

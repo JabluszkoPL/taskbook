@@ -95,6 +95,7 @@ export function taskFromRow(r: Row): Task {
     parentId: sn(r.parent_id),
     title: s(r.title),
     notes: s(r.notes),
+    draft: s(r.draft),
     status: s(r.status) as TaskStatus,
     // Never null once the store has opened (fillMissingDueDates); only the
     // backfill itself sees a row from before every task had a date.
@@ -110,7 +111,7 @@ export function taskFromRow(r: Row): Task {
 }
 
 export const TASK_INSERT =
-  "INSERT INTO tasks (id, project_id, stage_id, parent_id, title, notes, status, due_date, due_time, reminder_at, recurrence, sort_order, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  "INSERT INTO tasks (id, project_id, stage_id, parent_id, title, notes, draft, status, due_date, due_time, reminder_at, recurrence, sort_order, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 export function taskParams(t: Task): SqlValue[] {
   return [
@@ -120,6 +121,8 @@ export function taskParams(t: Task): SqlValue[] {
     t.parentId,
     t.title,
     t.notes,
+    // A backup from before drafts has none.
+    t.draft ?? "",
     t.status,
     t.dueDate,
     t.dueTime,
@@ -133,7 +136,7 @@ export function taskParams(t: Task): SqlValue[] {
 }
 
 export const TASK_UPDATE =
-  "UPDATE tasks SET project_id = ?, stage_id = ?, parent_id = ?, title = ?, notes = ?, status = ?, due_date = ?, due_time = ?, reminder_at = ?, recurrence = ?, sort_order = ?, updated_at = ?, completed_at = ? WHERE id = ?";
+  "UPDATE tasks SET project_id = ?, stage_id = ?, parent_id = ?, title = ?, notes = ?, draft = ?, status = ?, due_date = ?, due_time = ?, reminder_at = ?, recurrence = ?, sort_order = ?, updated_at = ?, completed_at = ? WHERE id = ?";
 
 export function taskUpdateParams(t: Task): SqlValue[] {
   return [
@@ -142,6 +145,7 @@ export function taskUpdateParams(t: Task): SqlValue[] {
     t.parentId,
     t.title,
     t.notes,
+    t.draft,
     t.status,
     t.dueDate,
     t.dueTime,

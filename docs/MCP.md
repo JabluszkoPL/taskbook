@@ -73,40 +73,40 @@ with ids, titles, `due`, `status`, `project`, `stage`, `people` and `links`.
 
 **Read** (whenever MCP is enabled)
 
-| Tool                 | Returns                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------- |
-| `get_agenda`         | overdue (status unknown), due today, the next `days` (default 7) by day, waiting                  |
-| `list_projects`      | projects with stages, open / overdue / due-today / done counts, next deadline, links (`include_archived`) |
-| `get_project`        | one project: description, links, stages with their open tasks, unstaged open tasks, recent history |
+| Tool                 | Returns                                                                                                                                                        |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `get_agenda`         | overdue (status unknown), due today, the next `days` (default 7) by day, waiting                                                                               |
+| `list_projects`      | projects with stages, open / overdue / due-today / done counts, next deadline, links (`include_archived`)                                                      |
+| `get_project`        | one project: description, links, stages with their open tasks, unstaged open tasks, recent history                                                             |
 | `list_tasks`         | filters `project`, `stage`, `status[]`, `person`, `due_before`, `due_after`, `overdue`, `text`, `include_done`, `limit`; returns `total` and tasks by due date |
-| `get_task`           | one task: notes, parent, subtasks, people, links with attachment ids, comments, history           |
-| `list_people`        | people with handles, Slack handle, email, note, open task count                                    |
-| `list_templates`     | templates with kind and size                                                                       |
-| `get_template`       | stages and blueprints (offsets, weekend rule, time, people, subtasks)                              |
-| `get_history`        | activity, newest first; `scope` task / project / all, `since` (YYYY-MM-DD or an ISO instant), `limit` |
-| `list_notifications` | fired notifications and the unread count                                                           |
+| `get_task`           | one task: notes, draft (when set), parent, subtasks, people, links with attachment ids, comments, history                                                      |
+| `list_people`        | people with handles, Slack handle, email, note, open task count                                                                                                |
+| `list_templates`     | templates with kind and size                                                                                                                                   |
+| `get_template`       | stages and blueprints (offsets, weekend rule, time, people, subtasks)                                                                                          |
+| `get_history`        | activity, newest first; `scope` task / project / all, `since` (YYYY-MM-DD or an ISO instant), `limit`                                                          |
+| `list_notifications` | fired notifications and the unread count                                                                                                                       |
 
 **Write** (only with Allow writes; every change is recorded in history with
 actor `mcp` and shows in the window at once)
 
-| Tool                           | What it does                                                                                     |
-| ------------------------------ | ------------------------------------------------------------------------------------------------ |
-| `create_task`                  | in one transaction (all or nothing), from `title` and fields (`project`, `stage`, `parent`, `notes`, `status`, `due`, `time`, `reminder`, `people`, `links`, `repeat`) or from a quick-add `line` (`@person #project /stage tomorrow 15:00 URLs`); no date = today |
-| `update_task`                  | title, notes, status, due, time, reminder, repeat; `clear` removes time / reminder / repeat / notes (never the due date) |
-| `complete_task`                | marks done; a repeating task's next occurrence is returned too. Repeating tasks carry `repeats` and, once an earlier occurrence is done, `lastDone` |
-| `reopen_task`                  | back to todo                                                                                     |
-| `postpone_task`                | `days`, `weeks`, `next_monday` or `to`; weekend-aware by default                                 |
-| `move_task`                    | `project`, `stage` / `no_stage`, `position`                                                      |
-| `delete_task`                  | deletes with subtasks (history stays); destructive                                               |
-| `add_people` / `remove_people` | by `@handle` or name; unknown handles create people                                              |
-| `add_attachment` / `remove_attachment` | a URL, Jira key or `#channel` on a task or project (kind detected) / by attachment id    |
-| `add_comment`                  | a timestamped comment                                                                            |
-| `create_project` / `update_project` | name, stages (`add_stages`), status, color, emoji, description                              |
-| `apply_template`               | a template's tasks into a project (optionally one stage) from an anchor date                    |
-| `create_project_from_template` | a new project from a template and an anchor date                                                 |
-| `save_template_from_project`   | a project or one stage as a template, offsets from an anchor date                                |
-| `upsert_person`                | update `person`, or create one when omitted                                                      |
-| `import_markdown`              | the Google Doc's Markdown export; `dry_run` defaults to true; idempotent per (project, stage, title, due) |
+| Tool                                   | What it does                                                                                                                                                                                                                                                                |
+| -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create_task`                          | in one transaction (all or nothing), from `title` and fields (`project`, `stage`, `parent`, `notes`, `draft`, `status`, `due`, `time`, `reminder`, `people`, `links`, `repeat`) or from a quick-add `line` (`@person #project /stage tomorrow 15:00 URLs`); no date = today |
+| `update_task`                          | title, notes, draft, status, due, time, reminder, repeat; `clear` removes time / reminder / repeat / notes / draft (never the due date)                                                                                                                                     |
+| `complete_task`                        | marks done; a repeating task's next occurrence is returned too. Repeating tasks carry `repeats` and, once an earlier occurrence is done, `lastDone`                                                                                                                         |
+| `reopen_task`                          | back to todo                                                                                                                                                                                                                                                                |
+| `postpone_task`                        | `days`, `weeks`, `next_monday` or `to`; weekend-aware by default                                                                                                                                                                                                            |
+| `move_task`                            | `project`, `stage` / `no_stage`, `position`                                                                                                                                                                                                                                 |
+| `delete_task`                          | deletes with subtasks (history stays); destructive                                                                                                                                                                                                                          |
+| `add_people` / `remove_people`         | by `@handle` or name; unknown handles create people                                                                                                                                                                                                                         |
+| `add_attachment` / `remove_attachment` | a URL, Jira key or `#channel` on a task or project (kind detected) / by attachment id                                                                                                                                                                                       |
+| `add_comment`                          | a timestamped comment                                                                                                                                                                                                                                                       |
+| `create_project` / `update_project`    | name, stages (`add_stages`), status, color, emoji, description                                                                                                                                                                                                              |
+| `apply_template`                       | a template's tasks into a project (optionally one stage) from an anchor date                                                                                                                                                                                                |
+| `create_project_from_template`         | a new project from a template and an anchor date                                                                                                                                                                                                                            |
+| `save_template_from_project`           | a project or one stage as a template, offsets from an anchor date                                                                                                                                                                                                           |
+| `upsert_person`                        | update `person`, or create one when omitted                                                                                                                                                                                                                                 |
+| `import_markdown`                      | the Google Doc's Markdown export; `dry_run` defaults to true; idempotent per (project, stage, title, due)                                                                                                                                                                   |
 
 ## Security
 
@@ -122,16 +122,16 @@ What it does not protect - say it plainly:
   but they can reach `127.0.0.1:5291` and so the REST API.
 - Nothing on the network can reach it: it listens on 127.0.0.1 only.
 
-| Rule                         | Why                                                                                       |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| Listens on 127.0.0.1 only    | Not reachable from the network.                                                           |
-| `Host` must be loopback      | Defeats DNS rebinding (REST and MCP).                                                     |
-| Any `Origin` -> 403 on `/mcp`| Browsers send one on every POST; MCP clients don't. No web page can drive the endpoint.   |
-| REST: own origin only        | A browser `Origin` must be the app itself (the host's port) or the dev server (5290), and `Sec-Fetch-Site: cross-site` is refused, so other web pages can't read or change your tasks. |
-| Bearer token, constant-time  | Keeps programs that don't know the token out of MCP.                                      |
-| Token file 0600, not in data | Other accounts can't read it; it is never in the database, a backup or an export.         |
-| POST only                    | `GET /mcp` gets 405.                                                                      |
-| Two switches                 | Enabled and Allow writes are separate; with writes off the write tools are not listed, and calling one returns "Changes are turned off" as an error result. |
+| Rule                          | Why                                                                                                                                                                                    |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Listens on 127.0.0.1 only     | Not reachable from the network.                                                                                                                                                        |
+| `Host` must be loopback       | Defeats DNS rebinding (REST and MCP).                                                                                                                                                  |
+| Any `Origin` -> 403 on `/mcp` | Browsers send one on every POST; MCP clients don't. No web page can drive the endpoint.                                                                                                |
+| REST: own origin only         | A browser `Origin` must be the app itself (the host's port) or the dev server (5290), and `Sec-Fetch-Site: cross-site` is refused, so other web pages can't read or change your tasks. |
+| Bearer token, constant-time   | Keeps programs that don't know the token out of MCP.                                                                                                                                   |
+| Token file 0600, not in data  | Other accounts can't read it; it is never in the database, a backup or an export.                                                                                                      |
+| POST only                     | `GET /mcp` gets 405.                                                                                                                                                                   |
+| Two switches                  | Enabled and Allow writes are separate; with writes off the write tools are not listed, and calling one returns "Changes are turned off" as an error result.                            |
 
 ## How it works
 

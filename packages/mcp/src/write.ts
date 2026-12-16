@@ -33,6 +33,7 @@ export interface CreateTaskArgs {
   stage?: string;
   parent?: string;
   notes?: string;
+  draft?: string;
   status?: TaskStatus;
   due?: string;
   time?: string;
@@ -73,6 +74,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
       ACTOR,
       {
         ...(args.notes !== undefined ? { notes: args.notes } : {}),
+        ...(args.draft !== undefined ? { draft: args.draft } : {}),
         ...(args.status ? { status: args.status } : {}),
         ...(args.due ? { dueDate: args.due } : {}),
         ...(args.time ? { dueTime: args.time } : {}),
@@ -91,6 +93,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
       {
         title: args.title!,
         notes: args.notes,
+        draft: args.draft,
         projectId: project?.id,
         stageId: stage?.id ?? null,
         parentId: parent?.id ?? null,
@@ -113,13 +116,14 @@ export interface UpdateTaskArgs {
   in_project?: string;
   title?: string;
   notes?: string;
+  draft?: string;
   status?: TaskStatus;
   due?: string;
   time?: string;
   reminder?: string;
   repeat?: Recurrence;
   /** No "due": every task keeps a due date. */
-  clear?: ("time" | "reminder" | "repeat" | "notes")[];
+  clear?: ("time" | "reminder" | "repeat" | "notes" | "draft")[];
 }
 
 export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
@@ -127,6 +131,7 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
   const patch: UpdateTaskRequest = {};
   if (args.title !== undefined) patch.title = args.title;
   if (args.notes !== undefined) patch.notes = args.notes;
+  if (args.draft !== undefined) patch.draft = args.draft;
   if (args.status !== undefined) patch.status = args.status;
   if (args.due !== undefined) patch.dueDate = args.due;
   if (args.time !== undefined) patch.dueTime = args.time;
@@ -137,6 +142,7 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
     else if (field === "reminder") patch.reminderAt = null;
     else if (field === "repeat") patch.recurrence = null;
     else if (field === "notes") patch.notes = "";
+    else if (field === "draft") patch.draft = "";
   }
   if (Object.keys(patch).length === 0)
     throw new ToolError("Nothing to change: give a field or clear.");

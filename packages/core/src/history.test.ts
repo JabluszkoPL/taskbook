@@ -9,6 +9,7 @@ const base: Task = {
   parentId: null,
   title: "Write brief",
   notes: "",
+  draft: "",
   status: "todo",
   dueDate: "2026-12-01",
   dueTime: null,

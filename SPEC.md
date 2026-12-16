@@ -59,7 +59,11 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   archived), ordered **stages** (e.g. Pre-production, Beta, Release; a project
   may have none), **links** (Confluence, Jira epic, Slack channel, any URL),
   sort order. A built-in "Inbox" project for unsorted tasks.
-- **Task**: title, notes (plain text / light markdown), status (todo / doing /
+- **Task**: title, notes (plain text / light markdown), draft (optional text
+  prepared ahead to paste somewhere else, such as a Slack message or a reply:
+  it shows on the task's row and board card as a chip that copies
+  the whole draft in one click; its `@mentions` link nobody; it carries over
+  to the next occurrence of a repeating task and through templates), status (todo / doing /
   waiting / done / cancelled), project, stage (optional), due date (always
   set: today when none is given, so every task shows up in the agenda; it can
   be moved but never removed; a task created already closed, by an import,
@@ -80,21 +84,21 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   Slack/Google integration.
 - **Attachment** (on a task or a project): kind `slack_channel` (name like
   `#hc-3ps-beta-test`, optional URL), `slack_message` (permalink, optional
-  channel, author, quoted text), `jira` (key -> 
+  channel, author, quoted text), `jira` (key ->
   `https://huuugegames.atlassian.net/browse/KEY`), `link` (url + title).
   Pasting a URL auto-detects the kind: `*.slack.com/archives/<C...>/p<ts>` ->
   slack_message, `*.slack.com/archives/<C...>` -> slack_channel, Jira browse
   URL or bare `ABC-123` -> jira, else link. Shown as chips that open the URL.
 - **Comment**: text on a task, with time. Part of the task's history.
 - **History event**: append-only log of every change (task created, renamed,
-  status changed, completed, reopened, due date changed from X to Y, moved to
+  status changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, comment,
   deleted, template applied, project created / changed). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
   catches up a repeating task), time, before/after summary.
   Shown per task, per project and globally.
 - **Template**: name, description, kind `project` (several stages) or `stage`
-  (one list). Contains stages, each with task blueprints: title, notes,
+  (one list). Contains stages, each with task blueprints: title, notes, draft,
   offset in days from the anchor date (may be negative, weekend-aware option:
   shift to Friday/Monday), optional time, people, attachments, subtasks.
   Actions: create a project from a template with an anchor date; apply a stage
@@ -116,7 +120,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   weekdays (`friday`, `next fri`, `this fri`), `next week`, `next month`,
   `end of week`, `this weekend`, `+3d`, `in 2 weeks`, `3 days from now`,
   `YYYY-MM-DD`, `DD.MM(.YYYY)`, `DD/MM(/YYYY)`, `Dec 20`, `20th of
-  December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
+December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   `pojutrze`, `w piątek`, `do czwartku`, `w przyszły piątek`, `za tydzień`,
   `za 3 dni`, `w przyszłym tygodniu`, `koniec miesiąca`, `20 grudnia`; a
   connecting word (`on`, `by`, `due`, `w`, `do`, `na`) goes with the date;
@@ -140,7 +144,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   Monday, pick date; weekend-aware), reminder, project + stage selectors,
   people chips with `@` autocomplete (add / remove, create new person),
   attachments (paste-to-add with auto-detect), notes with `@` autocomplete,
-  subtasks checklist, recurrence, comments, and the task's history timeline.
+  draft (plain text, with a Copy button), subtasks checklist, recurrence, comments, and the task's history timeline.
 - **Bulk**: multi-select rows (shift/cmd click) -> postpone, move, set status,
   delete.
 - **Done tasks in lists**: a task marked done in a list stays in place,
@@ -207,8 +211,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   done tasks (see below),
   MCP section (like Planner's: enable, allow writes toggle default ON, token,
   New token, copy buttons for Claude Code `claude mcp add --transport http
-  --scope local taskbook http://127.0.0.1:5291/mcp --header "Authorization:
-  Bearer <token>"`, Codex, and JSON config), celebrations (on/off default
+--scope local taskbook http://127.0.0.1:5291/mcp --header "Authorization:
+Bearer <token>"`, Codex, and JSON config), celebrations (on/off default
   ON, sound default OFF, volume low / medium / high, a preview button per
   variant and Play all; a preview plays even when celebrations are off, stops
   when you leave the section, and an earned celebration replaces it), backup,

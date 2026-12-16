@@ -86,6 +86,9 @@ describe("migrations", () => {
       due_changed_at: "2026-01-01T00:00:00.000Z",
       reminder_changed_at: "2026-01-01T00:00:00.000Z",
     });
+    expect(db.get("SELECT draft FROM tasks WHERE id = 't'")).toEqual({
+      draft: "",
+    });
   });
 
   it("rolls back a failing migration", () => {
@@ -782,6 +785,71 @@ describe("recurrence", () => {
     });
     store.completeTask(task.id);
     expect(store.listTasks()[0].dueDate).toBe("2026-12-17");
+  });
+});
+
+describe("drafts", () => {
+  it("are kept, changed and cleared with history, and link nobody", () => {
+    const task = store.createTask({
+      title: "Reply to the vendor",
+      draft: "Hi @jess,\nthe build is ready.",
+    });
+    expect(task.draft).toBe("Hi @jess,\nthe build is ready.");
+    expect(store.listPeople()).toEqual([]);
+    expect(store.taskView(task.id).draft).toBe(task.draft);
+
+    store.updateTask(task.id, { draft: "Hi, done." });
+    expect(lastEvents()[0]).toMatchObject({
+      kind: "draft_changed",
+      summary: "Draft changed",
+      before: "Hi @jess,\nthe build is ready.",
+      after: "Hi, done.",
+    });
+    store.updateTask(task.id, { draft: "" });
+    expect(lastEvents()[0].summary).toBe("Draft cleared");
+    expect(store.getTask(task.id).task.draft).toBe("");
+    expect(store.createTask({ title: "No draft" }).draft).toBe("");
+  });
+
+  it("must be text", () => {
+    expect(() =>
+      store.createTask({ title: "x", draft: 5 as unknown as string }),
+    ).toThrow(/draft must be text/);
+  });
+
+  it("carry over to the next occurrence and through templates", () => {
+    const task = store.createTask({
+      title: "Weekly report",
+      dueDate: "2026-12-14",
+      recurrence: { kind: "weekly", weekdays: [1] },
+      draft: "This week:",
+    });
+    store.completeTask(task.id);
+    expect(store.listTasks({ parentId: null })[0].draft).toBe("This week:");
+
+    const p = store.createProject({ name: "P" });
+    store.createTask({ title: "Ping", projectId: p.id, draft: "Ready?" });
+    const tpl = store.saveTemplateFromProject(p.id, {
+      name: "T",
+      anchorDate: "2026-12-14",
+    });
+    expect(tpl.stages[0].tasks[0]).toMatchObject({ draft: "Ready?" });
+    const res = store.createProjectFromTemplate(tpl.id, {
+      anchorDate: "2027-01-04",
+      name: "Q",
+    });
+    expect(store.listTasks({ projectId: res.projectId })[0].draft).toBe(
+      "Ready?",
+    );
+  });
+
+  it("restore from a backup made before drafts as none", () => {
+    const task = store.createTask({ title: "x" });
+    const backup = JSON.parse(JSON.stringify(store.exportBackup("1.0.0")));
+    for (const row of backup.data.tasks) delete row.draft;
+    const other = makeTestStore().store;
+    other.restoreBackup(backup);
+    expect(other.getTask(task.id).task.draft).toBe("");
   });
 });
 

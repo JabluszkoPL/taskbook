@@ -20,6 +20,7 @@ import {
   type ID,
 } from "@taskbook/core";
 import { api } from "../../lib/api";
+import { useCopyText } from "../../lib/clipboard";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { isEditable } from "../../lib/dom";
 import {
@@ -206,6 +207,9 @@ function TaskDetailView({
   const [showAllHistory, setShowAllHistory] = useState(false);
   const title = useDraft(task.title);
   const notes = useDraft(task.notes);
+  // The task's prepared text to paste elsewhere (Task.draft).
+  const pasteText = useDraft(task.draft);
+  const copyText = useCopyText();
   const [comment, setComment] = useState("");
   const titleRef = useRef<HTMLTextAreaElement>(null);
 
@@ -258,16 +262,31 @@ function TaskDetailView({
     notes.setEditing(false);
     if (notes.draft !== task.notes) void update({ notes: notes.draft });
   };
+  const commitPasteText = () => {
+    pasteText.setEditing(false);
+    if (pasteText.draft !== task.draft) void update({ draft: pasteText.draft });
+  };
   // Typed but not yet saved (no blur happened): the panel switching to
   // another task, closing, or the window going away must not lose it.
-  const latest = useRef({ task, title: title.draft, notes: notes.draft });
-  latest.current = { task, title: title.draft, notes: notes.draft };
+  const latest = useRef({
+    task,
+    title: title.draft,
+    notes: notes.draft,
+    draft: pasteText.draft,
+  });
+  latest.current = {
+    task,
+    title: title.draft,
+    notes: notes.draft,
+    draft: pasteText.draft,
+  };
   const titleEditing = title.editing;
   const notesEditing = notes.editing;
+  const draftEditing = pasteText.editing;
   useEffect(() => {
     // Closing the window cannot add attachments, so links stay in the title.
     const pendingChanges = (withLinks: boolean): UpdateTaskRequest | null => {
-      const { task: t, title: tt, notes: nn } = latest.current;
+      const { task: t, title: tt, notes: nn, draft: dd } = latest.current;
       const req: UpdateTaskRequest = {};
       const cleanTitle = withLinks
         ? tt.replace(/\s+/g, " ").trim()
@@ -275,6 +294,7 @@ function TaskDetailView({
       if (titleEditing.current && cleanTitle && cleanTitle !== t.title)
         req.title = cleanTitle;
       if (notesEditing.current && nn !== t.notes) req.notes = nn;
+      if (draftEditing.current && dd !== t.draft) req.draft = dd;
       return Object.keys(req).length ? req : null;
     };
     const pendingLinks = () =>
@@ -292,7 +312,7 @@ function TaskDetailView({
       for (const text of pendingLinks())
         void api.addAttachment(taskId, { text }).catch(() => {});
     };
-  }, [titleEditing, notesEditing]);
+  }, [titleEditing, notesEditing, draftEditing]);
 
   const sendComment = async () => {
     const text = comment.trim();
@@ -584,6 +604,33 @@ function TaskDetailView({
             onFocus={() => notes.setEditing(true)}
             onChange={notes.setDraft}
             onBlur={commitNotes}
+          />
+        </section>
+
+        <section className="panel-section" aria-labelledby={`${id}-draft-h`}>
+          <div className="panel-section-head">
+            <h3 id={`${id}-draft-h`} className="panel-section-title">
+              Draft
+            </h3>
+            {pasteText.draft.trim() && (
+              <Button
+                small
+                variant="ghost"
+                icon="copy"
+                onClick={() => void copyText(pasteText.draft, "Draft copied")}
+              >
+                Copy
+              </Button>
+            )}
+          </div>
+          <textarea
+            className="notes-input draft-input"
+            aria-labelledby={`${id}-draft-h`}
+            placeholder="Prepare text to paste later (a message, a reply)… It shows on the task's row with a copy button."
+            value={pasteText.draft}
+            onFocus={() => pasteText.setEditing(true)}
+            onChange={(e) => pasteText.setDraft(e.target.value)}
+            onBlur={commitPasteText}
           />
         </section>
 

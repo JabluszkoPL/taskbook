@@ -128,6 +128,7 @@ export function getTask(
   return {
     ...taskSummary(d.task, l),
     notes: d.task.notes,
+    ...(d.task.draft ? { draft: d.task.draft } : {}),
     ...(d.parent ? { parent: { id: d.parent.id, title: d.parent.title } } : {}),
     subtasks: d.subtasks.map((s) => taskSummary(s, l)),
     people: d.people.map((p) => ({

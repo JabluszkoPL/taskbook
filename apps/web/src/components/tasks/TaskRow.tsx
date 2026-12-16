@@ -11,6 +11,7 @@ import {
 import type { TaskView } from "@taskbook/contracts";
 import { isClosed, type DoneHighlight, type TaskStatus } from "@taskbook/core";
 import { api } from "../../lib/api";
+import { useCopyText } from "../../lib/clipboard";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { focusSiblingRow } from "../../lib/dom";
 import { secondsLeft, useLingeringEntry } from "../../lib/lingering";
@@ -22,6 +23,7 @@ import { Icon } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import {
   AttachmentChip,
+  DraftChip,
   DueBadge,
   PeopleAvatars,
   RepeatChip,
@@ -74,6 +76,7 @@ export function TaskRow({
   const { openTask, taskId: openId } = useTaskPanel();
   const selection = useSelection();
   const act = useTaskActions();
+  const copyText = useCopyText();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(task.title);
   const closed = isClosed(task.status);
@@ -128,6 +131,15 @@ export function TaskRow({
         setRenaming(true);
       },
     },
+    ...(task.draft.trim()
+      ? [
+          {
+            label: "Copy draft",
+            icon: "copy" as const,
+            onSelect: () => void copyText(task.draft, "Draft copied"),
+          },
+        ]
+      : []),
     ...STATUS_CHOICES.filter((s) => s !== task.status).map((s, i) => ({
       label: `Set ${STATUS_LABEL[s].toLowerCase()}`,
       icon: STATUS_ICON[s],
@@ -251,6 +263,7 @@ export function TaskRow({
             <span className="task-stage">{stage.name}</span>
           )}
           <RepeatChip task={task} />
+          <DraftChip task={task} />
           {task.subtaskCount > 0 && (
             <span className="task-count" title="Subtasks done">
               <Icon name="checkCircle" size={12} />
