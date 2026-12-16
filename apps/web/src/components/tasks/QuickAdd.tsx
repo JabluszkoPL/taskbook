@@ -19,6 +19,7 @@ const TOKEN_ICON: Record<QuickAddTokenKind, IconName> = {
   stage: "layers",
   date: "calendar",
   time: "clock",
+  repeat: "repeat",
   person: "user",
   attachment: "paperclip",
 };
@@ -41,7 +42,8 @@ interface QuickAddProps {
 /**
  * One line, parsed as you type (core's quick-add parser, the same one the
  * host uses): `@name` people, `#project`, `/stage`, dates like `tomorrow`,
- * `fri`, `+3d`, `15.12`, a time, and URLs as attachments. The preview shows
+ * `fri`, `+3d`, `15.12`, a time, a repeat (`every monday`, `co 2 tygodnie`,
+ * shown in the words task rows use) and URLs as attachments. The preview shows
  * what was understood before Enter saves it.
  *
  * In a subtask list (`parentId`) the subtask lives in its parent's project
@@ -99,6 +101,7 @@ export function QuickAdd({
             parentId,
             dueDate: parsed.dueDate,
             dueTime: parsed.dueTime,
+            recurrence: parsed.recurrence,
             handles: parsed.people.map((p) => p.handle),
             attachments: parsed.attachments,
           })

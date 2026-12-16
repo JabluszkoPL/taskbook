@@ -291,7 +291,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "create_task",
     "Create a task",
-    'Create a task from a title and fields, or from a quick-add line such as "Send deck to @jess #alpha /beta tomorrow 15:00" (@person, #project, /stage, dates like today, tomorrow, mon, +3d, in 2 weeks, 2026-12-18, 18.12, times, URLs). Defaults to the Inbox. Returns the created task.',
+    'Create a task from a title and fields, or from a quick-add line such as "Send deck to @jess #alpha /beta tomorrow 15:00" (@person, #project, /stage, dates like today, tomorrow, mon, +3d, in 2 weeks, 2026-12-18, 18.12, times, repeats like every monday, every mon and thu, every 2 weeks, monthly on the 1st, co tydzień, URLs). Defaults to the Inbox. Returns the created task.',
     obj({
       title: str("The title. Give this or line."),
       line: str("A quick-add line to parse. Give this or title."),
@@ -667,4 +667,4 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. Every task has a due date (today when none is given); it can be moved, never removed. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.
 - Every change is recorded in the task's history as made by "mcp" and shows in the open window at once. There is no undo; prefer completing or cancelling over delete_task.
 - Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.
-- create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 URLs) when that is easier than fields.`;
+- create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields.`;

@@ -538,8 +538,8 @@ export class Store {
   /**
    * Parse a quick-add line and (unless dryRun) create the task. The list's
    * project and stage apply when the line names none. `extra` fields (notes,
-   * status, reminder, repeat, more people and links; a due date or time
-   * overrides the line's) are applied in the same transaction, so either
+   * status, reminder, repeat, more people and links; a due date, time or
+   * repeat overrides the line's) are applied in the same transaction, so either
    * the whole task is created or nothing is.
    */
   quickAdd(
@@ -587,6 +587,8 @@ export class Store {
         parentId: req.parentId ?? null,
         dueDate: extra.dueDate !== undefined ? extra.dueDate : parsed.dueDate,
         dueTime: extra.dueTime !== undefined ? extra.dueTime : parsed.dueTime,
+        recurrence:
+          extra.recurrence !== undefined ? extra.recurrence : parsed.recurrence,
         handles: [
           ...parsed.people.map((p) => p.handle),
           ...(extra.handles ?? []),

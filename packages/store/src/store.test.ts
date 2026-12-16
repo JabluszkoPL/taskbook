@@ -1686,6 +1686,24 @@ describe("search and agenda", () => {
       stageId: p.stages[0].id,
     });
   });
+
+  it("quick add saves a typed repeat rule; an explicit one wins", () => {
+    // Monday 2026-12-14, 10:00 in Warsaw.
+    const res = store.quickAdd({ line: "Gym every tue and fri" });
+    expect(res.task).toMatchObject({
+      title: "Gym",
+      dueDate: "2026-12-15",
+      recurrence: { kind: "weekly", weekdays: [2, 5] },
+    });
+    expect(
+      store.quickAdd({ line: "Rent monthly", dryRun: true }).parsed.recurrence,
+    ).toEqual({ kind: "monthly", day: 14 });
+    const explicit = store.quickAdd({ line: "Rent monthly" }, "mcp", {
+      recurrence: { kind: "every_n_days", n: 30 },
+    });
+    expect(explicit.task!.recurrence).toEqual({ kind: "every_n_days", n: 30 });
+    expect(store.quickAdd({ line: "Plain" }).task!.recurrence).toBeNull();
+  });
 });
 
 describe("review fixes", () => {

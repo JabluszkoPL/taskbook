@@ -136,7 +136,24 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   `za 3 dni`, `w przyszłym tygodniu`, `koniec miesiąca`, `20 grudnia`; a
   connecting word (`on`, `by`, `due`, `w`, `do`, `na`) goes with the date;
   `📅 YYYY-MM-DD`; no date typed = today; time `HH:MM`, `3pm`, `o 15:30`;
-  URLs -> attachments. Show a live preview of what was parsed before saving.
+  repeat rules (core `repeatText.ts`, same folding): `every day`, `daily`,
+  `every weekday` / `every workday` (Mon-Fri), `every monday`,
+  `every mon and thu`, `every mon, wed, fri`, `weekly` (on the due date's
+  weekday), `every week`, `every 2 weeks` / `biweekly` (every 14 days),
+  `every 3 days`, `monthly` (on the due date's day), `every month`,
+  `every month on the 5th`, `monthly on the 1st`, `every 3 months` /
+  `quarterly`; Polish `codziennie`, `co dzień`, `w dni robocze`,
+  `co poniedziałek`, `w każdy poniedziałek`, `co pon i czw`, `co tydzień`,
+  `co 2 tygodnie`, `co 3 dni`, `co miesiąc`, `co 3 miesiące`, `co kwartał`.
+  A date typed too is the first occurrence; else it is the first day the
+  rule falls on from today (from tomorrow when a time alone has passed).
+  "every monday" is never also the date "monday", and `w piątek` alone stays
+  a date. The bare adjectives (`daily`, `weekly`, `biweekly`, `monthly`,
+  `quarterly`) count only at the end of the line or right before its date,
+  so "Prepare daily report" keeps its title. An explicit repeat (MCP
+  `repeat`) beats the line's.
+  URLs -> attachments. Show a live preview of what was parsed before saving,
+  the repeat in the same words as on task rows.
 - **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
   then Today, then the next 7 days), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
   person, status, has due, text search; sort), Projects (cards with counts and

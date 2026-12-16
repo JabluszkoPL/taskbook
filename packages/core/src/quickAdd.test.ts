@@ -439,6 +439,188 @@ describe("quick add: project, stage, people, links", () => {
   });
 });
 
+describe("quick add: repeats", () => {
+  const W = (...weekdays: number[]) => ({ kind: "weekly", weekdays });
+  const N = (n: number) => ({ kind: "every_n_days", n });
+  const M = (day: number, months?: number) =>
+    months ? { kind: "monthly", day, months } : { kind: "monthly", day };
+  const DAILY = { kind: "daily" };
+
+  // Today is Monday 2026-12-14; no date typed, so the first occurrence is
+  // the first day the rule falls on from today.
+  it.each([
+    ["every day", DAILY, TODAY],
+    ["daily", DAILY, TODAY],
+    ["each day", DAILY, TODAY],
+    ["every weekday", W(1, 2, 3, 4, 5), TODAY],
+    ["every workday", W(1, 2, 3, 4, 5), TODAY],
+    ["every working day", W(1, 2, 3, 4, 5), TODAY],
+    ["every monday", W(1), TODAY],
+    ["every tue and fri", W(2, 5), "2026-12-15"],
+    ["every mon and thu", W(1, 4), TODAY],
+    ["every mon, wed, fri", W(1, 3, 5), TODAY],
+    ["every wed, fri and sun", W(3, 5, 7), "2026-12-16"],
+    ["every thursdays", W(4), "2026-12-17"],
+    ["weekly on fri", W(5), "2026-12-18"],
+    ["weekly", W(1), TODAY],
+    ["every week", W(1), TODAY],
+    ["every 2 weeks", N(14), TODAY],
+    ["every two weeks", N(14), TODAY],
+    ["every other week", N(14), TODAY],
+    ["biweekly", N(14), TODAY],
+    ["fortnightly", N(14), TODAY],
+    ["every 3 days", N(3), TODAY],
+    ["every other day", N(2), TODAY],
+    ["every 1 day", DAILY, TODAY],
+    ["monthly", M(14), TODAY],
+    ["every month", M(14), TODAY],
+    ["every month on the 5th", M(5), "2027-01-05"],
+    ["every month on day 20", M(20), "2026-12-20"],
+    ["monthly on the 1st", M(1), "2027-01-01"],
+    ["monthly on the 14th", M(14), TODAY],
+    ["every 3 months", M(14, 3), TODAY],
+    ["every 2 months on the 31st", M(31, 2), "2026-12-31"],
+    ["every quarter", M(14, 3), TODAY],
+    ["quarterly", M(14, 3), TODAY],
+    ["codziennie", DAILY, TODAY],
+    ["co dzień", DAILY, TODAY],
+    ["co dzien", DAILY, TODAY],
+    ["każdego dnia", DAILY, TODAY],
+    ["w dni robocze", W(1, 2, 3, 4, 5), TODAY],
+    ["co poniedziałek", W(1), TODAY],
+    ["w każdy poniedziałek", W(1), TODAY],
+    ["w każdą środę", W(3), "2026-12-16"],
+    ["co piątek", W(5), "2026-12-18"],
+    ["co pon i czw", W(1, 4), TODAY],
+    ["co wt, pt", W(2, 5), "2026-12-15"],
+    ["co tydzień", W(1), TODAY],
+    ["co tydzień w piątek", W(5), "2026-12-18"],
+    ["co 2 tygodnie", N(14), TODAY],
+    ["co dwa tygodnie", N(14), TODAY],
+    ["co drugi tydzień", N(14), TODAY],
+    ["co 3 dni", N(3), TODAY],
+    ["co drugi dzień", N(2), TODAY],
+    ["co miesiąc", M(14), TODAY],
+    ["co miesiąc dnia 10", M(10), "2027-01-10"],
+    ["co 3 miesiące", M(14, 3), TODAY],
+    ["co kwartał", M(14, 3), TODAY],
+  ])("%s", (phrase, rule, due) => {
+    const r = parse(`Water plants ${phrase}`);
+    expect(r.title).toBe("Water plants");
+    expect(r.recurrence).toEqual(rule);
+    expect(r.dueDate).toBe(due);
+  });
+
+  it("ignores case and Polish diacritics", () => {
+    expect(parse("Gym EVERY MONDAY").recurrence).toEqual(W(1));
+    expect(parse("Siłownia Co Poniedzialek").recurrence).toEqual(W(1));
+    expect(parse("Siłownia W KAŻDY PIĄTEK").recurrence).toEqual(W(5));
+    expect(parse("Raport CO KWARTAL").recurrence).toEqual(M(14, 3));
+  });
+
+  it("shows the rule as a token, in words", () => {
+    const r = parse("Gym every mon and thu 7:00");
+    expect(r.tokens).toContainEqual({
+      kind: "repeat",
+      text: "every mon and thu",
+      label: "Weekly on Mon, Thu",
+    });
+    // The date came from the rule, not the line: it is implied.
+    expect(r.tokens).toContainEqual({ kind: "date", text: "", label: TODAY });
+    expect(r.dueTime).toBe("07:00");
+    expect(parse("Pay rent monthly").tokens).toContainEqual({
+      kind: "repeat",
+      text: "monthly",
+      label: "Monthly on day 14",
+    });
+  });
+
+  it("starts on the date typed, which anchors a rule without a day", () => {
+    const weekly = parse("Sync weekly friday");
+    expect(weekly.title).toBe("Sync");
+    expect(weekly.dueDate).toBe("2026-12-18");
+    expect(weekly.recurrence).toEqual(W(5));
+    expect(parse("Report every month 20.12").recurrence).toEqual(M(20));
+    expect(parse("Report co kwartał 20 grudnia").recurrence).toEqual(M(20, 3));
+    expect(parse("Sync every 2 weeks on wed").dueDate).toBe("2026-12-16");
+    // A rule with its own days keeps them; the date is still the first one.
+    const gym = parse("Gym every monday tomorrow");
+    expect(gym.recurrence).toEqual(W(1));
+    expect(gym.dueDate).toBe("2026-12-15");
+  });
+
+  it("starts on the next day the rule falls on from today", () => {
+    const wednesday = { today: "2026-12-16" };
+    expect(parse("Gym every monday", wednesday).dueDate).toBe("2026-12-21");
+    expect(parse("Gym co poniedziałek", wednesday).dueDate).toBe("2026-12-21");
+    expect(parse("Standup daily", wednesday).dueDate).toBe("2026-12-16");
+    expect(parse("Rent monthly on the 5th", wednesday).dueDate).toBe(
+      "2027-01-05",
+    );
+    expect(parse("Review every weekday", { today: "2026-12-19" }).dueDate).toBe(
+      "2026-12-21",
+    );
+  });
+
+  it("starts tomorrow when a time alone has already passed today", () => {
+    const late = { nowTime: "10:00" };
+    expect(parse("Standup daily 9:00", late).dueDate).toBe("2026-12-15");
+    expect(parse("Standup daily 11:00", late).dueDate).toBe(TODAY);
+    expect(parse("Gym every monday 8:00", late).dueDate).toBe("2026-12-21");
+  });
+
+  it("does not read a repeat's weekday as a date too", () => {
+    const r = parse("Every Monday standup with @jess 15:00");
+    expect(r.title).toBe("standup with @jess");
+    expect(r.recurrence).toEqual(W(1));
+    expect(typed("Gym every mon")).toBeNull();
+    expect(typed("Siłownia co pon i czw")).toBeNull();
+  });
+
+  it("keeps a plain Polish weekday a date", () => {
+    const r = parse("Zadzwonić do banku w piątek");
+    expect(r.recurrence).toBeNull();
+    expect(r.dueDate).toBe("2026-12-18");
+    expect(r.title).toBe("Zadzwonić do banku");
+  });
+
+  it("reads the adjectives only at the end or right before the date", () => {
+    expect(parse("Prepare daily report").recurrence).toBeNull();
+    expect(parse("Prepare daily report").title).toBe("Prepare daily report");
+    expect(parse("Weekly sync").recurrence).toBeNull();
+    expect(parse("Monthly report tomorrow").title).toBe("Monthly report");
+    const standup = parse("Standup daily 9:30 @jess");
+    expect(standup.recurrence).toEqual(DAILY);
+    expect(standup.title).toBe("Standup @jess");
+    const rent = parse("Pay monthly on the 1st rent");
+    expect(rent.recurrence).toEqual(M(1));
+    expect(rent.title).toBe("Pay rent");
+  });
+
+  it("leaves impossible or partial phrases in the title", () => {
+    for (const line of [
+      "Check every 0 days",
+      "Check every 60 weeks",
+      "Check every 13 months",
+      "Read every day's log",
+      "Zapytaj co z raportem",
+    ]) {
+      expect(parse(line).recurrence).toBeNull();
+      expect(parse(line).title).toBe(line);
+    }
+  });
+
+  it("never reads a mention as a repeat", () => {
+    const r = parse("Ping @daily");
+    expect(r.recurrence).toBeNull();
+    expect(r.title).toBe("Ping @daily");
+  });
+
+  it("has no repeat when none is typed", () => {
+    expect(parse("Call vendor tomorrow").recurrence).toBeNull();
+  });
+});
+
 describe("dayMonthToDate", () => {
   it("rolls over to next year when the day has passed", () => {
     expect(dayMonthToDate(1, 1, TODAY)).toBe("2027-01-01");

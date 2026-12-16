@@ -158,6 +158,13 @@ const WEEKDAY: Record<string, number> = {
   ...PL_FULL,
   ...PL_SHORT,
 };
+/** Folded weekday words (1 = Monday) by language, for repeat rules. */
+export const WEEKDAY_WORDS: Readonly<
+  Record<"en" | "pl", Readonly<Record<string, number>>>
+> = {
+  en: { ...EN_FULL, ...EN_SHORT },
+  pl: { ...PL_FULL, ...PL_SHORT },
+};
 const EN_ANY = alt([...Object.keys(EN_FULL), ...Object.keys(EN_SHORT)]);
 const PL_ANY = alt([...Object.keys(PL_FULL), ...Object.keys(PL_SHORT)]);
 const weekday = (name: string) => WEEKDAY[name];
@@ -288,7 +295,8 @@ function nextDayOfMonth(day: number, today: IsoDate): IsoDate | null {
 
 /* --------------------------------- numbers -------------------------------- */
 
-const NUMBER_WORDS: Record<string, number> = {
+/** Folded number words, English and Polish ("a" / "an" = 1). */
+export const NUMBER_WORDS: Readonly<Record<string, number>> = {
   a: 1,
   an: 1,
   one: 1,

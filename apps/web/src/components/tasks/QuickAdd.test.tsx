@@ -65,6 +65,41 @@ describe("quick add", () => {
     );
   });
 
+  it("previews a typed repeat rule in words", async () => {
+    const { user, server } = renderApp("/", {
+      "POST /api/tasks/quick-add": () => ({
+        status: 201,
+        body: { parsed: {}, task: task({ id: "t3", title: "Gym" }) },
+      }),
+    });
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await user.type(input, "Gym every tue and fri");
+    const preview = document.querySelector(".quick-preview")!;
+    expect(preview).toHaveTextContent("Gym");
+    expect(preview).not.toHaveTextContent("every");
+    expect(document.querySelector(".token-repeat")).toHaveTextContent(
+      "Weekly on Tue, Fri",
+    );
+    // No date typed: the first Tuesday from today, implied.
+    const date = document.querySelector(".token-date")!;
+    expect(date).toHaveTextContent("(2026-12-15)");
+    expect(date).toHaveClass("token-implied");
+
+    await user.clear(input);
+    await user.type(input, "Raport co kwartał");
+    expect(document.querySelector(".token-repeat")).toHaveTextContent(
+      "Every 3 months on day 14",
+    );
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/quick-add")[0]?.body).toMatchObject(
+        { line: "Raport co kwartał" },
+      ),
+    );
+  });
+
   it("marks unknown people as new and keeps the list's project", async () => {
     const { user, server } = renderApp("/projects/alpha", {
       "POST /api/tasks/quick-add": () => ({

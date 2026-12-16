@@ -19,10 +19,19 @@
  *  - time          -> `HH:MM` (optionally after "at" / "o"), `3pm`, `9:30am`,
  *                     `o 15.30`; a
  *                     time alone means today, or tomorrow once it has passed
- *  - `@mentions` are never read as dates or times
+ *  - repeats       -> a repeat rule (repeatText.ts): every day, daily,
+ *                     every weekday, every mon and thu, every 2 weeks,
+ *                     every 3 days, monthly on the 1st, quarterly;
+ *                     codziennie, w dni robocze, co poniedziałek, w każdy
+ *                     piątek, co 2 tygodnie, co miesiąc, co kwartał. A rule
+ *                     without a day of its own takes the due date's weekday
+ *                     or day of the month. With no date typed, the first
+ *                     occurrence is the first day the rule falls on from
+ *                     today (from tomorrow when a time alone has passed).
+ *  - `@mentions` are never read as dates, times or repeats
  *  - URLs          -> attachments (kind detected), removed from the title
  *
- * The first date and the first time win; later ones stay in the title.
+ * The first date, time and repeat win; later ones stay in the title.
  * Pure: the caller passes today's date and the known projects, stages and
  * people. {@link QuickAddResult.tokens} is what a live preview shows.
  */
@@ -31,7 +40,22 @@ import { addDays, normalizeClockTime, warsawParts, warsawToday } from "./dates";
 import { detectAttachment, findUrls } from "./links";
 import { fuzzyScore } from "./match";
 import { extractMentions, fold, nameFromHandle } from "./mentions";
-import type { AttachmentData, ClockTime, ID, IsoDate } from "./types";
+import { describeRecurrence, normalizeRecurrence } from "./recurrence";
+import {
+  DATE_MARK,
+  findRepeat,
+  findTrailingRepeat,
+  firstRepeatDate,
+  repeatRule,
+  type FoundRepeat,
+} from "./repeatText";
+import type {
+  AttachmentData,
+  ClockTime,
+  ID,
+  IsoDate,
+  Recurrence,
+} from "./types";
 
 export interface QuickAddContext {
   today: IsoDate;
@@ -49,13 +73,16 @@ export interface QuickAddContext {
 }
 
 export type QuickAddTokenKind =
-  "project" | "stage" | "date" | "time" | "person" | "attachment";
+  "project" | "stage" | "date" | "time" | "repeat" | "person" | "attachment";
 
 export interface QuickAddToken {
   kind: QuickAddTokenKind;
   /** The text as typed. */
   text: string;
-  /** What it was read as: a project name, `2026-12-14`, `@jess (new)`... */
+  /**
+   * What it was read as: a project name, `2026-12-14`, `@jess (new)`,
+   * `Weekly on Mon` (describeRecurrence)...
+   */
   label: string;
 }
 
@@ -73,6 +100,8 @@ export interface QuickAddResult {
   /** Today when the line names no date. */
   dueDate: IsoDate;
   dueTime: ClockTime | null;
+  /** The repeat rule typed (`every monday`, `co 2 tygodnie`), else null. */
+  recurrence: Recurrence | null;
   people: QuickAddPerson[];
   attachments: AttachmentData[];
   tokens: QuickAddToken[];
@@ -230,6 +259,15 @@ export function parseQuickAdd(
     }
   }
 
+  // A repeat phrase before the date, so "every monday" is not also the
+  // date "monday"; mentions are masked so they are never read as one.
+  let repeat: (FoundRepeat & { text: string }) | null = null;
+  const phrase = findRepeat(maskMentions(text));
+  if (phrase) {
+    repeat = { ...phrase, text: text.slice(phrase.start, phrase.end).trim() };
+    text = cut(text, phrase.start, phrase.end);
+  }
+
   // Time first (so a short weekday before it counts as the last word),
   // then the date; mentions are masked so they are never read as either.
   let dueTime: ClockTime | null = null;
@@ -249,19 +287,47 @@ export function parseQuickAdd(
       text: text.slice(date.start, date.end).trim(),
       label: dueDate,
     });
-    text = cut(text, date.start, date.end);
+    // Marked, so a bare "monthly" right before it reads as a repeat.
+    text = `${text.slice(0, date.start)} ${DATE_MARK} ${text.slice(date.end)}`;
   }
 
+  // "daily", "weekly", "monthly"... only at the end of what is left (or
+  // right before the date), so "Prepare daily report" keeps its title.
+  if (!repeat) {
+    const trailing = findTrailingRepeat(maskMentions(text));
+    if (trailing) {
+      repeat = {
+        ...trailing,
+        text: text.slice(trailing.start, trailing.end).trim(),
+      };
+      text = cut(text, trailing.start, trailing.end);
+    }
+  }
+  text = text.replaceAll(DATE_MARK, " ");
+
   // A time alone means today, or tomorrow when that time has passed; no
-  // date at all means today. The token's empty text marks it as implied.
+  // date at all means today. A repeat then starts on the first day it falls
+  // on from there. The token's empty text marks the date as implied.
   if (!dueDate) {
     const nowTime =
       ctx.nowTime ??
       (ctx.today === warsawToday(new Date())
         ? warsawParts(new Date()).time
         : "00:00");
-    dueDate = !dueTime || dueTime > nowTime ? ctx.today : addDays(ctx.today, 1);
+    const from =
+      !dueTime || dueTime > nowTime ? ctx.today : addDays(ctx.today, 1);
+    dueDate = repeat ? firstRepeatDate(repeat.spec, from) : from;
     tokens.push({ kind: "date", text: "", label: dueDate });
+  }
+
+  let recurrence: Recurrence | null = null;
+  if (repeat) {
+    recurrence = normalizeRecurrence(repeatRule(repeat.spec, dueDate));
+    tokens.push({
+      kind: "repeat",
+      text: repeat.text,
+      label: describeRecurrence(recurrence),
+    });
   }
 
   const title = text.replace(/\s+/g, " ").trim();
@@ -289,6 +355,7 @@ export function parseQuickAdd(
     stageId,
     dueDate,
     dueTime,
+    recurrence,
     people,
     attachments,
     tokens,

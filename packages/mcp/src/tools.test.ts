@@ -286,6 +286,29 @@ describe("write tools", () => {
     );
   });
 
+  it("create_task reads a repeat rule in a quick-add line", () => {
+    const res = run("create_task", { line: "Standup co pon i czw 9:30" });
+    expect(res.created).toMatchObject({
+      title: "Standup",
+      due: "2026-12-17 09:30",
+      repeats: "Weekly on Mon, Thu",
+    });
+    expect(res.parsed).toContain("repeat: Weekly on Mon, Thu");
+    expect(store.getTask(res.created.id).task.recurrence).toEqual({
+      kind: "weekly",
+      weekdays: [1, 4],
+    });
+    // An explicit repeat beats the line's.
+    const explicit = run("create_task", {
+      line: "Rent every month on the 5th",
+      repeat: { kind: "monthly", day: 1 },
+    });
+    expect(explicit.created).toMatchObject({
+      due: "2027-01-05",
+      repeats: "Monthly on day 1",
+    });
+  });
+
   it("sets, reads and clears a task's draft", () => {
     const { created } = run("create_task", {
       title: "Answer Jess",

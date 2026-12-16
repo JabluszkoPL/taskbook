@@ -122,7 +122,9 @@ task's project; every task has a due date (today when none is given; a
 task created closed gets the day it was completed); `@mentions` link people
 (`@here`, `@channel`, `@everyone` never do). Quick add reads a time without
 a date as today, or tomorrow once that time has passed, and a line with no
-date as today.
+date as today. It also reads a repeat rule (`every monday`, `monthly on the
+1st`, `co 2 tygodnie`; SPEC "Quick add") into `parsed.recurrence` and the
+task; with no date typed the task is due on the rule's first day from then.
 
 ## People
 
