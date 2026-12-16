@@ -24,6 +24,8 @@ export interface TaskFilter {
   /** Any of these statuses. Default: every open status (see includeDone). */
   status?: TaskStatus[];
   personId?: ID;
+  /** Waiting on this person (see waiting.ts). */
+  waitingOn?: ID;
   /** Due on or before this date. */
   dueBefore?: IsoDate;
   /** Due on or after this date. */
@@ -57,6 +59,8 @@ export function matchesFilter(
     return false;
   }
   if (filter.personId !== undefined && !peopleIds.includes(filter.personId))
+    return false;
+  if (filter.waitingOn !== undefined && task.waitingOn !== filter.waitingOn)
     return false;
   if (filter.hasDue === true && !task.dueDate) return false;
   if (filter.hasDue === false && task.dueDate) return false;

@@ -1,7 +1,7 @@
 /**
  * Small pieces every task surface shares: the done checkbox, the due label,
- * the repeat chip, the draft chip, people avatars, attachment chips and the
- * status badge.
+ * the repeat chip, the draft chip, the waiting-on chip, people avatars,
+ * attachment chips and the status badge.
  */
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { PreviousOccurrence, TaskView } from "@taskbook/contracts";
@@ -11,6 +11,7 @@ import {
   describeRecurrence,
   isClosed,
   jiraStatusTone,
+  waitingDays,
   warsawToday,
   type Attachment,
   type AttachmentData,
@@ -402,5 +403,40 @@ export function DraftChip({
       <Icon name={copied ? "check" : "copy"} size={12} />
       <span>Draft</span>
     </button>
+  );
+}
+
+/** "3d" for three days, "today" for a wait that started today. */
+export function waitedText(days: number): string {
+  return days === 0 ? "today" : `${days}d`;
+}
+
+/**
+ * "Waiting on Maya · 3d" on a task's row or card: who it waits on and for how
+ * long. Nothing unless the task waits on someone.
+ */
+export function WaitingChip({
+  task,
+}: {
+  task: Pick<TaskView, "status" | "waitingOn" | "waitingSince">;
+}) {
+  const { person, today } = useAppData();
+  if (task.status !== "waiting" || !task.waitingOn) return null;
+  const name = person(task.waitingOn)?.name ?? "someone";
+  const days = waitingDays(task.waitingSince, today);
+  const since =
+    days === null
+      ? ""
+      : days === 0
+        ? " since today"
+        : ` for ${days === 1 ? "1 day" : `${days} days`}`;
+  return (
+    <span className="waiting-chip" title={`Waiting on ${name}${since}`}>
+      <Icon name="hourglass" size={11} />
+      Waiting on {name}
+      {days !== null && (
+        <span className="waiting-days">· {waitedText(days)}</span>
+      )}
+    </span>
   );
 }

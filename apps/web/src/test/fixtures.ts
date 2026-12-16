@@ -66,6 +66,8 @@ export function task(
     notes: "",
     draft: "",
     status: "todo",
+    waitingOn: null,
+    waitingSince: null,
     // Out of every view's range unless a test sets one.
     dueDate: "2027-06-30",
     dueTime: null,

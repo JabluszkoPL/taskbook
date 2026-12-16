@@ -68,6 +68,10 @@ export function taskSummary(t: TaskView, l: Lookup) {
       ? { people: t.personIds.map((id) => `@${l.person(id)?.handle ?? id}`) }
       : {}),
     ...(t.attachments.length ? { links: t.attachments.map(link) } : {}),
+    ...(t.waitingOn
+      ? { waitingOn: `@${l.person(t.waitingOn)?.handle ?? t.waitingOn}` }
+      : {}),
+    ...(t.waitingSince ? { waitingSince: t.waitingSince } : {}),
     ...(t.parentId ? { parentId: t.parentId } : {}),
     ...(t.subtaskCount
       ? { subtasks: `${t.subtaskDoneCount}/${t.subtaskCount} done` }

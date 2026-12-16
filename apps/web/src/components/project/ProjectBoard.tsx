@@ -20,6 +20,7 @@ import {
   PeopleAvatars,
   RepeatChip,
   TaskCheck,
+  WaitingChip,
 } from "../tasks/bits";
 import { QuickAdd } from "../tasks/QuickAdd";
 import { Button } from "../ui/Button";
@@ -287,11 +288,12 @@ function BoardCard({
       </div>
       <div className="board-card-meta">
         <DueBadge date={task.dueDate} time={task.dueTime} closed={closed} />
-        {task.status !== "todo" && !closed && (
+        {task.status !== "todo" && !closed && !task.waitingOn && (
           <span className={`status-badge status-${task.status}`}>
             {STATUS_LABEL[task.status]}
           </span>
         )}
+        <WaitingChip task={task} />
         <RepeatChip task={task} />
         <DraftChip task={task} />
         {task.attachments.slice(0, 2).map((a) => (

@@ -168,7 +168,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_agenda",
     "Get the agenda",
-    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks. Each task: id, title, status, due, project, stage, people, links.",
+    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks (with waitingOn, the person, and waitingSince; their due date is the follow-up date). Each task: id, title, status, due, project, stage, people, links.",
     obj({
       days: int("How many days after today to include (default 7).", 0, 60),
     }),
@@ -205,6 +205,9 @@ const ENTRIES: ToolEntry[] = [
       stage: STAGE,
       status: list("Only these statuses.", STATUS, 5),
       person: str("Only tasks with this person: id, @handle or exact name."),
+      waiting_on: str(
+        "Only tasks waiting on this person: id, @handle or exact name.",
+      ),
       due_before: date("Due on or before"),
       due_after: date("Due on or after"),
       overdue: bool("true = only overdue, false = no overdue."),
@@ -325,7 +328,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "update_task",
     "Update a task",
-    "Change a task's title, notes, draft, status, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
+    "Change a task's title, notes, draft, status, who it waits on, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
     obj(
       {
         task: TASK,
@@ -334,6 +337,12 @@ const ENTRIES: ToolEntry[] = [
         notes: text("New notes (replaces the old ones)."),
         draft: text(`${DRAFT} Replaces the old one.`),
         status: STATUS,
+        waiting_on: {
+          type: "string",
+          nullable: true,
+          description:
+            'The person the task waits on: id, @handle or exact name. Makes the task waiting (since now, unless it already was) and adds the person; the due date is the follow-up date. null or "" clears it (the status stays). Leaving status waiting clears it too.',
+        },
         due: date("New due date"),
         time: time("New due time"),
         reminder: {
@@ -346,9 +355,16 @@ const ENTRIES: ToolEntry[] = [
           "Fields to remove.",
           {
             type: "string",
-            enum: ["time", "reminder", "repeat", "notes", "draft"],
+            enum: [
+              "time",
+              "reminder",
+              "repeat",
+              "notes",
+              "draft",
+              "waiting_on",
+            ],
           },
-          5,
+          6,
         ),
       },
       ["task"],
@@ -667,4 +683,5 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. Every task has a due date (today when none is given); it can be moved, never removed. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.
 - Every change is recorded in the task's history as made by "mcp" and shows in the open window at once. There is no undo; prefer completing or cancelling over delete_task.
 - Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.
+- A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
 - create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields.`;

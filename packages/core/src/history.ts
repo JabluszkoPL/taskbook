@@ -20,6 +20,8 @@ export interface DiffNames {
   projectName(id: ID): string;
   stageName(id: ID): string;
   taskTitle?(id: ID): string;
+  /** A person's `@handle` (without the `@`), for "waiting on" changes. */
+  personHandle?(id: ID): string;
 }
 
 function dueText(date: string | null, time: string | null): string {
@@ -78,6 +80,22 @@ export function diffTask(
         after: after.status,
       });
     }
+  }
+
+  if ((before.waitingOn ?? null) !== (after.waitingOn ?? null)) {
+    const who = (id: ID) => `@${names.personHandle?.(id) ?? id}`;
+    const a = before.waitingOn ?? null;
+    const b = after.waitingOn ?? null;
+    out.push({
+      kind: "waiting_on_changed",
+      summary: !a
+        ? `Waiting on ${who(b!)}`
+        : !b
+          ? `No longer waiting on ${who(a)}`
+          : `Waiting on ${who(b)} instead of ${who(a)}`,
+      before: a,
+      after: b,
+    });
   }
 
   if (before.dueDate !== after.dueDate || before.dueTime !== after.dueTime) {
@@ -289,6 +307,7 @@ const TASK_FIELD: Partial<Record<HistoryEvent["kind"], string>> = {
   notes_changed: "notes",
   draft_changed: "draft",
   status_changed: "status",
+  waiting_on_changed: "waitingOn",
   task_completed: "status",
   task_reopened: "status",
   reminder_changed: "reminderAt",

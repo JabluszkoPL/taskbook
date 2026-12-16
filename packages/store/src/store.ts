@@ -121,6 +121,7 @@ import {
   deleteTask,
   fillMissingDueDates,
   moveTask,
+  nudgeTask,
   postponeTask,
   removeAttachment,
   removePerson,
@@ -625,6 +626,12 @@ export class Store {
 
   reopenTask(id: ID, actor: Actor = "user"): TaskView {
     this.mutate(actor, (tx) => reopenTask(tx, id));
+    return this.taskView(id);
+  }
+
+  /** Comment "Nudged" and move the follow-up date on two working days. */
+  nudgeTask(id: ID, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => nudgeTask(tx, id));
     return this.taskView(id);
   }
 

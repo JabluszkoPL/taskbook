@@ -9,15 +9,21 @@ import {
   type ReactNode,
 } from "react";
 import { Link } from "react-router-dom";
-import type { TaskDetail, UpdateTaskRequest } from "@taskbook/contracts";
+import type {
+  TaskDetail,
+  TaskView,
+  UpdateTaskRequest,
+} from "@taskbook/contracts";
 import {
   dateParts,
   detectAttachment,
   isClosed,
   isoWeekday,
+  nameFromHandle,
   shortId,
   takeLinks,
   TASK_STATUSES,
+  waitingDays,
   type ID,
 } from "@taskbook/core";
 import { api } from "../../lib/api";
@@ -432,6 +438,12 @@ function TaskDetailView({
             </select>
           </Prop>
 
+          {!closed && (
+            <Prop label="Waiting on" icon="hourglass" htmlFor={`${id}-waiting`}>
+              <WaitingOnField task={task} id={`${id}-waiting`} />
+            </Prop>
+          )}
+
           <Prop label="Due" icon="calendar" htmlFor={`${id}-due`}>
             <div className="due-edit">
               <DraftInput
@@ -784,5 +796,55 @@ function TaskDetailView({
         onPick={(to) => void act.postpone(task.id, { to })}
       />
     </>
+  );
+}
+
+/**
+ * Who a task waits on: one person picked with the `@` autocomplete (a new
+ * name creates them). Picking someone makes the task waiting; removing them
+ * keeps it waiting on nobody named. Says how long it has waited.
+ */
+function WaitingOnField({ task, id }: { task: TaskView; id: string }) {
+  const app = useAppData();
+  const act = useTaskActions();
+  const current = task.waitingOn ? app.person(task.waitingOn) : undefined;
+  const days =
+    task.status === "waiting"
+      ? waitingDays(task.waitingSince, app.today)
+      : null;
+  const setWaitingOn = (waitingOn: ID | null) =>
+    act.run(api.updateTask(task.id, { waitingOn }));
+  return (
+    <div className="waiting-edit">
+      <PeopleField
+        id={id}
+        people={current ? [current] : []}
+        inputLabel="Waiting on"
+        placeholder="@ Someone to wait on"
+        morePlaceholder="Change…"
+        removeLabel={(p) => `Stop waiting on ${p.name}`}
+        onAdd={async (pick) => {
+          let personId = pick.personId;
+          if (!personId && pick.handle) {
+            const created = await act.run(
+              api.createPerson({
+                name: nameFromHandle(pick.handle),
+                handle: pick.handle,
+              }),
+            );
+            personId = created?.id;
+          }
+          if (personId) await setWaitingOn(personId);
+        }}
+        onRemove={() => void setWaitingOn(null)}
+      />
+      {days !== null && (
+        <span className="waiting-since">
+          {days === 0
+            ? "Waiting since today"
+            : `Waiting for ${plural(days, "day")}`}
+        </span>
+      )}
+    </div>
   );
 }

@@ -98,6 +98,8 @@ export interface PersonDetail {
   person: PersonView;
   /** Open tasks, by due date. */
   openTasks: TaskView[];
+  /** Tasks waiting on them (status `waiting`), by due (follow-up) date. */
+  waitingOn: TaskView[];
 }
 
 export interface TemplateSummary {

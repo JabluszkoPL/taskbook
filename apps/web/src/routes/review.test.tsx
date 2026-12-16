@@ -52,6 +52,7 @@ describe("person page", () => {
       "GET /api/people/:id": () => ({
         person: { ...MAYA, note: "" },
         openTasks: [],
+        waitingOn: [],
       }),
     });
     const note = await screen.findByLabelText("Note");
@@ -65,7 +66,11 @@ describe("person page", () => {
 
   it("puts the old value back when the server refuses it", async () => {
     const { user } = renderApp("/people/p-maya", {
-      "GET /api/people/:id": () => ({ person: MAYA, openTasks: [] }),
+      "GET /api/people/:id": () => ({
+        person: MAYA,
+        openTasks: [],
+        waitingOn: [],
+      }),
       "PATCH /api/people/:id": () => ({
         status: 409,
         body: {

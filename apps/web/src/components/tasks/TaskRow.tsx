@@ -9,7 +9,12 @@ import {
   type ReactNode,
 } from "react";
 import type { TaskView } from "@taskbook/contracts";
-import { isClosed, type DoneHighlight, type TaskStatus } from "@taskbook/core";
+import {
+  canNudge,
+  isClosed,
+  type DoneHighlight,
+  type TaskStatus,
+} from "@taskbook/core";
 import { api } from "../../lib/api";
 import { useCopyText } from "../../lib/clipboard";
 import { projectLabel, useAppData } from "../../lib/appData";
@@ -30,6 +35,7 @@ import {
   StatusBadge,
   STATUS_ICON,
   TaskCheck,
+  WaitingChip,
 } from "./bits";
 import { PostponeMenu } from "./PostponeMenu";
 
@@ -94,6 +100,8 @@ export function TaskRow({
     );
   }, [phase]);
   const leaving = phase === "leaving" && collapseFrom !== null;
+  // A waiting task whose follow-up date has come: time to nudge.
+  const nudge = !closed && canNudge(task, app.today);
 
   const commitRename = () => {
     setRenaming(false);
@@ -137,6 +145,15 @@ export function TaskRow({
             label: "Copy draft",
             icon: "copy" as const,
             onSelect: () => void copyText(task.draft, "Draft copied"),
+          },
+        ]
+      : []),
+    ...(nudge
+      ? [
+          {
+            label: task.draft.trim() ? "Nudge (copies the draft)" : "Nudge",
+            icon: "bell" as const,
+            onSelect: () => void act.nudge(task),
           },
         ]
       : []),
@@ -249,7 +266,8 @@ export function TaskRow({
           </span>
         )}
         <span className="task-meta">
-          <StatusBadge status={task.status} />
+          {!task.waitingOn && <StatusBadge status={task.status} />}
+          <WaitingChip task={task} />
           {showProject && project && !project.isInbox && (
             <span
               className="task-project"
@@ -297,6 +315,22 @@ export function TaskRow({
       </div>
       <div className="task-actions" onClick={(e) => e.stopPropagation()}>
         {actions}
+        {nudge && (
+          <button
+            type="button"
+            className="nudge-btn"
+            aria-label={`Nudge about "${task.title}"`}
+            title={
+              task.draft.trim()
+                ? "Copy the draft to send, note the nudge and follow up in 2 working days"
+                : "Note the nudge and follow up in 2 working days"
+            }
+            onClick={() => void act.nudge(task)}
+          >
+            <Icon name="bell" size={12} />
+            Nudge
+          </button>
+        )}
         {!closed && <PostponeMenu task={task} />}
         <Menu label={`More actions for "${task.title}"`} items={items} />
       </div>

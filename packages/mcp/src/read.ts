@@ -79,6 +79,7 @@ export interface ListTasksArgs {
   stage?: string;
   status?: TaskStatus[];
   person?: string;
+  waiting_on?: string;
   due_before?: string;
   due_after?: string;
   overdue?: boolean;
@@ -95,6 +96,9 @@ export function listTasks(ctx: ToolContext, args: ListTasksArgs) {
   const stage =
     args.stage && project ? findStage(project, args.stage) : undefined;
   const person = args.person ? findPerson(ctx.store, args.person) : undefined;
+  const waitingOn = args.waiting_on
+    ? findPerson(ctx.store, args.waiting_on)
+    : undefined;
   const limit = args.limit ?? 50;
   const all = ctx.store.listTasks(
     {
@@ -102,6 +106,7 @@ export function listTasks(ctx: ToolContext, args: ListTasksArgs) {
       ...(stage ? { stageId: stage.id } : {}),
       ...(args.status ? { status: args.status } : {}),
       ...(person ? { personId: person.id } : {}),
+      ...(waitingOn ? { waitingOn: waitingOn.id } : {}),
       ...(args.due_before ? { dueBefore: args.due_before } : {}),
       ...(args.due_after ? { dueAfter: args.due_after } : {}),
       ...(args.overdue !== undefined ? { overdue: args.overdue } : {}),

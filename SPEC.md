@@ -64,7 +64,12 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   it shows on the task's row and board card as a chip that copies
   the whole draft in one click; its `@mentions` link nobody; it carries over
   to the next occurrence of a repeating task and through templates), status (todo / doing /
-  waiting / done / cancelled), project, stage (optional), due date (always
+  waiting / done / cancelled), waiting on (optional: the person a waiting
+  task waits on, and when the wait started; setting the person makes the
+  task waiting and links the person to it; leaving waiting, done included,
+  clears both; waiting without a person is allowed; changing the person
+  keeps the start; removing the person from the task, or deleting them,
+  clears it; the due date is the follow-up date), project, stage (optional), due date (always
   set: today when none is given, so every task shows up in the agenda; it can
   be moved but never removed; a task created already closed, by an import,
   gets the day it was completed; tasks left undated by older builds or
@@ -101,7 +106,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
 - **Comment**: text on a task, with time. Part of the task's history.
 - **History event**: log of every change (kept 14 days, newest 2000; field
   changes can be undone from the list) (task created, renamed,
-  status changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
+  status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
   status changed, comment,
   deleted, template applied, project created / changed). Each event: entity,
@@ -155,9 +160,14 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   URLs -> attachments. Show a live preview of what was parsed before saving,
   the repeat in the same words as on task rows.
 - **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
-  then Today, then the next 7 days), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
+  then Today, then the next 7 days, then Waiting grouped by the person waited
+  on, nobody named last; rows show "Waiting on Maya · 3d"; a waiting task
+  due today or overdue has a "Nudge" action that copies its draft if it has
+  one, adds the comment "Nudged" and moves the follow-up date 2 working days
+  on), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
   person, status, has due, text search; sort), Projects (cards with counts and
-  next deadline), Project page, People (person page = their open tasks),
+  next deadline), Project page, People (person page = what waits on them
+  and their open tasks),
   Templates, History (global activity feed, filter by project / date),
   Achievements, Notifications, Settings.
 - **Project page**: header (emoji, name, status, links and Slack attachments
@@ -168,6 +178,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   it; there is no "No date" list since every task has a date), **History** (project activity), **Settings** (stages CRUD + reorder,
   save as template, archive).
 - **Task detail** (side panel like a Notion page peek): editable title, status,
+  "Waiting on" person picker with `@` autocomplete (and how long it has
+  waited),
   due date + time picker, quick postpone buttons (+1 day, +1 week, next
   Monday, pick date; weekend-aware), reminder, project + stage selectors,
   people chips with `@` autocomplete (add / remove, create new person),
@@ -297,9 +309,10 @@ Names or ids accepted wherever Planner accepts them (exact name,
 case-insensitive; ambiguous -> error listing candidates). Every write records
 history with actor `mcp`. Tools:
 
-Read: `get_agenda` (overdue, today, next N days, waiting), `list_projects`,
+Read: `get_agenda` (overdue, today, next N days, waiting with who and
+since when), `list_projects`,
 `get_project` (stages, open tasks, links, recent history), `list_tasks`
-(filters: project, stage, status, person, due_before, due_after, overdue,
+(filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
 text, include_done, limit), `get_task` (with comments, attachments, history),
 `list_people`, `list_templates`, `get_template`, `get_history` (scope task /
 project / all, since, limit), `list_notifications`, `list_jira_links` (each
@@ -307,7 +320,8 @@ Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
-line), `update_task`, `complete_task`, `reopen_task`, `postpone_task` (days or
+line), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
+`complete_task`, `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task`,
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
 `set_jira_status` (a ticket's status on every link to it, or on one task /

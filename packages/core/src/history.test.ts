@@ -11,6 +11,8 @@ const base: Task = {
   notes: "",
   draft: "",
   status: "todo",
+  waitingOn: null,
+  waitingSince: null,
   dueDate: "2026-12-01",
   dueTime: null,
   reminderAt: null,

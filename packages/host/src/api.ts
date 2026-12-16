@@ -131,6 +131,8 @@ export function taskFilterFromQuery(q: URLSearchParams): {
   }
   const person = qStr(q, "person");
   if (person) filter.personId = person;
+  const waitingOn = qStr(q, "waitingOn");
+  if (waitingOn) filter.waitingOn = waitingOn;
   const dueBefore = qDate(q, "dueBefore");
   if (dueBefore) filter.dueBefore = dueBefore;
   const dueAfter = qDate(q, "dueAfter");
@@ -279,6 +281,7 @@ export function buildApi(deps: ApiDeps): Router {
   r.post("/api/tasks/:id/postpone", (c) =>
     store.postponeTask(c.params.id, body<PostponeRequest>(c)),
   );
+  r.post("/api/tasks/:id/nudge", (c) => store.nudgeTask(c.params.id));
   r.post("/api/tasks/:id/move", (c) =>
     store.moveTask(c.params.id, body<MoveTaskRequest>(c)),
   );

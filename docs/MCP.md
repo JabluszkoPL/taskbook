@@ -75,16 +75,19 @@ the `#3f9c2a71` shown at the top of its panel (any unique prefix of 6+
 characters, `#` optional). Tools that take a `task` also take
 `in_project` to narrow a title. Dates are `YYYY-MM-DD`, times `HH:MM`,
 reminders `YYYY-MM-DDTHH:MM`, all Europe/Warsaw. Results are compact JSON
-with ids, titles, `due`, `status`, `project`, `stage`, `people` and `links`.
+with ids, titles, `due`, `status`, `project`, `stage`, `people` and `links`;
+a task waiting on someone also has `waitingOn` (`@handle`) and, while
+waiting, `waitingSince` (an ISO instant). Its due date is the follow-up
+date.
 
 **Read** (whenever MCP is enabled)
 
 | Tool                 | Returns                                                                                                                                                        |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_agenda`         | overdue (status unknown), due today, the next `days` (default 7) by day, waiting                                                                               |
+| `get_agenda`         | overdue (status unknown), due today, the next `days` (default 7) by day, waiting (with `waitingOn` / `waitingSince`)                                           |
 | `list_projects`      | projects with stages, open / overdue / due-today / done counts, next deadline, links (`include_archived`)                                                      |
 | `get_project`        | one project: description, links, stages with their open tasks, unstaged open tasks, recent history                                                             |
-| `list_tasks`         | filters `project`, `stage`, `status[]`, `person`, `due_before`, `due_after`, `overdue`, `text`, `include_done`, `limit`; returns `total` and tasks by due date |
+| `list_tasks`         | filters `project`, `stage`, `status[]`, `person`, `waiting_on`, `due_before`, `due_after`, `overdue`, `text`, `include_done`, `limit`; returns `total` and tasks by due date |
 | `get_task`           | one task: notes, draft (when set), parent, subtasks, people, links with attachment ids, comments, history                                                      |
 | `list_jira_links`    | each Jira ticket linked from an open task or live project (`include_done`): key, url, stored `jiraStatus` / `jiraStatusSetAt`, where                           |
 | `list_people`        | people with handles, Slack handle, email, note, open task count                                                                                                |
@@ -99,7 +102,7 @@ actor `mcp` and shows in the window at once)
 | Tool                                   | What it does                                                                                                                                                                                                                                                                |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `create_task`                          | in one transaction (all or nothing), from `title` and fields (`project`, `stage`, `parent`, `notes`, `draft`, `status`, `due`, `time`, `reminder`, `people`, `links`, `repeat`) or from a quick-add `line` (`@person #project /stage tomorrow 15:00 every monday URLs`, repeats as in SPEC "Quick add"; an explicit `repeat` beats the line's); no date = today (or the rule's first day from today) |
-| `update_task`                          | title, notes, draft, status, due, time, reminder, repeat; `clear` removes time / reminder / repeat / notes / draft (never the due date)                                                                                                                                     |
+| `update_task`                          | title, notes, draft, status, `waiting_on` (a person: makes the task waiting and adds them; `null` or `""` clears it), due, time, reminder, repeat; `clear` removes time / reminder / repeat / notes / draft / waiting_on (never the due date)                               |
 | `complete_task`                        | marks done; a repeating task's next occurrence is returned too. Repeating tasks carry `repeats` and, once an earlier occurrence is done, `lastDone`                                                                                                                         |
 | `reopen_task`                          | back to todo                                                                                                                                                                                                                                                                |
 | `postpone_task`                        | `days`, `weeks`, `next_monday` or `to`; weekend-aware by default                                                                                                                                                                                                            |

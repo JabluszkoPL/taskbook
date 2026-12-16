@@ -146,9 +146,22 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
         ],
       );
     }
-    const tasks = [...d.tasks].sort(
-      (a, b) => Number(!!a.parentId) - Number(!!b.parentId),
-    );
+    // A backup from before "waiting on" has neither field: a waiting task
+    // counts from its last change. A person the backup lacks is dropped.
+    const peopleIds = new Set(d.people.map((p) => p.id));
+    const tasks = [...d.tasks]
+      .sort((a, b) => Number(!!a.parentId) - Number(!!b.parentId))
+      .map((t) => {
+        const waiting = t.status === "waiting";
+        return {
+          ...t,
+          waitingOn:
+            waiting && t.waitingOn && peopleIds.has(t.waitingOn)
+              ? t.waitingOn
+              : null,
+          waitingSince: waiting ? (t.waitingSince ?? t.updatedAt) : null,
+        };
+      });
     for (const t of tasks) db.run(TASK_INSERT, taskParams(t));
     d.taskPeople.forEach((tp, i) => {
       db.run(

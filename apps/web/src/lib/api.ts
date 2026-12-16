@@ -237,6 +237,8 @@ export const api = {
   reopenTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/reopen`),
   postpone: (id: ID, req: PostponeRequest) =>
     post<TaskView>(`/api/tasks/${enc(id)}/postpone`, req),
+  /** A waiting task: comment "Nudged" and move the follow-up date on. */
+  nudge: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/nudge`),
   moveTask: (id: ID, req: MoveTaskRequest) =>
     post<TaskView>(`/api/tasks/${enc(id)}/move`, req),
   addPeople: (id: ID, req: AddPeopleRequest) =>

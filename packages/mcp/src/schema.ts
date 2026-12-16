@@ -28,6 +28,8 @@ export type JsonSchema =
        */
       format?: "date" | "time" | "datetime" | "date-or-instant";
       minLength?: number;
+      /** null is accepted too (to clear a value). */
+      nullable?: boolean;
     }
   | {
       type: "number" | "integer";
@@ -109,6 +111,7 @@ function check(
 ): string | null {
   switch (schema.type) {
     case "string": {
+      if (value === null && schema.nullable) return null;
       if (typeof value !== "string") {
         return `${path} must be a string, not ${typeName(value)}.`;
       }

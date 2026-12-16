@@ -153,6 +153,25 @@ export function deletePerson(tx: Tx, id: ID): void {
       before: person.id,
     });
   }
+  // Tasks waiting on them wait on nobody named (the column's foreign key
+  // would clear it too; this records it).
+  const waiting = tx.db.all<{ id: string; project_id: string }>(
+    "SELECT id, project_id FROM tasks WHERE waiting_on = ?",
+    [id],
+  );
+  for (const t of waiting) {
+    tx.record({
+      kind: "waiting_on_changed",
+      entity: "task",
+      entityId: t.id,
+      taskId: t.id,
+      projectId: t.project_id,
+      summary: `No longer waiting on @${person.handle} (person deleted)`,
+      before: person.id,
+      after: null,
+    });
+  }
+  tx.db.run("UPDATE tasks SET waiting_on = NULL WHERE waiting_on = ?", [id]);
   tx.db.run("DELETE FROM people WHERE id = ?", [id]);
   tx.record({
     kind: "person_deleted",
@@ -162,7 +181,9 @@ export function deletePerson(tx: Tx, id: ID): void {
     before: person,
   });
   tx.touch("people");
-  tx.touch("tasks", { taskIds: tasks.map((t) => t.id) });
+  tx.touch("tasks", {
+    taskIds: [...tasks, ...waiting].map((t) => t.id),
+  });
 }
 
 /**

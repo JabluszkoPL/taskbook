@@ -106,6 +106,14 @@ export interface Task {
    */
   draft: string;
   status: TaskStatus;
+  /**
+   * The person this task waits on (status `waiting`), or null. Setting it
+   * makes the task waiting; leaving `waiting` clears it (see waiting.ts).
+   * The due date is the follow-up date.
+   */
+  waitingOn: ID | null;
+  /** When the task last entered `waiting`; null while it is not waiting. */
+  waitingSince: Instant | null;
   /** Every task has one: today unless given (see SPEC "Task"). */
   dueDate: IsoDate;
   /** Absent = 09:00 for reminders. */
@@ -201,6 +209,7 @@ export type HistoryKind =
   | "notes_changed"
   | "draft_changed"
   | "status_changed"
+  | "waiting_on_changed"
   | "task_completed"
   | "task_reopened"
   | "due_changed"

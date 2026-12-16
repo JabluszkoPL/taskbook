@@ -14,6 +14,7 @@ import {
   type TaskStatus,
 } from "@taskbook/core";
 import { useConfirm } from "../components/ui/ConfirmDialog";
+import { useCopyText } from "./clipboard";
 import { useToast } from "../components/ui/Toast";
 import { api, errorMessage } from "./api";
 import { celebrate } from "./celebrate";
@@ -75,6 +76,7 @@ export function assistantDoneMessage(
 export function useTaskActions() {
   const toast = useToast();
   const confirm = useConfirm();
+  const copyText = useCopyText();
   const { today, settings } = useAppData();
   const { mode, seconds, hideSeconds } = settings.doneTasks;
   return useMemo(() => {
@@ -127,6 +129,18 @@ export function useTaskActions() {
       },
       postpone: (id: ID, by: PostponeBy) =>
         run(api.postpone(id, by), `Postponed: ${postponeLabel(by, today)}`),
+      /**
+       * Nudge a waiting task: copy its draft (if it has one) to send, then
+       * the host comments "Nudged" and moves the follow-up on two working
+       * days. The copy goes first, while the click still counts as one.
+       */
+      nudge: async (task: Pick<TaskView, "id" | "draft">) => {
+        if (task.draft.trim())
+          await copyText(task.draft, "Draft copied: send it");
+        const done = await run(api.nudge(task.id));
+        if (done) toast(`Nudged. Follow up ${shortDate(done.dueDate, today)}`);
+        return done;
+      },
       setDue: (id: ID, dueDate: IsoDate) =>
         run(api.updateTask(id, { dueDate })),
       move: (
@@ -165,5 +179,5 @@ export function useTaskActions() {
         toast(assistantDoneMessage(done, today));
       },
     };
-  }, [toast, confirm, today, mode, seconds, hideSeconds]);
+  }, [toast, confirm, copyText, today, mode, seconds, hideSeconds]);
 }

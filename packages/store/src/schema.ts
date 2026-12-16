@@ -215,12 +215,24 @@ CREATE TABLE achievements (
 );
 `;
 
+/**
+ * Who a waiting task waits on (Task.waitingOn) and since when. Deleting the
+ * person clears it. Tasks already waiting count from their last change.
+ */
+const V6 = `
+ALTER TABLE tasks ADD COLUMN waiting_on TEXT REFERENCES people(id) ON DELETE SET NULL;
+ALTER TABLE tasks ADD COLUMN waiting_since TEXT;
+UPDATE tasks SET waiting_since = updated_at WHERE status = 'waiting';
+CREATE INDEX idx_tasks_waiting_on ON tasks(waiting_on);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
   { version: 3, name: "task drafts", up: V3 },
   { version: 4, name: "jira attachment status", up: V4 },
   { version: 5, name: "achievements", up: V5 },
+  { version: 6, name: "waiting on a person", up: V6 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

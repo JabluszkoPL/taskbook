@@ -400,6 +400,12 @@ export function personDetail(
   return {
     person: peopleViews(db, [person])[0],
     openTasks: listTasks(db, today, { personId: id }, "due"),
+    waitingOn: listTasks(
+      db,
+      today,
+      { waitingOn: id, status: ["waiting"] },
+      "due",
+    ),
   };
 }
 

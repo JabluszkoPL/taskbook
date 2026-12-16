@@ -12,6 +12,9 @@
  *    of them ({@link catchUpRecurring}), so only one reminder remains.
  *  - `@mentions` in title or notes link (and if new, create) people; the
  *    draft is text to paste elsewhere, so its mentions link nobody.
+ *  - Waiting on a person (core's waiting.ts): setting `waitingOn` makes the
+ *    task waiting and links the person; leaving `waiting` clears it, and so
+ *    does removing that person from the task.
  */
 import type {
   AddPeopleRequest,
@@ -23,8 +26,10 @@ import type {
   UpdateTaskRequest,
 } from "@taskbook/contracts";
 import {
+  NUDGE_COMMENT,
   TASK_STATUSES,
   addDays,
+  applyWaiting,
   attachmentLabel,
   catchUp,
   detectAttachment,
@@ -41,6 +46,7 @@ import {
   normalizeJiraStatus,
   JIRA_STATUS_MAX,
   normalizeRecurrence,
+  nudgeDate,
   postponeDate,
   splitLocalDateTime,
   warsawToday,
@@ -52,6 +58,7 @@ import {
   type Comment,
   type DiffNames,
   type ID,
+  type Person,
   type Recurrence,
   type Task,
   type TaskStatus,
@@ -62,6 +69,7 @@ import { ensurePerson, linkMentions, linkPerson, unlinkPerson } from "./people";
 import {
   getProject,
   getStage,
+  getPerson,
   getTask,
   inboxProject,
   jiraLinks,
@@ -159,6 +167,23 @@ function checkReminder(value: unknown): string | null {
   return value;
 }
 
+/** The person a task may wait on: a known person id, or null. */
+function checkWaitingOn(tx: Tx, value: unknown): Person | null {
+  if (value === null || value === "") return null;
+  if (typeof value !== "string")
+    throw badRequest("waitingOn must be a person id (or null to clear it).");
+  return requirePerson(tx.db, value);
+}
+
+/** A person to wait on only goes with status `waiting` (or no status). */
+function checkWaitingStatus(status: unknown, waitingOn: unknown): void {
+  if (waitingOn && status !== undefined && status !== "waiting") {
+    throw badRequest(
+      `A task waiting on someone has status waiting, not ${String(status)}.`,
+    );
+  }
+}
+
 function checkRecurrence(value: unknown): Recurrence | null {
   if (value === null) return null;
   const problem = validateRecurrence(value);
@@ -222,6 +247,7 @@ export function diffNames(tx: Tx): DiffNames {
     projectName: (id) => getProject(tx.db, id)?.name ?? id,
     stageName: (id) => getStage(tx.db, id)?.name ?? id,
     taskTitle: (id) => getTask(tx.db, id)?.title ?? id,
+    personHandle: (id) => getPerson(tx.db, id)?.handle ?? id,
   };
 }
 
@@ -360,7 +386,19 @@ export function createTask(
     stageId = stage.id;
   }
 
-  const status = req.status === undefined ? "todo" : checkStatus(req.status);
+  if (req.status !== undefined) checkStatus(req.status);
+  checkWaitingStatus(req.status, req.waitingOn);
+  const waitingOn =
+    req.waitingOn === undefined ? null : checkWaitingOn(tx, req.waitingOn);
+  const waiting = applyWaiting(
+    { status: "todo", waitingOn: null, waitingSince: null },
+    {
+      ...(req.status !== undefined ? { status: req.status } : {}),
+      waitingOn: waitingOn?.id ?? null,
+    },
+    tx.nowIso,
+  );
+  const status = waiting.status;
   const completedAt = isClosed(status)
     ? options.completedAt === undefined
       ? tx.nowIso
@@ -380,6 +418,7 @@ export function createTask(
   const people = [
     ...(req.personIds ?? []).map((id) => requirePerson(tx.db, id)),
     ...(req.handles ?? []).map((h) => ensurePerson(tx, String(h))),
+    ...(waiting.waitingOn && waitingOn ? [waitingOn] : []),
   ];
   const attachments = (req.attachments ?? []).map(resolveAttachment);
 
@@ -392,6 +431,8 @@ export function createTask(
     notes,
     draft,
     status,
+    waitingOn: waiting.waitingOn,
+    waitingSince: waiting.waitingSince,
     dueDate,
     dueTime,
     reminderAt,
@@ -539,8 +580,25 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
   if (patch.recurrence !== undefined)
     after.recurrence = checkRecurrence(patch.recurrence);
 
-  if (patch.status !== undefined) {
-    after.status = checkStatus(patch.status);
+  let waitingOn: Person | null = null;
+  if (patch.status !== undefined || patch.waitingOn !== undefined) {
+    if (patch.status !== undefined) checkStatus(patch.status);
+    checkWaitingStatus(patch.status, patch.waitingOn);
+    if (patch.waitingOn !== undefined)
+      waitingOn = checkWaitingOn(tx, patch.waitingOn);
+    Object.assign(
+      after,
+      applyWaiting(
+        before,
+        {
+          ...(patch.status !== undefined ? { status: patch.status } : {}),
+          ...(patch.waitingOn !== undefined
+            ? { waitingOn: waitingOn?.id ?? null }
+            : {}),
+        },
+        tx.nowIso,
+      ),
+    );
     if (isClosed(after.status) && !isClosed(before.status))
       after.completedAt = tx.nowIso;
     if (!isClosed(after.status)) after.completedAt = null;
@@ -576,6 +634,10 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
 
   if (after.title !== before.title || after.notes !== before.notes)
     linkMentions(tx, after);
+
+  // The person waited on is one of the task's people.
+  if (waitingOn && after.waitingOn === waitingOn.id)
+    linkPerson(tx, after, waitingOn);
 
   if (after.status === "done" && before.status !== "done" && after.recurrence) {
     spawnNextOccurrence(tx, after);
@@ -853,8 +915,24 @@ export function addPeople(tx: Tx, id: ID, req: AddPeopleRequest): Task {
   return task;
 }
 
+/** Remove a person from a task; a task waiting on them waits on nobody named. */
 export function removePerson(tx: Tx, taskId: ID, personId: ID): void {
+  if (requireTask(tx.db, taskId).waitingOn === personId)
+    updateTask(tx, taskId, { waitingOn: null });
   unlinkPerson(tx, taskId, personId);
+}
+
+/**
+ * Nudge a waiting task: leave a "Nudged" comment and move its follow-up (due)
+ * date on by two working days (core's nudgeDate). Copying the draft to send
+ * is up to the caller.
+ */
+export function nudgeTask(tx: Tx, id: ID): Task {
+  const task = requireTask(tx.db, id);
+  if (task.status !== "waiting")
+    throw badRequest("Only a waiting task can be nudged.");
+  addComment(tx, id, NUDGE_COMMENT);
+  return updateTask(tx, id, { dueDate: nudgeDate(task.dueDate, tx.today) });
 }
 
 export function addTaskAttachment(

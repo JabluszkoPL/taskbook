@@ -128,8 +128,10 @@ export interface UpdateTaskArgs {
   time?: string;
   reminder?: string;
   repeat?: Recurrence;
+  /** A person (id, @handle, name); null or "" clears it. */
+  waiting_on?: string | null;
   /** No "due": every task keeps a due date. */
-  clear?: ("time" | "reminder" | "repeat" | "notes" | "draft")[];
+  clear?: ("time" | "reminder" | "repeat" | "notes" | "draft" | "waiting_on")[];
 }
 
 export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
@@ -143,12 +145,18 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
   if (args.time !== undefined) patch.dueTime = args.time;
   if (args.reminder !== undefined) patch.reminderAt = args.reminder;
   if (args.repeat !== undefined) patch.recurrence = args.repeat;
+  if (args.waiting_on !== undefined)
+    patch.waitingOn =
+      args.waiting_on === null || !args.waiting_on.trim()
+        ? null
+        : findPerson(ctx.store, args.waiting_on).id;
   for (const field of args.clear ?? []) {
     if (field === "time") patch.dueTime = null;
     else if (field === "reminder") patch.reminderAt = null;
     else if (field === "repeat") patch.recurrence = null;
     else if (field === "notes") patch.notes = "";
     else if (field === "draft") patch.draft = "";
+    else if (field === "waiting_on") patch.waitingOn = null;
   }
   if (Object.keys(patch).length === 0)
     throw new ToolError("Nothing to change: give a field or clear.");

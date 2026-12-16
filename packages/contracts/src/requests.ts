@@ -95,6 +95,11 @@ export interface CreateTaskRequest {
   parentId?: ID | null;
   status?: TaskStatus;
   /**
+   * A person id: the task waits on them (status becomes `waiting` unless
+   * another status is given, which is refused). See Task.waitingOn.
+   */
+  waitingOn?: ID | null;
+  /**
    * Absent or null = today (a closed task: the day it was completed).
    * Every task has a due date.
    */
@@ -114,7 +119,13 @@ export interface UpdateTaskRequest {
   notes?: string;
   /** "" clears it. */
   draft?: string;
+  /** Leaving `waiting` clears waitingOn. */
   status?: TaskStatus;
+  /**
+   * A person id the task waits on: makes it `waiting` (since now, unless it
+   * already was) and links the person. null clears it, keeping the status.
+   */
+  waitingOn?: ID | null;
   /** Moving to another project clears the stage unless stageId is given. */
   projectId?: ID;
   stageId?: ID | null;
@@ -184,6 +195,8 @@ export interface TaskListQuery {
   /** Comma-separated statuses. */
   status?: string;
   person?: ID;
+  /** A person id: tasks waiting on them. */
+  waitingOn?: ID;
   dueBefore?: IsoDate;
   dueAfter?: IsoDate;
   overdue?: "true" | "false";

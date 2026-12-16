@@ -13,13 +13,30 @@ interface PeopleFieldProps {
   onAdd: (pick: { personId?: string; handle?: string }) => void;
   onRemove: (person: Person) => void;
   id?: string;
+  /** The input's accessible name. Default "Add person". */
+  inputLabel?: string;
+  /** Placeholder while there are no people. */
+  placeholder?: string;
+  /** Placeholder once there are some. Default "Add…". */
+  morePlaceholder?: string;
+  /** A chip's remove button name. Default "Remove <name>". */
+  removeLabel?: (person: Person) => string;
 }
 
 /**
  * People on a task as chips, plus an input with `@` autocomplete: pick a
  * known person, or Enter on a new name to create them.
  */
-export function PeopleField({ people, onAdd, onRemove, id }: PeopleFieldProps) {
+export function PeopleField({
+  people,
+  onAdd,
+  onRemove,
+  id,
+  inputLabel = "Add person",
+  placeholder = "@ Add a person",
+  morePlaceholder = "Add…",
+  removeLabel = (p) => `Remove ${p.name}`,
+}: PeopleFieldProps) {
   const app = useAppData();
   const listId = useId();
   const [text, setText] = useState("");
@@ -63,7 +80,7 @@ export function PeopleField({ people, onAdd, onRemove, id }: PeopleFieldProps) {
           <button
             type="button"
             className="att-remove"
-            aria-label={`Remove ${p.name}`}
+            aria-label={removeLabel(p)}
             title="Remove"
             onClick={() => onRemove(p)}
           >
@@ -76,12 +93,12 @@ export function PeopleField({ people, onAdd, onRemove, id }: PeopleFieldProps) {
           id={id}
           type="text"
           role="combobox"
-          aria-label="Add person"
+          aria-label={inputLabel}
           aria-autocomplete="list"
           aria-expanded={open}
           aria-controls={open ? listId : undefined}
           aria-activedescendant={open ? `${listId}-${active}` : undefined}
-          placeholder={people.length ? "Add…" : "@ Add a person"}
+          placeholder={people.length ? morePlaceholder : placeholder}
           value={text}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}

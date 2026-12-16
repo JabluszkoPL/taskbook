@@ -168,7 +168,7 @@ function NewPersonModal({
   );
 }
 
-/** One person: editable details and their open tasks. */
+/** One person: editable details, what waits on them and their open tasks. */
 export function PersonPage() {
   const { id = "" } = useParams();
   const { data, error } = useQuery<PersonDetail>(
@@ -186,7 +186,7 @@ export function PersonPage() {
 }
 
 function PersonView({ detail }: { detail: PersonDetail }) {
-  const { person, openTasks } = detail;
+  const { person, openTasks, waitingOn } = detail;
   const id = useId();
   const act = useTaskActions();
   const toast = useToast();
@@ -252,13 +252,22 @@ function PersonView({ detail }: { detail: PersonDetail }) {
         }
       />
       <div className="grid-2 person-layout">
-        <Panel title="Open tasks">
-          <TaskList
-            label={`${person.name}'s open tasks`}
-            tasks={openTasks}
-            empty="No open tasks"
-          />
-        </Panel>
+        <div className="stack">
+          <Panel title="Waiting on them">
+            <TaskList
+              label={`Waiting on ${person.name}`}
+              tasks={waitingOn}
+              empty="Nothing waits on them"
+            />
+          </Panel>
+          <Panel title="Open tasks">
+            <TaskList
+              label={`${person.name}'s open tasks`}
+              tasks={openTasks}
+              empty="No open tasks"
+            />
+          </Panel>
+        </div>
         <Panel title="Details">
           <div className="form-grid">
             {field("name", "Name")}

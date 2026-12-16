@@ -1267,3 +1267,53 @@ textarea.title-input.closed {
     animation: row-fade var(--leave-ms, 2000ms) linear forwards;
   }
 }
+
+/* Waiting on someone: the row / card chip, the Nudge button, Today's groups. */
+.waiting-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  white-space: nowrap;
+}
+.waiting-days {
+  opacity: 0.85;
+}
+.nudge-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.nudge-btn:hover {
+  border-color: var(--warn-mark);
+}
+.nudge-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.waiting-since {
+  font-size: 12px;
+  color: var(--muted);
+}
+.waiting-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.waiting-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
