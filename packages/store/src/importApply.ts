@@ -122,7 +122,9 @@ export function applyImportPlan(
           x.projectId === projectId &&
           x.stageId === stageId &&
           normName(x.title) === normName(t.title) &&
-          x.dueDate === t.dueDate,
+          // An undated line was given a date when first imported (every
+          // task has one), so it matches whatever date that was.
+          (t.dueDate === null || x.dueDate === t.dueDate),
       );
       if (dup) {
         existing++;

@@ -205,17 +205,25 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
         ],
       );
     }
-    // Settings go through the same validation as a PATCH; values that don't
-    // pass keep their current ones. The MCP switches belong to this Mac, not
-    // to the backup, so they are kept as they are.
+    // Settings go through the same validation as a PATCH, one value at a
+    // time (a group key by key), so a bad or unknown value does not take the
+    // rest of its group with it. Values that don't pass read their defaults:
+    // the settings table was emptied above. The MCP switches belong to this
+    // Mac, not to the backup, so they are kept as they are.
     if (d.settings && typeof d.settings === "object") {
       let next = readSettings(db);
       for (const [key, value] of Object.entries(d.settings)) {
         if (key === "mcp") continue;
-        try {
-          next = applySettingsPatch(next, { [key]: value } as SettingsPatch);
-        } catch {
-          // Skip an invalid or unknown setting.
+        const parts =
+          typeof value === "object" && value !== null && !Array.isArray(value)
+            ? Object.entries(value).map(([k, v]) => ({ [key]: { [k]: v } }))
+            : [{ [key]: value }];
+        for (const part of parts) {
+          try {
+            next = applySettingsPatch(next, part as SettingsPatch);
+          } catch {
+            // Skip an invalid or unknown setting.
+          }
         }
       }
       writeSettings(db, next);

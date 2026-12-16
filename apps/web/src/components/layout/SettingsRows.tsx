@@ -4,7 +4,10 @@ import { Icon, type IconName } from "../ui/Icon";
 interface SettingsGroupProps {
   title: string;
   icon?: IconName;
-  /** A status badge on the right of the heading ("Connected", "Off"). */
+  /**
+   * On the right of the heading: a status badge ("Connected", "Off") or one
+   * small control for the whole group (Stop for the celebration previews).
+   */
   status?: ReactNode;
   /** A short muted paragraph under the heading. */
   description?: ReactNode;
@@ -12,8 +15,8 @@ interface SettingsGroupProps {
 }
 
 /**
- * One block of the settings dialog: a heading with an optional status badge,
- * then calm rows. Each group is a labelled region, so a screen reader can
+ * One block of the settings dialog: a heading with an optional status badge
+ * or control, then calm rows. Each group is a labelled region, so a screen reader can
  * jump between "Updates", "Sharing" and the rest.
  */
 export function SettingsGroup({

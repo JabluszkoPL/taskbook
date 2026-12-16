@@ -59,9 +59,18 @@ reconnects by itself).
 | Method | Path                    | Returns                     | Notes                                                                                   |
 | ------ | ----------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
 | GET    | `/api/health`           | `Health`                    | `{ ok, version, schemaVersion }`                                                         |
-| GET    | `/api/bootstrap`        | `Bootstrap`                 | version, today, all projects (archived included) as `ProjectView`, people, template summaries, settings, unread count |
+| GET    | `/api/bootstrap`        | `Bootstrap`                 | version, today, `doneToday`, all projects (archived included) as `ProjectView`, people, template summaries, settings, unread count |
 | GET    | `/api/agenda?days=7`    | `AgendaView`                | `overdue` ("Overdue - status unknown"), `dueToday`, `upcoming[{date,tasks}]` for the next `days` (0-60), `waiting` |
 | GET    | `/api/search?q=&limit=` | `SearchResults`             | for Cmd+K: tasks (open first, title hits first), projects, people                       |
+
+`doneToday` is how many tasks the user marked done on `today` (the host's
+Europe/Warsaw day, in the same answer), each task once, subtasks included.
+It is counted from history (`task_completed` events with actor `user`), so
+within a day it only grows: reopening, cancelling or deleting a task does not
+lower it and completing it again does not add. Tasks created already done
+(an import included) and MCP completions do not count. A backup restore
+replaces history, so afterwards the count is what the backup's history gives
+for today: it can go up or down. The web app celebrates every 5th one.
 
 ## Projects and stages
 
@@ -86,11 +95,11 @@ reconnects by itself).
 | Method | Path                                   | Body                        | Returns              | Notes                                                                                                   |
 | ------ | -------------------------------------- | --------------------------- | -------------------- | ------------------------------------------------------------------------------------------------------- |
 | GET    | `/api/tasks?...`                       |                             | `TaskView[]`         | query `TaskListQuery`: `project`, `stage` (id or `none`), `parent` (id or `none` = top level), `status` (comma list), `person`, `dueBefore`, `dueAfter`, `overdue`, `hasDue`, `text`, `includeDone` (default false), `sort` (`due` default, `manual`, `created`, `updated`, `title`), `limit` |
-| POST   | `/api/tasks`                           | `CreateTaskRequest`         | `TaskView` (201)     | default project Inbox. `handles` create unknown people; `@mentions` in title/notes link (and create) people |
+| POST   | `/api/tasks`                           | `CreateTaskRequest`         | `TaskView` (201)     | default project Inbox, default `dueDate` today (absent or null). `handles` create unknown people; `@mentions` in title/notes link (and create) people |
 | POST   | `/api/tasks/quick-add`                 | `QuickAddRequest`           | `QuickAddResponse`   | parses the line on the server; `dryRun: true` returns only `parsed` (200) for a preview, else 201 with `task`. The list's `projectId`/`stageId` apply when the line names none. The web app can also preview locally with `parseQuickAdd` from core |
 | POST   | `/api/tasks/bulk`                      | `BulkRequest`               | `BulkResponse {ids}` | `postpone` / `move` / `status` / `delete`, one transaction                                              |
 | GET    | `/api/tasks/:id`                       |                             | `TaskDetail`         | task, project, stage, parent, subtasks, people, comments (oldest first), history (newest first)          |
-| PATCH  | `/api/tasks/:id`                       | `UpdateTaskRequest`         | `TaskView`           | title, notes, status, projectId (clears stage unless `stageId` given), stageId, parentId, dueDate, dueTime (needs a date), reminderAt, recurrence. Completing a repeating task creates the next occurrence; `TaskView.previous` is the done occurrence before it. The scheduler moves an open repeating task past missed dates to the latest (history `occurrences_missed`, actor `system`) |
+| PATCH  | `/api/tasks/:id`                       | `UpdateTaskRequest`         | `TaskView`           | title, notes, status, projectId (clears stage unless `stageId` given), stageId, parentId, dueDate (can be moved, never removed: `null` is a `400`), dueTime, reminderAt, recurrence. Completing a repeating task creates the next occurrence; `TaskView.previous` is the done occurrence before it. The scheduler moves an open repeating task past missed dates to the latest (history `occurrences_missed`, actor `system`) |
 | DELETE | `/api/tasks/:id`                       |                             | 204                  | subtasks too; history stays                                                                              |
 | GET    | `/api/tasks/:id/history`               | query as `/api/history`     | `HistoryPage`        |                                                                                                          |
 | POST   | `/api/tasks/:id/complete`              |                             | `TaskView`           | status `done`                                                                                            |
@@ -108,9 +117,11 @@ Rules the server enforces: subtasks are one level deep and live in their
 parent's project and stage - changing a subtask's project or stage (PATCH,
 move, bulk move) is a `400` unless `parentId: null` detaches it in the same
 request; moving the parent carries its subtasks. A stage must belong to the
-task's project; a due time needs a due date; `@mentions` link people
+task's project; every task has a due date (today when none is given; a
+task created closed gets the day it was completed); `@mentions` link people
 (`@here`, `@channel`, `@everyone` never do). Quick add reads a time without
-a date as today, or tomorrow once that time has passed.
+a date as today, or tomorrow once that time has passed, and a line with no
+date as today.
 
 ## People
 
@@ -166,12 +177,16 @@ was set does not fire; other edits (notes, title) don't affect it. Quiet weekend
 
 | Method | Path              | Body             | Returns     | Notes                                                                                         |
 | ------ | ----------------- | ---------------- | ----------- | --------------------------------------------------------------------------------------------- |
-| GET    | `/api/settings`   |                  | `Settings`  | `appearance`, `notifications {due, reminder, digest, digestTime, quietWeekends}`, `openAtLogin`, `mcp {enabled, allowWrites}`, `doneTasks {mode: countdown \| untilTomorrow, seconds: 1-60, highlight: subtle \| medium \| strong}` |
+| GET    | `/api/settings`   |                  | `Settings`  | `appearance`, `notifications {due, reminder, digest, digestTime, quietWeekends}`, `openAtLogin`, `mcp {enabled, allowWrites}`, `doneTasks {mode: countdown \| untilTomorrow, seconds: 1-60, highlight: subtle \| medium \| strong}`, `celebrations {enabled, sound, volume}` |
 | PATCH  | `/api/settings`   | `SettingsPatch`  | `Settings`  | partial, nested objects merged; unknown keys refused                                          |
 | GET    | `/api/mcp`        |                  | `McpInfo`   | `enabled`, `allowWrites`, `url`, `token`, and `setup.{claudeCode, codex, json}` ready to copy |
 | POST   | `/api/mcp/token`  |                  | `McpInfo`   | New token: clients with the old one are locked out                                            |
 
 `openAtLogin` is only stored here; the desktop app applies it.
+`celebrations` is only stored here too; the web app plays them. `volume` is
+`low`, `medium` or `high`; the defaults are `enabled` true, `sound` false,
+`volume` `medium`. A database or backup from before the group reads the
+defaults.
 
 ## Import and backup
 
@@ -182,6 +197,12 @@ was set does not fire; other edits (notes, title) don't affect it. Quiet weekend
 | POST   | `/api/backup/restore`        | `BackupFile`             | `RestoreResponse`  | replaces all data in one transaction (a bad file changes nothing); today's snapshot is refreshed first |
 | GET    | `/api/backup/snapshots`      |                          | `SnapshotInfo[]`   | daily snapshots in `<dataDir>/backups`, newest first, 14 kept                            |
 | POST   | `/api/backup/snapshots`      |                          | `SnapshotInfo` (201) | take (or refresh) today's snapshot now                                                 |
+
+A restore takes the backup's settings through the PATCH validation one value
+at a time, groups key by key: a value that does not pass, or a key this
+version does not know, reads its default, and the other values of its group
+are still restored. `mcp` is never taken from a backup; it stays this Mac's.
+History is replaced too, so `doneToday` then follows the backup's.
 
 ## Data dir
 

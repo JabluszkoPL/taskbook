@@ -185,8 +185,9 @@ export function QuickAdd({
           {parsed.tokens.map((t, i) => (
             <span
               key={`${t.kind}-${i}`}
-              className={`token token-${t.kind}`}
-              title={`${t.text} → ${t.label}`}
+              // An empty text is implied: no date typed means today.
+              className={`token token-${t.kind}${t.text ? "" : " token-implied"}`}
+              title={t.text ? `${t.text} → ${t.label}` : t.label}
             >
               <Icon name={TOKEN_ICON[t.kind]} size={12} />
               {t.kind === "date"

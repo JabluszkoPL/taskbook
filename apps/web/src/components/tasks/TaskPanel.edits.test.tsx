@@ -50,18 +50,17 @@ describe("task panel: values are committed, not every keystroke", () => {
     expect(server.called("PATCH /api/tasks/t1")).toHaveLength(0);
   });
 
-  it("clears the due date (and time) when emptied", async () => {
+  it("never clears the due date: an emptied field is refused", async () => {
     const { server } = setup();
     const due = await screen.findByLabelText("Due date");
     due.focus();
     fireEvent.change(due, { target: { value: "" } });
     fireEvent.keyDown(due, { key: "Enter" });
-    await waitFor(() =>
-      expect(server.called("PATCH /api/tasks/t1")[0]?.body).toEqual({
-        dueDate: null,
-        dueTime: null,
-      }),
-    );
+    expect(
+      await screen.findByText("Every task needs a due date."),
+    ).toBeInTheDocument();
+    expect(server.called("PATCH /api/tasks/t1")).toHaveLength(0);
+    expect(screen.queryByLabelText("Clear due date")).toBeNull();
   });
 
   it("saves the reminder on blur only", async () => {

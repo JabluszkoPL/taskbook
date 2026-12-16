@@ -1,8 +1,5 @@
-import {
-  dayMonthToDate,
-  parseQuickAdd,
-  type QuickAddContext,
-} from "./quickAdd";
+import { dayMonthToDate, parseDateText } from "./dateText";
+import { parseQuickAdd, type QuickAddContext } from "./quickAdd";
 
 // Monday.
 const TODAY = "2026-12-14";
@@ -25,6 +22,9 @@ const ctx: QuickAddContext = {
 
 const parse = (line: string, extra: Partial<QuickAddContext> = {}) =>
   parseQuickAdd(line, { ...ctx, ...extra });
+/** The date read from what was typed; null when the line named none. */
+const typed = (line: string) =>
+  parse(line).tokens.find((t) => t.kind === "date" && t.text)?.label ?? null;
 
 describe("quick add: dates", () => {
   it.each([
@@ -64,18 +64,26 @@ describe("quick add: dates", () => {
     expect(r.title).toBe("Plan review for friday");
   });
 
+  it("dates a line with no date today, shown as an implied token", () => {
+    const r = parse("Call vendor");
+    expect(r.dueDate).toBe(TODAY);
+    expect(r.title).toBe("Call vendor");
+    expect(r.tokens).toContainEqual({ kind: "date", text: "", label: TODAY });
+  });
+
   it("does not read impossible dates", () => {
     const r = parse("Version 31.02 notes");
-    expect(r.dueDate).toBeNull();
+    expect(typed("Version 31.02 notes")).toBeNull();
+    expect(r.dueDate).toBe(TODAY);
     expect(r.title).toBe("Version 31.02 notes");
   });
 
   it("does not eat words that merely contain a weekday", () => {
-    expect(parse("Monday-ish sunset review")).toMatchObject({
-      dueDate: null,
-      title: "Monday-ish sunset review",
-    });
-    expect(parse("Review sunset").dueDate).toBeNull();
+    expect(parse("Monday-ish sunset review").title).toBe(
+      "Monday-ish sunset review",
+    );
+    expect(typed("Monday-ish sunset review")).toBeNull();
+    expect(typed("Review sunset")).toBeNull();
   });
 
   // Regressions from review: ordinary words and numbers are not dates.
@@ -86,15 +94,23 @@ describe("quick add: dates", () => {
     "Sun icon redesign",
     "Sat down with art",
     "Version 2026-12-30-beta",
-  ])("%s keeps its title and has no date", (line) => {
+    "Plan weekend trip",
+    "Pack 3/4 of the boxes",
+    "Read chapter 1/2",
+    "Ask about it",
+    "Spotkać się 20 osób",
+    "Monday.com integration",
+  ])("%s keeps its title and has no typed date", (line) => {
     const r = parse(line);
-    expect(r.dueDate).toBeNull();
+    expect(typed(line)).toBeNull();
+    expect(r.dueDate).toBe(TODAY);
     expect(r.title).toBe(line);
   });
 
   it("never reads a mention as a date", () => {
     const r = parse("Call @mon about budget");
-    expect(r).toMatchObject({ dueDate: null, title: "Call @mon about budget" });
+    expect(r.title).toBe("Call @mon about budget");
+    expect(typed("Call @mon about budget")).toBeNull();
     expect(r.people.map((p) => p.handle)).toEqual(["mon"]);
     expect(parse("Ask @jutro 15.01").dueDate).toBe("2027-01-15");
   });
@@ -121,16 +137,177 @@ describe("quick add: dates", () => {
       dueTime: "15:00",
     });
     expect(parse("Plan next tue sync").dueDate).toBe("2026-12-22");
-    expect(parse("Wed plan review").dueDate).toBeNull();
+    expect(typed("Wed plan review")).toBeNull();
   });
 
   it("tries later matches when an earlier one is invalid", () => {
     expect(parse("Fix 31.02 bug by 20.12")).toMatchObject({
       dueDate: "2026-12-20",
-      title: "Fix 31.02 bug by",
+      title: "Fix 31.02 bug",
     });
     expect(parse("Plan 2026-02-30 then 2027-01-04").dueDate).toBe("2027-01-04");
   });
+});
+
+describe("quick add: more date formats (English and Polish)", () => {
+  // Today is Monday 2026-12-14.
+  it.each([
+    // relative
+    ["Jutro", "2026-12-15"],
+    ["JUTRO", "2026-12-15"],
+    ["dzisiaj", "2026-12-14"],
+    ["Dzisiaj", "2026-12-14"],
+    ["do jutra", "2026-12-15"],
+    ["na jutro", "2026-12-15"],
+    ["tonight", "2026-12-14"],
+    ["tmrw", "2026-12-15"],
+    ["day after tomorrow", "2026-12-16"],
+    // English weekdays
+    ["by Friday", "2026-12-18"],
+    ["due friday", "2026-12-18"],
+    ["due on fri", "2026-12-18"],
+    ["this monday", "2026-12-14"],
+    ["this fri", "2026-12-18"],
+    ["next monday", "2026-12-21"],
+    // Polish weekdays
+    ["w piątek", "2026-12-18"],
+    ["w piatek", "2026-12-18"],
+    ["we wtorek", "2026-12-15"],
+    ["w środę", "2026-12-16"],
+    ["w srode", "2026-12-16"],
+    ["do czwartku", "2026-12-17"],
+    ["w sobotę", "2026-12-19"],
+    ["w niedzielę", "2026-12-20"],
+    ["w poniedziałek", "2026-12-21"],
+    ["Piątek", "2026-12-18"],
+    ["w pt", "2026-12-18"],
+    ["we wt", "2026-12-15"],
+    ["pt", "2026-12-18"],
+    ["w przyszły piątek", "2026-12-25"],
+    ["następna środa", "2026-12-23"],
+    ["w przyszłą środę", "2026-12-23"],
+    ["w ten piątek", "2026-12-18"],
+    ["najbliższy poniedziałek", "2026-12-14"],
+    // periods
+    ["next month", "2027-01-01"],
+    ["end of week", "2026-12-18"],
+    ["eow", "2026-12-18"],
+    ["end of the month", "2026-12-31"],
+    ["this weekend", "2026-12-19"],
+    ["w weekend", "2026-12-19"],
+    ["przyszły tydzień", "2026-12-21"],
+    ["w przyszłym tygodniu", "2026-12-21"],
+    ["w przyszłym miesiącu", "2027-01-01"],
+    ["do końca tygodnia", "2026-12-18"],
+    ["koniec miesiąca", "2026-12-31"],
+    // offsets
+    ["in two weeks", "2026-12-28"],
+    ["in a month", "2027-01-14"],
+    ["in 3 months", "2027-03-14"],
+    ["3 days from now", "2026-12-17"],
+    ["za tydzień", "2026-12-21"],
+    ["za tydzien", "2026-12-21"],
+    ["za 3 dni", "2026-12-17"],
+    ["za dwa tygodnie", "2026-12-28"],
+    ["za miesiąc", "2027-01-14"],
+    ["za 5 dni", "2026-12-19"],
+    // numeric
+    ["2026/12/20", "2026-12-20"],
+    ["20/12/2026", "2026-12-20"],
+    ["20-12-2026", "2026-12-20"],
+    ["12/20/2026", "2026-12-20"],
+    ["20/12", "2026-12-20"],
+    ["12/20", "2026-12-20"],
+    ["20.12.", "2026-12-20"],
+    ["05.01.2027", "2027-01-05"],
+    // month names
+    ["20 December", "2026-12-20"],
+    ["20 dec", "2026-12-20"],
+    ["Dec 20", "2026-12-20"],
+    ["December 20th", "2026-12-20"],
+    ["Dec. 20", "2026-12-20"],
+    ["20th of December", "2026-12-20"],
+    ["on January 5", "2027-01-05"],
+    ["Jan 5, 2028", "2028-01-05"],
+    ["3 March 2027", "2027-03-03"],
+    ["20 grudnia", "2026-12-20"],
+    ["1 stycznia", "2027-01-01"],
+    ["15 lutego 2027", "2027-02-15"],
+    ["15 lutego 2027 r.", "2027-02-15"],
+    ["dnia 20 grudnia", "2026-12-20"],
+    ["do 5 stycznia", "2027-01-05"],
+    ["3 maja", "2027-05-03"],
+    ["20 gru", "2026-12-20"],
+    ["grudzień 20", "2026-12-20"],
+    ["5 października", "2027-10-05"],
+    ["5 pazdziernika", "2027-10-05"],
+    // day of month
+    ["on the 20th", "2026-12-20"],
+    ["the 5th", "2027-01-05"],
+    ["the 14th", "2026-12-14"],
+  ])("%s -> %s", (token, date) => {
+    const r = parse(`Call vendor ${token}`);
+    expect(r.dueDate).toBe(date);
+    expect(r.title).toBe("Call vendor");
+  });
+
+  it("reads a date at the start of the line too", () => {
+    expect(parse("Jutro zadzwonić do banku")).toMatchObject({
+      title: "zadzwonić do banku",
+      dueDate: "2026-12-15",
+    });
+    expect(parse("W piątek oddać raport")).toMatchObject({
+      title: "oddać raport",
+      dueDate: "2026-12-18",
+    });
+  });
+
+  it("keeps an English 'do' that is not a Polish connector", () => {
+    expect(parse("Things to do tomorrow")).toMatchObject({
+      title: "Things to do",
+      dueDate: "2026-12-15",
+    });
+  });
+
+  it("rejects impossible named dates", () => {
+    expect(typed("Plan 31 February")).toBeNull();
+    expect(typed("Plan 30 lutego")).toBeNull();
+  });
+
+  it("reads Polish times after 'o'", () => {
+    expect(parse("Spotkanie jutro o 15:30")).toMatchObject({
+      title: "Spotkanie",
+      dueDate: "2026-12-15",
+      dueTime: "15:30",
+    });
+    expect(parse("Spotkanie w piątek o 9.15")).toMatchObject({
+      title: "Spotkanie",
+      dueDate: "2026-12-18",
+      dueTime: "09:15",
+    });
+  });
+});
+
+describe("parseDateText", () => {
+  it.each([
+    ["2026-12-20", "2026-12-20"],
+    ["jutro", "2026-12-15"],
+    ["Jutro", "2026-12-15"],
+    ["next friday", "2026-12-25"],
+    ["20 grudnia", "2026-12-20"],
+    ["Dec 20", "2026-12-20"],
+    ["w piątek", "2026-12-18"],
+    ["by friday", "2026-12-18"],
+  ])("%s -> %s", (text, date) => {
+    expect(parseDateText(text, TODAY)).toBe(date);
+  });
+
+  it.each(["", "soon", "2026-02-30", "call friday", "friday call"])(
+    "%s -> null",
+    (text) => {
+      expect(parseDateText(text, TODAY)).toBeNull();
+    },
+  );
 });
 
 describe("quick add: times", () => {
@@ -232,7 +409,7 @@ describe("quick add: project, stage, people, links", () => {
 
   it("does not read dates inside URLs", () => {
     const r = parse("Read https://example.com/2026-12-30/notes");
-    expect(r.dueDate).toBeNull();
+    expect(r.dueDate).toBe(TODAY);
     expect(r.attachments).toHaveLength(1);
   });
 

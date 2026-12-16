@@ -10,7 +10,7 @@ const base: Task = {
   title: "Write brief",
   notes: "",
   status: "todo",
-  dueDate: null,
+  dueDate: "2026-12-01",
   dueTime: null,
   reminderAt: null,
   recurrence: null,
@@ -63,7 +63,9 @@ describe("diffTask", () => {
   });
 
   it("describes due date changes from X to Y", () => {
-    expect(diff({ dueDate: "2026-12-14" })[0].summary).toBe(
+    // Tasks had no date before every task needed one: old rows still read.
+    const none = null as unknown as string;
+    expect(diff({ dueDate: "2026-12-14" }, { dueDate: none })[0].summary).toBe(
       "Due date set to 2026-12-14",
     );
     expect(
@@ -77,7 +79,7 @@ describe("diffTask", () => {
       before: { dueDate: "2026-12-14", dueTime: null },
       after: { dueDate: "2026-12-15", dueTime: "15:00" },
     });
-    expect(diff({ dueDate: null }, { dueDate: "2026-12-14" })[0].summary).toBe(
+    expect(diff({ dueDate: none }, { dueDate: "2026-12-14" })[0].summary).toBe(
       "Due date removed (was 2026-12-14)",
     );
   });
@@ -178,6 +180,7 @@ describe("agenda and filters", () => {
   const TODAY = "2026-12-14";
   const t = (id: string, patch: Partial<Task>): Task => ({
     ...base,
+    dueDate: "2027-06-01",
     id,
     title: id,
     ...patch,
@@ -191,7 +194,7 @@ describe("agenda and filters", () => {
     t("week", { dueDate: "2026-12-21" }),
     t("far", { dueDate: "2026-12-22" }),
     t("wait", { status: "waiting" }),
-    t("undated", {}),
+    t("later", {}),
   ];
 
   it("knows overdue", () => {
@@ -221,7 +224,7 @@ describe("agenda and filters", () => {
     ) =>
       tasks.filter((x) => matchesFilter(x, people, f, TODAY)).map((x) => x.id);
     expect(ids({ overdue: true })).toEqual(["late"]);
-    expect(ids({ hasDue: false })).toEqual(["wait", "undated"]);
+    expect(ids({ dueAfter: "2027-01-01" })).toEqual(["wait", "later"]);
     expect(ids({ dueAfter: "2026-12-15", dueBefore: "2026-12-21" })).toEqual([
       "tomorrow",
       "week",
@@ -233,7 +236,7 @@ describe("agenda and filters", () => {
     expect(ids({ personId: "u1" }, [])).toEqual([]);
   });
 
-  it("sorts by due with undated last", () => {
+  it("sorts by due", () => {
     expect(sortTasks(tasks.slice(0, 5), "due").map((x) => x.id)).toEqual([
       "late",
       "lateDone",

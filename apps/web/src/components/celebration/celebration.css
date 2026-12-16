@@ -1,0 +1,210 @@
+/* --- celebration: a canvas scene and a banner over the whole window ---
+   Shown for every 5th task done in a day (CelebrationHost.tsx). The layer
+   sits above everything (menus are 75) and lets every click through; the
+   banner steps aside while a dialog is open (below).
+   Timings match BANNER_IN_MS and BANNER_OUT_MS (CelebrationHost.tsx);
+   the host sets --celebration-out-at from the scene's length. */
+.celebration {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  z-index: 80;
+  pointer-events: none;
+}
+.celebration-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 80;
+  pointer-events: none;
+}
+.celebration-banner {
+  --celebration-accent: var(--accent);
+  --celebration-strong: color-mix(
+    in srgb,
+    var(--celebration-accent) 78%,
+    var(--ink)
+  );
+  position: fixed;
+  /* Centred, a little above the middle. The stage scene keeps its
+     fireworks clear of this box and cannot measure it: the BANNER_
+     constants in scenes/stage.ts mirror the inset, the max-width and the
+     stage variant's size and shadow below. Change them together. */
+  inset: 0 0 14vh;
+  margin: auto;
+  width: fit-content;
+  height: fit-content;
+  min-width: min(300px, 86vw);
+  max-width: min(520px, 92vw);
+  z-index: 80;
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-6) var(--space-8) var(--space-5);
+  text-align: center;
+  color: var(--text);
+  background-color: var(--panel);
+  /* A strip of the variant's colour along the top edge. */
+  background-image: linear-gradient(
+    var(--celebration-accent),
+    var(--celebration-accent)
+  );
+  background-size: 100% 5px;
+  background-repeat: no-repeat;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  animation:
+    celebration-banner-in 380ms cubic-bezier(0.3, 1.6, 0.5, 1) both,
+    celebration-banner-out 300ms ease-in var(--celebration-out-at, 3000ms)
+      forwards;
+}
+/* A dialog opened in mid-celebration keeps its fields in sight: the opaque
+   banner would lie over the middle of it (dialogs are 50, and centred too).
+   The scene plays on above the dialog. visibility, not opacity: the
+   banner's animations fill opacity and would win. */
+body:has(.modal-backdrop) .celebration-banner {
+  visibility: hidden;
+}
+.celebration-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+.celebration-headline {
+  font-family: var(--font-serif);
+  font-size: clamp(30px, 6vw, 50px);
+  font-weight: 700;
+  line-height: 1.05;
+  color: var(--celebration-strong);
+  animation: celebration-headline-in 460ms cubic-bezier(0.3, 1.6, 0.5, 1) 90ms
+    both;
+}
+.celebration-count {
+  font-size: 16px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.celebration-tier {
+  margin-top: var(--space-1);
+  padding: 3px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--celebration-strong);
+  background: color-mix(in srgb, var(--celebration-accent) 15%, var(--panel));
+  border: 1px solid
+    color-mix(in srgb, var(--celebration-accent) 45%, var(--panel));
+  border-radius: var(--radius-pill);
+  animation: celebration-tier-in 320ms cubic-bezier(0.3, 1.6, 0.5, 1) 300ms both;
+}
+
+/* Each variant has its colour; the two arcade ones go square and mono. */
+.celebration-banner[data-variant="cannons"] {
+  --celebration-accent: var(--accent);
+}
+.celebration-banner[data-variant="fireworks"] {
+  --celebration-accent: var(--today);
+}
+.celebration-banner[data-variant="stage"] {
+  --celebration-accent: var(--marker);
+}
+.celebration-banner[data-variant="loot"] {
+  --celebration-accent: var(--warn-mark);
+  /* The gold is light: more ink, or the small cheer under the count is
+     hard to read on the light theme (4.5:1 needs 65% or less). */
+  --celebration-strong: color-mix(
+    in srgb,
+    var(--celebration-accent) 60%,
+    var(--ink)
+  );
+}
+.celebration-banner[data-variant="stage"],
+.celebration-banner[data-variant="loot"] {
+  font-family: var(--font-mono);
+  background-size: 100% 8px;
+  border: 3px solid var(--text);
+  border-radius: 0;
+  box-shadow: 8px 8px 0 var(--celebration-strong);
+}
+.celebration-banner[data-variant="stage"] .celebration-headline,
+.celebration-banner[data-variant="loot"] .celebration-headline {
+  font-family: var(--font-mono);
+  font-size: clamp(26px, 5.2vw, 42px);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.celebration-banner[data-variant="stage"] .celebration-tier,
+.celebration-banner[data-variant="loot"] .celebration-tier {
+  border-width: 2px;
+  border-radius: 0;
+}
+
+@keyframes celebration-banner-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  40% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes celebration-banner-out {
+  from {
+    opacity: 1;
+    transform: none;
+  }
+  to {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+@keyframes celebration-headline-in {
+  from {
+    transform: scale(0.8);
+  }
+}
+@keyframes celebration-tier-in {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+@keyframes celebration-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes celebration-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+/* Reduced motion: no scene (the host mounts no canvas) and no movement,
+   the banner only fades in and out. */
+@media (prefers-reduced-motion: reduce) {
+  .celebration-canvas {
+    display: none;
+  }
+  .celebration-banner {
+    animation-name: celebration-fade-in, celebration-fade-out;
+    animation-timing-function: ease-out, ease-in;
+  }
+  .celebration-headline,
+  .celebration-tier {
+    animation: none;
+  }
+}

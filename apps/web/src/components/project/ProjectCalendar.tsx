@@ -43,9 +43,9 @@ export function monthGrid(month: IsoDate): IsoDate[][] {
 }
 
 /**
- * A month of due dates. Drag a task to another day to re-date it (its time
- * stays); drag one from "No date" onto a day to give it one. Click a task to
- * open it; the panel's date field and postpone buttons are the keyboard way.
+ * A month of due dates (every task has one). Drag a task to another day to
+ * re-date it (its time stays). Click a task to open it; the panel's date
+ * field and postpone buttons are the keyboard way.
  */
 export function ProjectCalendar({
   project,
@@ -60,7 +60,7 @@ export function ProjectCalendar({
   const { year, month } = dateParts(app.today);
   const [first, setFirst] = useState<IsoDate>(makeDate(year, month, 1));
   const [showDone, setShowDone] = useState(false);
-  const [overDay, setOverDay] = useState<IsoDate | "none" | null>(null);
+  const [overDay, setOverDay] = useState<IsoDate | null>(null);
   const weeks = monthGrid(first);
   const { month: shownMonth, year: shownYear } = dateParts(first);
 
@@ -74,7 +74,6 @@ export function ProjectCalendar({
   }
   for (const list of byDay.values())
     list.sort((a, b) => ((a.dueTime ?? "99") < (b.dueTime ?? "99") ? -1 : 1));
-  const undated = tasks.filter((t) => !t.dueDate && !isClosed(t.status));
 
   const redate = (id: ID, date: IsoDate) => {
     const task = tasks.find((t) => t.id === id);
@@ -188,27 +187,6 @@ export function ProjectCalendar({
             ))}
           </tbody>
         </table>
-        <aside
-          className={"cal-undated" + (overDay === "none" ? " drop-target" : "")}
-          aria-label="Tasks without a date"
-          onDragOver={(e) => {
-            if (acceptTaskDrop(e) && overDay !== "none") setOverDay("none");
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setOverDay(null);
-            const id = droppedTask(e);
-            if (id && tasks.find((t) => t.id === id)?.dueDate)
-              void act.setDue(id, null);
-          }}
-        >
-          <h3>No date</h3>
-          {undated.length === 0 ? (
-            <p className="muted">Every open task has a date.</p>
-          ) : (
-            <ul className="cal-list">{undated.map(chip)}</ul>
-          )}
-        </aside>
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ export * from "./mentions";
 export * from "./match";
 export * from "./postpone";
 export * from "./recurrence";
+export * from "./dateText";
 export * from "./quickAdd";
 export * from "./templates";
 export * from "./history";

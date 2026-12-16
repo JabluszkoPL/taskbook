@@ -31,7 +31,6 @@ const FILTER_KEYS = [
   "project",
   "person",
   "status",
-  "hasDue",
   "text",
   "includeDone",
   "sort",
@@ -60,7 +59,6 @@ export function AllTasksPage() {
     project: get("project") || undefined,
     person: get("person") || undefined,
     status: get("status") || undefined,
-    hasDue: (get("hasDue") as "true" | "false") || undefined,
     text: get("text") || undefined,
     includeDone: get("includeDone") === "true" ? "true" : undefined,
     sort: (get("sort") as TaskSort) || "due",
@@ -145,15 +143,6 @@ export function AllTasksPage() {
               {p.name}
             </option>
           ))}
-        </select>
-        <select
-          aria-label="Due date"
-          value={get("hasDue")}
-          onChange={(e) => set("hasDue", e.target.value)}
-        >
-          <option value="">Any due</option>
-          <option value="true">Has a due date</option>
-          <option value="false">No due date</option>
         </select>
         <select
           aria-label="Sort"

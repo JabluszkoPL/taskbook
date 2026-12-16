@@ -102,6 +102,7 @@ import {
   completeTask,
   createTask,
   deleteTask,
+  fillMissingDueDates,
   moveTask,
   postponeTask,
   removeAttachment,
@@ -135,13 +136,22 @@ export class Store {
   private readonly makeId: () => string;
   private readonly listeners = new Set<ChangeListener>();
 
-  /** Migrate, then seed the Inbox and (once) the example template. */
+  /**
+   * Migrate, then seed the Inbox and (once) the example template, and date
+   * any task left without a due date by an older build.
+   */
   constructor(db: SqliteDriver, options: StoreOptions = {}) {
     this.db = db;
     this.clock = options.now ?? (() => new Date());
     this.makeId = options.newId ?? (() => globalThis.crypto.randomUUID());
     this.schemaVersion = migrate(db);
     this.seed();
+    this.fillMissingDueDates();
+  }
+
+  /** Every task has a due date: give undated ones today (see tasks.ts). */
+  fillMissingDueDates(): number {
+    return this.mutate("system", (tx) => fillMissingDueDates(tx));
   }
 
   private seed(): void {
@@ -224,9 +234,12 @@ export class Store {
   /* -------------------------------- reads ------------------------------- */
 
   bootstrap(version: string): Bootstrap {
+    // One clock reading: at midnight the day and its count must agree.
+    const today = this.today();
     return {
       version,
-      today: this.today(),
+      today,
+      doneToday: reads.doneOn(this.db, today),
       projects: this.listProjects({ includeArchived: true }),
       people: this.listPeople(),
       templates: this.listTemplates(),
@@ -629,7 +642,11 @@ export class Store {
   }
 
   restoreBackup(file: unknown, actor: Actor = "user"): Record<string, number> {
-    const counts = this.mutate(actor, (tx) => restoreBackup(tx, file));
+    const counts = this.mutate(actor, (tx) => {
+      const restored = restoreBackup(tx, file);
+      fillMissingDueDates(tx);
+      return restored;
+    });
     this.seed();
     return counts;
   }

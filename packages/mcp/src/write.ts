@@ -118,7 +118,8 @@ export interface UpdateTaskArgs {
   time?: string;
   reminder?: string;
   repeat?: Recurrence;
-  clear?: ("due" | "time" | "reminder" | "repeat" | "notes")[];
+  /** No "due": every task keeps a due date. */
+  clear?: ("time" | "reminder" | "repeat" | "notes")[];
 }
 
 export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
@@ -132,10 +133,7 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
   if (args.reminder !== undefined) patch.reminderAt = args.reminder;
   if (args.repeat !== undefined) patch.recurrence = args.repeat;
   for (const field of args.clear ?? []) {
-    if (field === "due") {
-      patch.dueDate = null;
-      patch.dueTime = null;
-    } else if (field === "time") patch.dueTime = null;
+    if (field === "time") patch.dueTime = null;
     else if (field === "reminder") patch.reminderAt = null;
     else if (field === "repeat") patch.recurrence = null;
     else if (field === "notes") patch.notes = "";

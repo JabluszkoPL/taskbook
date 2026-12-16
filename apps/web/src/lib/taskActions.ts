@@ -112,13 +112,8 @@ export function useTaskActions() {
       },
       postpone: (id: ID, by: PostponeBy) =>
         run(api.postpone(id, by), `Postponed: ${postponeLabel(by, today)}`),
-      setDue: (id: ID, dueDate: IsoDate | null) =>
-        run(
-          api.updateTask(
-            id,
-            dueDate ? { dueDate } : { dueDate: null, dueTime: null },
-          ),
-        ),
+      setDue: (id: ID, dueDate: IsoDate) =>
+        run(api.updateTask(id, { dueDate })),
       move: (
         id: ID,
         to: { projectId?: ID; stageId?: ID | null; index?: number },

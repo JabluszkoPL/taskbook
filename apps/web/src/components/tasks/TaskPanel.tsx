@@ -408,31 +408,21 @@ function TaskDetailView({
                 aria-label="Due date"
                 min={`${MIN_YEAR}-01-01`}
                 max={`${MAX_YEAR}-12-31`}
-                value={task.dueDate ?? ""}
-                validate={checkDate}
-                onReject={(m) => toast(m, { isError: true })}
-                onCommit={(v) =>
-                  void update(
-                    v ? { dueDate: v } : { dueDate: null, dueTime: null },
-                  )
+                value={task.dueDate}
+                // Every task has a due date: it can be moved, not cleared.
+                validate={(v) =>
+                  v ? checkDate(v) : "Every task needs a due date."
                 }
+                onReject={(m) => toast(m, { isError: true })}
+                onCommit={(v) => void update({ dueDate: v })}
               />
               <DraftInput
                 type="time"
                 aria-label="Due time"
                 value={task.dueTime ?? ""}
-                disabled={!task.dueDate}
                 onReject={(m) => toast(m, { isError: true })}
                 onCommit={(v) => void update({ dueTime: v || null })}
               />
-              {task.dueDate && (
-                <IconButton
-                  label="Clear due date"
-                  onClick={() => void update({ dueDate: null, dueTime: null })}
-                >
-                  <Icon name="x" size={14} />
-                </IconButton>
-              )}
               <DueBadge date={task.dueDate} time={null} closed={closed} />
             </div>
             {!closed && (

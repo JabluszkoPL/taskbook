@@ -60,8 +60,12 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   may have none), **links** (Confluence, Jira epic, Slack channel, any URL),
   sort order. A built-in "Inbox" project for unsorted tasks.
 - **Task**: title, notes (plain text / light markdown), status (todo / doing /
-  waiting / done / cancelled), project, stage (optional), due date (optional),
-  due time (optional; absent = 09:00 for reminders), reminder (optional
+  waiting / done / cancelled), project, stage (optional), due date (always
+  set: today when none is given, so every task shows up in the agenda; it can
+  be moved but never removed; a task created already closed, by an import,
+  gets the day it was completed; tasks left undated by older builds or
+  backups are dated the same way when the store opens or a backup is
+  restored), due time (optional; absent = 09:00 for reminders), reminder (optional
   explicit datetime), people (person ids), attachments, parent task (subtasks,
   one level), sort order, recurrence (optional: daily / weekly on weekdays /
   monthly on day N / every N days; completing a recurring task creates the
@@ -107,10 +111,17 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
 
 - **Quick add** (button + global shortcut `N`, and in every list): one line,
   parsed in core: `@name` -> people, `#project` (fuzzy) -> project,
-  `/stage` -> stage, dates `today`, `tomorrow`, `mon..sun`, `next week`,
-  `+3d`, `in 2 weeks`, `YYYY-MM-DD`, `DD.MM`, Polish `dziś`, `jutro`,
-  `pojutrze`; `📅 YYYY-MM-DD`; time `HH:MM` or `15:00`; URLs -> attachments.
-  Show a live preview of what was parsed before saving.
+  `/stage` -> stage, dates in English and Polish, case and diacritics
+  ignored (core `dateText.ts`): `today`, `tomorrow`, `day after tomorrow`,
+  weekdays (`friday`, `next fri`, `this fri`), `next week`, `next month`,
+  `end of week`, `this weekend`, `+3d`, `in 2 weeks`, `3 days from now`,
+  `YYYY-MM-DD`, `DD.MM(.YYYY)`, `DD/MM(/YYYY)`, `Dec 20`, `20th of
+  December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
+  `pojutrze`, `w piątek`, `do czwartku`, `w przyszły piątek`, `za tydzień`,
+  `za 3 dni`, `w przyszłym tygodniu`, `koniec miesiąca`, `20 grudnia`; a
+  connecting word (`on`, `by`, `due`, `w`, `do`, `na`) goes with the date;
+  `📅 YYYY-MM-DD`; no date typed = today; time `HH:MM`, `3pm`, `o 15:30`;
+  URLs -> attachments. Show a live preview of what was parsed before saving.
 - **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
   then Today, then the next 7 days), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
   person, status, has due, text search; sort), Projects (cards with counts and
@@ -122,7 +133,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   to move between stages, collapse stages, done items hidden behind "Show
   done"), **Board** (columns = stages, or toggle columns = status; drag cards),
   **Calendar** (month grid of due dates; drag a task to another day re-dates
-  it), **History** (project activity), **Settings** (stages CRUD + reorder,
+  it; there is no "No date" list since every task has a date), **History** (project activity), **Settings** (stages CRUD + reorder,
   save as template, archive).
 - **Task detail** (side panel like a Notion page peek): editable title, status,
   due date + time picker, quick postpone buttons (+1 day, +1 week, next
@@ -144,6 +155,25 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   view; run actions.
 - **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
   `Esc` close panel.
+- **Celebrations**: marking a task done pops its check with a ring and
+  sparkles, and the row stays in place, checked, for 30 s (hovering holds it)
+  before it fades out. Every 5th task the user marks done in a Europe/Warsaw
+  day (5, 10, 15, ...) gets a full-window celebration: particles from the
+  window edges, a signature animation and a banner with the day's count. The
+  host counts from history, each task once: subtasks count, reopening or
+  deleting a task does not lower the count and completing it again does not
+  add; cancelled tasks, tasks created already done (import) and MCP
+  completions do not count. A backup restore replaces history, so the day's
+  count becomes the backup's. A repeating task and its next occurrence are two
+  tasks. A bulk that crosses one or more multiples of 5 celebrates once. A new
+  day starts the count from zero, so its first completions can earn one too.
+  Only the window that made the completion celebrates, and only while it is
+  visible. Four variants rotate by day and milestone: Confetti cannons, Stage
+  clear, Loot drop, Fireworks finale, each with its own short sound
+  synthesized in the page (no audio files; original tunes and pixel art, not
+  copies of any game's). The overlay never takes focus or clicks, and its
+  banner hides while a dialog is open. With reduced motion only the banner
+  shows.
 - **Notifications**: the host's scheduler ticks every 30 s: fires `due` at the
   due datetime (default 09:00), `reminder` at the reminder time, and a daily
   digest at a configurable time (default 09:00, weekdays) listing overdue +
@@ -178,7 +208,11 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   MCP section (like Planner's: enable, allow writes toggle default ON, token,
   New token, copy buttons for Claude Code `claude mcp add --transport http
   --scope local taskbook http://127.0.0.1:5291/mcp --header "Authorization:
-  Bearer <token>"`, Codex, and JSON config), backup, import, about/version.
+  Bearer <token>"`, Codex, and JSON config), celebrations (on/off default
+  ON, sound default OFF, volume low / medium / high, a preview button per
+  variant and Play all; a preview plays even when celebrations are off, stops
+  when you leave the section, and an earned celebration replaces it), backup,
+  import, about/version.
 
 ## MCP (`http://127.0.0.1:5291/mcp`, Bearer token, Streamable HTTP POST JSON)
 

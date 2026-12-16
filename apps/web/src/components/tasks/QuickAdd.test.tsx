@@ -45,6 +45,26 @@ describe("quick add", () => {
     expect(input).toHaveValue("");
   });
 
+  it("dates a line with no date today, and reads Polish dates", async () => {
+    const { user } = renderApp("/");
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await user.type(input, "Call the bank");
+    const implied = document.querySelector(".token-date")!;
+    expect(implied).toHaveTextContent("Today (2026-12-14)");
+    expect(implied).toHaveClass("token-implied");
+
+    await user.clear(input);
+    await user.type(input, "Zadzwonić do banku w piątek");
+    const preview = document.querySelector(".quick-preview")!;
+    expect(preview).toHaveTextContent("Zadzwonić do banku");
+    expect(preview).toHaveTextContent("(2026-12-18)");
+    expect(document.querySelector(".token-date")).not.toHaveClass(
+      "token-implied",
+    );
+  });
+
   it("marks unknown people as new and keeps the list's project", async () => {
     const { user, server } = renderApp("/projects/alpha", {
       "POST /api/tasks/quick-add": () => ({

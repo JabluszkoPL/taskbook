@@ -1,6 +1,7 @@
 /**
  * The app-wide data every screen needs: projects (with stages and counts),
- * people, template summaries, settings and today's date.
+ * people, template summaries, settings, today's date and how many tasks
+ * the user finished today.
  * Loaded from `GET /api/bootstrap` and kept fresh by lib/live.ts.
  */
 import {
@@ -27,6 +28,7 @@ import {
   type Stage,
 } from "@taskbook/core";
 import { api } from "./api";
+import type { DoneToday } from "./celebrate";
 import { applyTheme } from "./theme";
 import { useQuery } from "./useQuery";
 
@@ -37,6 +39,11 @@ export interface AppData {
   people: PersonView[];
   templates: TemplateSummary[];
   settings: Settings;
+  /**
+   * Tasks the user completed today, with the day the host counted them
+   * for: both from one bootstrap answer, not this page's clock.
+   */
+  doneToday: DoneToday;
   project(id: ID | null | undefined): ProjectView | undefined;
   person(id: ID): PersonView | undefined;
   stage(id: ID | null | undefined): Stage | undefined;
@@ -66,6 +73,7 @@ export function buildAppData(
     people: boot.people,
     templates: boot.templates,
     settings: boot.settings,
+    doneToday: { day: boot.today, count: boot.doneToday },
     project: (id) => (id ? projectMap.get(id) : undefined),
     person: (id) => personMap.get(id),
     stage: (id) => (id ? stageMap.get(id) : undefined),

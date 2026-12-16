@@ -130,6 +130,65 @@ describe("seeding", () => {
   });
 });
 
+describe("tasks without a due date (from older builds)", () => {
+  it("are dated when the store opens: open today, closed when completed", () => {
+    const dir = mkdtempSync(join(tmpdir(), "taskbook-store-"));
+    try {
+      const file = join(dir, "t.sqlite");
+      const a = makeTestStore(undefined, file).store;
+      const open = a.createTask({ title: "open" });
+      const sub = a.createTask({ title: "sub", parentId: open.id });
+      const done = a.createTask({ title: "done", status: "done" });
+      const dated = a.createTask({ title: "dated", dueDate: "2026-12-20" });
+      // What an older build could leave behind.
+      a.db.run(
+        "UPDATE tasks SET due_date = NULL, due_time = NULL WHERE id IN (?, ?, ?)",
+        [open.id, sub.id, done.id],
+      );
+      a.db.run("UPDATE tasks SET completed_at = ? WHERE id = ?", [
+        "2026-11-03T23:30:00.000Z", // 4 Nov in Warsaw
+        done.id,
+      ]);
+      a.close();
+
+      const b = makeTestStore("2026-12-16T09:00:00.000Z", file).store;
+      const due = (id: string) => b.getTask(id).task.dueDate;
+      expect(due(open.id)).toBe("2026-12-16");
+      expect(due(sub.id)).toBe("2026-12-16");
+      expect(due(done.id)).toBe("2026-11-04");
+      expect(due(dated.id)).toBe("2026-12-20");
+      expect(b.getTask(open.id).history[0]).toMatchObject({
+        actor: "system",
+        kind: "due_changed",
+        summary: "Due date set to 2026-12-16",
+      });
+      expect(
+        b
+          .agenda(7)
+          .dueToday.map((x) => x.title)
+          .sort(),
+      ).toEqual(["open", "sub"]);
+      // Nothing left to do on the next open.
+      expect(b.fillMissingDueDates()).toBe(0);
+      b.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("are dated when an old backup is restored", () => {
+    const task = store.createTask({ title: "x" });
+    const backup = JSON.parse(JSON.stringify(store.exportBackup("1.0.0")));
+    for (const row of backup.data.tasks) {
+      row.dueDate = null;
+      row.dueTime = null;
+    }
+    const other = makeTestStore().store;
+    other.restoreBackup(backup);
+    expect(other.getTask(task.id).task.dueDate).toBe("2026-12-14");
+  });
+});
+
 describe("every mutation writes history in the same transaction", () => {
   it.each<[string, (s: Store) => unknown, string]>([
     [
@@ -348,9 +407,6 @@ describe("tasks", () => {
 
   it("validates fields", () => {
     expect(() => store.createTask({ title: " " })).toThrow(/title/);
-    expect(() => store.createTask({ title: "x", dueTime: "10:00" })).toThrow(
-      /due date/,
-    );
     expect(() =>
       store.createTask({ title: "x", status: "nope" as never }),
     ).toThrow(/status/);
@@ -366,6 +422,40 @@ describe("tasks", () => {
     expect(() => store.createTask({ title: "x", projectId: "nope" })).toThrow(
       /No project/,
     );
+  });
+
+  it("gives every new task a due date: today unless given", () => {
+    const plain = store.createTask({ title: "x" });
+    expect(plain.dueDate).toBe("2026-12-14");
+    expect(store.createTask({ title: "y", dueDate: null }).dueDate).toBe(
+      "2026-12-14",
+    );
+    // A time alone is today at that time.
+    expect(store.createTask({ title: "z", dueTime: "16:00" })).toMatchObject({
+      dueDate: "2026-12-14",
+      dueTime: "16:00",
+    });
+    const sub = store.createTask({ title: "sub", parentId: plain.id });
+    expect(sub.dueDate).toBe("2026-12-14");
+    expect(store.agenda(7).dueToday.map((x) => x.title)).toEqual(
+      expect.arrayContaining(["x", "y", "z", "sub"]),
+    );
+  });
+
+  it("dates a task created closed the day it was completed", () => {
+    const task = store.createTask({ title: "old", status: "done" });
+    expect(task.dueDate).toBe("2026-12-14");
+  });
+
+  it("never removes a due date", () => {
+    const task = store.createTask({ title: "x", dueDate: "2026-12-20" });
+    expect(() => store.updateTask(task.id, { dueDate: null as never })).toThrow(
+      /due date/,
+    );
+    expect(store.getTask(task.id).task.dueDate).toBe("2026-12-20");
+    // Clearing only the time is fine.
+    store.updateTask(task.id, { dueTime: "10:00" });
+    expect(store.updateTask(task.id, { dueTime: null }).dueTime).toBeNull();
   });
 
   it("links @mentions in title and notes, creating people once", () => {
@@ -671,11 +761,10 @@ describe("recurrence", () => {
     expect(store.getTask(task.id).task.previous).toBeNull();
   });
 
-  it("leaves closed, undated and non-repeating tasks alone", () => {
+  it("leaves closed and non-repeating tasks alone", () => {
     t.setNow("2026-11-20T09:00:00.000Z");
     const rule = { kind: "daily" as const };
     store.createTask({ title: "plain", dueDate: "2026-11-21" });
-    store.createTask({ title: "undated", recurrence: rule });
     store.createTask({
       title: "cancelled",
       dueDate: "2026-11-21",
@@ -911,8 +1000,9 @@ describe("templates", () => {
     const tasks = store.listTasks({ projectId: res.projectId });
     expect(tasks.map((x) => [x.title, x.dueDate])).toEqual([
       ["Loose", "2027-01-03"],
+      // Created without a date, so today: the anchor day, offset 0.
+      ["Sub", "2027-01-04"],
       ["Parent @jess", "2027-01-06"],
-      ["Sub", null],
     ]);
     expect(
       tasks.find((x) => x.title.startsWith("Parent"))?.attachments[0].key,
@@ -1166,7 +1256,11 @@ describe("search and agenda", () => {
     store.createTask({ title: "late", dueDate: "2026-12-10" });
     store.createTask({ title: "today", dueDate: "2026-12-14" });
     store.createTask({ title: "soon", dueDate: "2026-12-16" });
-    store.createTask({ title: "wait", status: "waiting" });
+    store.createTask({
+      title: "wait",
+      status: "waiting",
+      dueDate: "2026-12-30",
+    });
     const a = store.agenda(7);
     expect(a.overdue.map((x) => x.title)).toEqual(["late"]);
     expect(a.dueToday.map((x) => x.title)).toEqual(["today"]);
@@ -1435,5 +1529,317 @@ describe("review fixes", () => {
     expect(digest("overdue_digest", "2026-12-14T09:00:00.000Z")).toBeNull();
     // 23:30 UTC is already 00:30 on the 15th in Warsaw: a new day.
     expect(digest("daily_digest", "2026-12-14T23:30:00.000Z")).not.toBeNull();
+  });
+});
+
+describe("done today", () => {
+  const add = (title: string) => store.createTask({ title }).id;
+  // Read the way the app does: the count has no other way out of the store.
+  const done = () => store.bootstrap("1").doneToday;
+
+  it("counts each task the user completed today once and never goes down", () => {
+    expect(done()).toBe(0);
+    const a = add("a");
+    store.completeTask(a);
+    expect(done()).toBe(1);
+
+    // Reopening does not take it back; completing again does not add.
+    store.reopenTask(a);
+    expect(done()).toBe(1);
+    store.completeTask(a);
+    expect(done()).toBe(1);
+
+    // A status patch counts like the complete endpoint.
+    store.updateTask(add("b"), { status: "done" });
+    expect(done()).toBe(2);
+
+    // Neither cancelling a done task nor deleting it lowers the count.
+    store.updateTask(a, { status: "cancelled" });
+    expect(done()).toBe(2);
+    store.deleteTask(a);
+    expect(done()).toBe(2);
+    expect(store.bootstrap("1").doneToday).toBe(2);
+  });
+
+  it("does not count cancelled tasks, but counts cancelled then done", () => {
+    const a = add("a");
+    store.updateTask(a, { status: "cancelled" });
+    expect(done()).toBe(0);
+    store.updateTask(a, { status: "done" });
+    expect(done()).toBe(1);
+    // Closed last week, done today: completedAt is old, the count is today's.
+    t.setNow("2026-12-07T09:00:00.000Z");
+    const old = add("old");
+    store.updateTask(old, { status: "cancelled" });
+    t.setNow(TEST_NOW);
+    expect(store.updateTask(old, { status: "done" }).completedAt).toBe(
+      "2026-12-07T09:00:00.000Z",
+    );
+    expect(done()).toBe(2);
+  });
+
+  it("counts a recurring completion once and its next occurrence when done", () => {
+    const task = store.createTask({
+      title: "Daily check",
+      dueDate: "2026-12-14",
+      recurrence: { kind: "daily" },
+    });
+    store.completeTask(task.id);
+    const next = store.listTasks({ parentId: null });
+    expect(next).toHaveLength(1);
+    expect(next[0].id).not.toBe(task.id);
+    expect(done()).toBe(1);
+    store.completeTask(next[0].id);
+    expect(done()).toBe(2);
+  });
+
+  it("counts subtasks and every task of a bulk", () => {
+    const parent = add("parent");
+    const sub = store.createTask({ title: "sub", parentId: parent }).id;
+    store.completeTask(sub);
+    expect(done()).toBe(1);
+    const ids = ["a", "b", "c"].map(add);
+    store.bulk({ ids, action: "status", status: "done" });
+    expect(done()).toBe(4);
+    // Already done: the bulk writes no second event for them.
+    store.bulk({ ids: [...ids, parent], action: "status", status: "done" });
+    expect(done()).toBe(5);
+  });
+
+  it("ignores tasks created done, imports and other actors", () => {
+    store.createTask({ title: "born done", status: "done" });
+    expect(done()).toBe(0);
+
+    store.importMarkdown("# P\n☑ imported done\n☐ imported open", {
+      dryRun: false,
+    });
+    expect(store.listTasks({ status: ["done"] })).toHaveLength(2);
+    expect(done()).toBe(0);
+
+    store.completeTask(add("by a model"), "mcp");
+    store.updateTask(add("also by a model"), { status: "done" }, "mcp");
+    expect(done()).toBe(0);
+
+    // The user finishing what a model reopened still counts, once.
+    const shared = add("shared");
+    store.completeTask(shared, "mcp");
+    store.reopenTask(shared, "mcp");
+    store.completeTask(shared);
+    expect(done()).toBe(1);
+  });
+
+  it("starts again at Warsaw midnight", () => {
+    t.setNow("2026-12-14T22:59:59.000Z"); // 23:59:59 Warsaw on the 14th
+    store.completeTask(add("late"));
+    expect(done()).toBe(1);
+    expect(store.bootstrap("1")).toMatchObject({
+      today: "2026-12-14",
+      doneToday: 1,
+    });
+
+    t.setNow("2026-12-14T23:00:00.000Z"); // 00:00 on the 15th
+    expect(done()).toBe(0);
+    expect(store.bootstrap("1")).toMatchObject({
+      today: "2026-12-15",
+      doneToday: 0,
+    });
+    store.completeTask(add("early"));
+    expect(done()).toBe(1);
+    // Yesterday's count is still there for yesterday.
+    t.setNow("2026-12-14T22:59:59.000Z");
+    expect(done()).toBe(1);
+  });
+
+  it("follows the Warsaw day across a DST change", () => {
+    // 2026-10-25 is 25 hours long in Warsaw: it starts at 22:00Z on the 24th.
+    t.setNow("2026-10-24T22:00:00.000Z");
+    store.completeTask(add("first minute"));
+    t.setNow("2026-10-25T22:59:59.000Z"); // 23:59:59 Warsaw, still the 25th
+    store.completeTask(add("last minute"));
+    expect(done()).toBe(2);
+    t.setNow("2026-10-25T23:00:00.000Z");
+    expect(done()).toBe(0);
+  });
+
+  it("follows the backup's history after a restore, up or down", () => {
+    const complete = (s: Store, n: number) => {
+      for (let i = 0; i < n; i++)
+        s.completeTask(s.createTask({ title: `task ${i}` }).id);
+    };
+    complete(store, 3);
+    const backup = JSON.stringify(store.exportBackup("1"));
+    const doneIn = (s: Store) => s.bootstrap("1").doneToday;
+
+    const empty = makeTestStore().store;
+    expect(doneIn(empty)).toBe(0);
+    empty.restoreBackup(JSON.parse(backup));
+    expect(doneIn(empty)).toBe(3);
+
+    // History is replaced, not merged: this store's own six are gone.
+    const busy = makeTestStore().store;
+    complete(busy, 6);
+    expect(doneIn(busy)).toBe(6);
+    busy.restoreBackup(JSON.parse(backup));
+    expect(doneIn(busy)).toBe(3);
+    // Counting goes on from the backup's, so 5 can be crossed again.
+    complete(busy, 2);
+    expect(doneIn(busy)).toBe(5);
+
+    // The backup's events keep their own time: the next day none is today's.
+    const later = makeTestStore("2026-12-15T09:00:00.000Z").store;
+    complete(later, 1);
+    later.restoreBackup(JSON.parse(backup));
+    expect(doneIn(later)).toBe(0);
+  });
+});
+
+describe("celebration settings", () => {
+  const DEFAULTS = { enabled: true, sound: false, volume: "medium" };
+
+  it("defaults to on, silent, medium, also for an older database", () => {
+    expect(store.settings().celebrations).toEqual(DEFAULTS);
+
+    // A database written before the group existed has no such row.
+    store.updateSettings({ appearance: "dark" });
+    store.db.run("DELETE FROM settings WHERE key = 'celebrations'");
+    expect(store.settings().celebrations).toEqual(DEFAULTS);
+    expect(store.bootstrap("1").settings.celebrations).toEqual(DEFAULTS);
+
+    // A row from a version with fewer keys gets the missing ones.
+    store.db.run(
+      "INSERT INTO settings (key, value) VALUES ('celebrations', ?)",
+      [JSON.stringify({ enabled: false })],
+    );
+    expect(store.settings().celebrations).toEqual({
+      ...DEFAULTS,
+      enabled: false,
+    });
+    // The next write of anything stores the whole group.
+    store.updateSettings({ appearance: "light" });
+    expect(
+      JSON.parse(
+        store.db.get<{ value: string }>(
+          "SELECT value FROM settings WHERE key = 'celebrations'",
+        )!.value,
+      ),
+    ).toEqual({ ...DEFAULTS, enabled: false });
+  });
+
+  it("patches each key on its own", () => {
+    expect(
+      store.updateSettings({ celebrations: { sound: true } }).celebrations,
+    ).toEqual({ ...DEFAULTS, sound: true });
+    expect(
+      store.updateSettings({ celebrations: { volume: "high" } }).celebrations,
+    ).toEqual({ enabled: true, sound: true, volume: "high" });
+    expect(
+      store.updateSettings({ celebrations: { enabled: false } }).celebrations,
+    ).toEqual({ enabled: false, sound: true, volume: "high" });
+    expect(
+      store.updateSettings({ celebrations: { volume: "low" } }).celebrations
+        .volume,
+    ).toBe("low");
+    expect(store.settings().celebrations).toEqual({
+      enabled: false,
+      sound: true,
+      volume: "low",
+    });
+  });
+
+  it("refuses bad values and unknown keys, changing nothing", () => {
+    const bad = (patch: unknown, message: RegExp) => {
+      let caught: unknown;
+      try {
+        store.updateSettings(patch as never);
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(StoreError);
+      expect((caught as StoreError).code).toBe("bad_request");
+      expect((caught as StoreError).message).toMatch(message);
+    };
+    bad(
+      { celebrations: { volume: "loud" } },
+      /^celebrations\.volume must be low, medium or high\.$/,
+    );
+    bad({ celebrations: { volume: 1 } }, /celebrations\.volume must be/);
+    bad(
+      { celebrations: { sound: "yes" } },
+      /^celebrations\.sound must be true or false\.$/,
+    );
+    bad(
+      { celebrations: { enabled: 1 } },
+      /^celebrations\.enabled must be true or false\.$/,
+    );
+    bad(
+      { celebrations: { confetti: true } },
+      /^celebrations\.confetti is not a setting\.$/,
+    );
+    bad({ celebrations: true }, /^celebrations must be an object\.$/);
+    bad({ celebrations: null }, /^celebrations must be an object\.$/);
+    // One bad key refuses the whole patch.
+    bad(
+      { celebrations: { sound: true, volume: "max" } },
+      /celebrations\.volume/,
+    );
+    expect(store.settings().celebrations).toEqual(DEFAULTS);
+  });
+
+  it("travels with a backup; an older backup restores the defaults", () => {
+    store.updateSettings({ celebrations: { sound: true, volume: "high" } });
+    const backup = store.exportBackup("1");
+    const other = makeTestStore().store;
+    other.restoreBackup(JSON.parse(JSON.stringify(backup)));
+    expect(other.settings().celebrations).toEqual({
+      enabled: true,
+      sound: true,
+      volume: "high",
+    });
+
+    const old = JSON.parse(JSON.stringify(backup));
+    delete old.data.settings.celebrations;
+    other.restoreBackup(old);
+    expect(other.settings().celebrations).toEqual(DEFAULTS);
+  });
+
+  it("restores a group key by key: a bad key does not reset the others", () => {
+    const restored = (celebrations: unknown, notifications?: unknown) => {
+      const backup = JSON.parse(JSON.stringify(store.exportBackup("1")));
+      backup.data.settings.celebrations = celebrations;
+      if (notifications) backup.data.settings.notifications = notifications;
+      const other = makeTestStore().store;
+      // What the target had must not leak in either: bad values read defaults.
+      other.updateSettings({ celebrations: { sound: true, volume: "low" } });
+      other.restoreBackup(backup);
+      return other.settings();
+    };
+    // A bad value: celebrations stay off, the volume reads its default.
+    expect(restored({ enabled: false, volume: "max" }).celebrations).toEqual({
+      enabled: false,
+      sound: false,
+      volume: "medium",
+    });
+    // A key from another version is skipped, the rest is taken.
+    expect(
+      restored({ enabled: false, sound: true, volume: "high", variant: "loot" })
+        .celebrations,
+    ).toEqual({ enabled: false, sound: true, volume: "high" });
+    // Not a group at all: every key reads its default.
+    expect(restored(true).celebrations).toEqual(DEFAULTS);
+    expect(restored(["high"]).celebrations).toEqual(DEFAULTS);
+
+    // The same for the older groups.
+    const { notifications } = restored(DEFAULTS, {
+      due: false,
+      digestTime: "25:00",
+      quietWeekends: "yes",
+      extra: 1,
+      digest: false,
+    });
+    expect(notifications).toEqual({
+      ...store.settings().notifications,
+      due: false,
+      digest: false,
+    });
   });
 });

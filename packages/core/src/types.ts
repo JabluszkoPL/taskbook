@@ -99,7 +99,8 @@ export interface Task {
   /** Plain text / light markdown. */
   notes: string;
   status: TaskStatus;
-  dueDate: IsoDate | null;
+  /** Every task has one: today unless given (see SPEC "Task"). */
+  dueDate: IsoDate;
   /** Absent = 09:00 for reminders. */
   dueTime: ClockTime | null;
   /** An explicit reminder moment, independent of the due date. */
@@ -350,6 +351,21 @@ export interface DoneTasksSettings {
   highlight: DoneHighlight;
 }
 
+export type CelebrationVolume = "low" | "medium" | "high";
+export const CELEBRATION_VOLUMES: readonly CelebrationVolume[] = [
+  "low",
+  "medium",
+  "high",
+];
+
+/** The full-window celebration on every 5th task done in a day. */
+export interface CelebrationSettings {
+  enabled: boolean;
+  /** Synthesized in the page; off until the user turns it on. */
+  sound: boolean;
+  volume: CelebrationVolume;
+}
+
 /** Everything the user can change in Settings, except the MCP token. */
 export interface Settings {
   appearance: Appearance;
@@ -357,6 +373,7 @@ export interface Settings {
   openAtLogin: boolean;
   mcp: McpSettings;
   doneTasks: DoneTasksSettings;
+  celebrations: CelebrationSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -371,6 +388,7 @@ export const DEFAULT_SETTINGS: Settings = {
   openAtLogin: false,
   mcp: { enabled: true, allowWrites: true },
   doneTasks: { mode: "countdown", seconds: 5, highlight: "subtle" },
+  celebrations: { enabled: true, sound: false, volume: "medium" },
 };
 
 /** Default due time used for reminders when a task has a date but no time. */

@@ -40,6 +40,7 @@ import {
   normalizeRecurrence,
   postponeDate,
   splitLocalDateTime,
+  warsawToday,
   urlScheme,
   validateRecurrence,
   warsawParts,
@@ -73,6 +74,7 @@ import {
   TASK_UPDATE,
   attachmentFromRow,
   attachmentParams,
+  taskFromRow,
   taskParams,
   taskUpdateParams,
 } from "./rows";
@@ -271,6 +273,38 @@ export interface CreateOptions {
   mentionsFromTitleOnly?: boolean;
 }
 
+/**
+ * The date a task gets when none is given: today, or for a task created
+ * already closed (an import) the Warsaw day it was completed.
+ */
+function defaultDueDate(tx: Tx, completedAt: string | null): string {
+  if (completedAt) {
+    const at = new Date(completedAt);
+    if (!Number.isNaN(at.getTime())) return warsawToday(at);
+  }
+  return tx.today;
+}
+
+/**
+ * Give every task without a due date one, so none is left out of the
+ * agenda: open tasks today, closed ones the day they were completed. Run
+ * when the store opens and after a restore (older builds and backups allowed
+ * undated tasks). Each change is recorded like any due date change.
+ */
+export function fillMissingDueDates(tx: Tx): number {
+  const rows = tx.db.all<Record<string, SqlValue>>(
+    "SELECT * FROM tasks WHERE due_date IS NULL OR due_date = '' ORDER BY parent_id IS NOT NULL, sort_order",
+  );
+  for (const row of rows) {
+    const before = taskFromRow(row);
+    const dueDate = isClosed(before.status)
+      ? defaultDueDate(tx, before.completedAt ?? before.updatedAt)
+      : tx.today;
+    writeTask(tx, before, { ...before, dueDate, dueTime: null });
+  }
+  return rows.length;
+}
+
 export function createTask(
   tx: Tx,
   req: CreateTaskRequest,
@@ -308,11 +342,17 @@ export function createTask(
   }
 
   const status = req.status === undefined ? "todo" : checkStatus(req.status);
+  const completedAt = isClosed(status)
+    ? options.completedAt === undefined
+      ? tx.nowIso
+      : options.completedAt
+    : null;
+  // Every task has a due date: today unless given, so it shows up.
   const dueDate =
-    req.dueDate === undefined ? null : checkDate(req.dueDate, "dueDate");
+    (req.dueDate === undefined ? null : checkDate(req.dueDate, "dueDate")) ??
+    defaultDueDate(tx, completedAt);
   const dueTime =
     req.dueTime === undefined ? null : checkTime(req.dueTime, "dueTime");
-  if (dueTime && !dueDate) throw badRequest("A due time needs a due date.");
   const reminderAt =
     req.reminderAt === undefined ? null : checkReminder(req.reminderAt);
   const recurrence =
@@ -333,17 +373,13 @@ export function createTask(
     notes,
     status,
     dueDate,
-    dueTime: dueDate ? dueTime : null,
+    dueTime,
     reminderAt,
     recurrence,
     sortOrder: nextSortOrder(tx, projectId, stageId, parent?.id ?? null),
     createdAt: tx.nowIso,
     updatedAt: tx.nowIso,
-    completedAt: isClosed(status)
-      ? options.completedAt === undefined
-        ? tx.nowIso
-        : options.completedAt
-      : null,
+    completedAt,
   };
   tx.db.run(TASK_INSERT, taskParams(task));
   tx.record({
@@ -467,14 +503,16 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
     }
   }
 
-  if (patch.dueDate !== undefined)
-    after.dueDate = checkDate(patch.dueDate, "dueDate");
+  if (patch.dueDate !== undefined) {
+    const due = checkDate(patch.dueDate, "dueDate");
+    if (!due)
+      throw badRequest(
+        "Every task needs a due date: move it to another day instead.",
+      );
+    after.dueDate = due;
+  }
   if (patch.dueTime !== undefined)
     after.dueTime = checkTime(patch.dueTime, "dueTime");
-  if (!after.dueDate) {
-    if (patch.dueTime) throw badRequest("A due time needs a due date.");
-    after.dueTime = null;
-  }
   if (patch.reminderAt !== undefined)
     after.reminderAt = checkReminder(patch.reminderAt);
   if (patch.recurrence !== undefined)

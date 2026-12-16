@@ -65,7 +65,8 @@ export function task(
     parentId: null,
     notes: "",
     status: "todo",
-    dueDate: null,
+    // Out of every view's range unless a test sets one.
+    dueDate: "2027-06-30",
     dueTime: null,
     reminderAt: null,
     recurrence: null,
@@ -106,6 +107,7 @@ export function bootstrap(over: Partial<Bootstrap> = {}): Bootstrap {
   return {
     version: "0.1.0",
     today: TODAY,
+    doneToday: 0,
     projects: [INBOX, ALPHA],
     people: [JESS, MAYA],
     templates: [],

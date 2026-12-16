@@ -20,7 +20,7 @@
   color: var(--text);
   text-decoration: none;
 }
-.btn:hover:not(:disabled) {
+.btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--hover);
   border-color: var(--border-strong);
 }
@@ -29,14 +29,14 @@
   border-color: var(--accent);
   color: var(--accent-text);
 }
-.btn.primary:hover:not(:disabled) {
+.btn.primary:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);
 }
 .btn.danger {
   color: var(--danger);
 }
-.btn.danger:hover:not(:disabled) {
+.btn.danger:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--danger-bg);
   border-color: var(--danger-soft);
 }
@@ -45,7 +45,7 @@
   background: transparent;
   color: var(--muted);
 }
-.btn.ghost:hover:not(:disabled) {
+.btn.ghost:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--hover-soft);
   border-color: transparent;
   color: var(--text);
@@ -56,7 +56,10 @@
   font-size: 12px;
   gap: 5px;
 }
-.btn:disabled {
+/* aria-disabled: a button with nothing to do right now that stays in the
+   tab order, so focus is not lost (Stop for the celebration previews). */
+.btn:disabled,
+.btn[aria-disabled="true"] {
   opacity: 0.5;
   cursor: not-allowed;
 }

@@ -172,6 +172,7 @@ describe("REST API", () => {
     expect(boot).toMatchObject({
       version: "9.9.9",
       today: "2026-12-14",
+      doneToday: 0,
       unreadNotifications: 0,
     });
     expect(boot.projects.map((p) => p.name)).toEqual(["Inbox"]);
@@ -227,6 +228,54 @@ describe("REST API", () => {
       `/api/projects/${project.data.id}/history`,
     );
     expect(history.data.events[0].kind).toBe("task_deleted");
+  });
+
+  it("counts the tasks the user finished today in bootstrap", async () => {
+    await start();
+    const doneToday = async () =>
+      (await api<Bootstrap>("GET", "/api/bootstrap")).data.doneToday;
+    const add = async (title: string) =>
+      (await api<TaskView>("POST", "/api/tasks", { title })).data.id;
+    const ids = [];
+    for (const title of ["a", "b", "c", "d"]) ids.push(await add(title));
+    expect(await doneToday()).toBe(0);
+
+    expect((await api("POST", `/api/tasks/${ids[0]}/complete`)).status).toBe(
+      200,
+    );
+    expect(await doneToday()).toBe(1);
+    await api("PATCH", `/api/tasks/${ids[1]}`, { status: "done" });
+    expect(await doneToday()).toBe(2);
+    // The bulk includes one that is already done: it counts once.
+    await api("POST", "/api/tasks/bulk", {
+      ids: [ids[1], ids[2], ids[3]],
+      action: "status",
+      status: "done",
+    });
+    expect(await doneToday()).toBe(4);
+
+    // It never goes down within the day.
+    await api("POST", `/api/tasks/${ids[0]}/reopen`);
+    expect((await api("DELETE", `/api/tasks/${ids[1]}`)).status).toBe(204);
+    expect(await doneToday()).toBe(4);
+    await api("POST", `/api/tasks/${ids[0]}/complete`);
+    expect(await doneToday()).toBe(4);
+
+    // A model's completion is not the user's.
+    await add("for a model");
+    const viaMcp = await call("complete_task", { task: "for a model" });
+    expect(viaMcp.json.result.isError).toBeFalsy();
+    expect(
+      (await api<TaskView[]>("GET", "/api/tasks?status=done")).data,
+    ).toHaveLength(4);
+    expect(await doneToday()).toBe(4);
+
+    // 23:00 UTC is midnight in Warsaw: a new day starts at zero.
+    clock = new Date("2026-12-14T23:00:00.000Z");
+    expect((await api<Bootstrap>("GET", "/api/bootstrap")).data).toMatchObject({
+      today: "2026-12-15",
+      doneToday: 0,
+    });
   });
 
   it("quick-adds, comments, attaches, bulk-edits and searches", async () => {
@@ -356,6 +405,31 @@ describe("REST API", () => {
     expect((await api("PATCH", "/api/settings", { nope: true })).status).toBe(
       400,
     );
+    const c = await api<{ celebrations: Record<string, unknown> }>(
+      "PATCH",
+      "/api/settings",
+      { celebrations: { sound: true, volume: "low" } },
+    );
+    expect(c.status).toBe(200);
+    expect(c.data.celebrations).toEqual({
+      enabled: true,
+      sound: true,
+      volume: "low",
+    });
+    const loud = await api<{ error: { code: string; message: string } }>(
+      "PATCH",
+      "/api/settings",
+      { celebrations: { volume: "loud" } },
+    );
+    expect(loud.status).toBe(400);
+    expect(loud.data.error).toEqual({
+      code: "bad_request",
+      message: "celebrations.volume must be low, medium or high.",
+    });
+    expect(
+      (await api<Bootstrap>("GET", "/api/bootstrap")).data.settings.celebrations
+        .volume,
+    ).toBe("low");
     const info = (
       await api<{
         token: string;
@@ -587,6 +661,7 @@ describe("notification scheduler", () => {
     store.createTask({ title: "Late", dueDate: "2026-12-10" });
     const rem = store.createTask({
       title: "Remind me",
+      dueDate: "2026-12-15",
       reminderAt: "2026-12-14T09:30",
     });
 
@@ -652,7 +727,11 @@ describe("notification scheduler", () => {
     const { store } = host;
     store.updateSettings({ notifications: { reminder: false, digest: false } });
     store.createTask({ title: "Saturday", dueDate: "2026-12-19" });
-    store.createTask({ title: "Reminder off", reminderAt: "2026-12-18T08:00" });
+    store.createTask({
+      title: "Reminder off",
+      dueDate: "2026-12-21",
+      reminderAt: "2026-12-18T08:00",
+    });
     clock = new Date("2026-12-18T09:00:00.000Z"); // Friday 10:00
     // Re-dated to today after 09:00 had passed: no ping for 09:00.
     store.createTask({ title: "Rescheduled late", dueDate: "2026-12-18" });

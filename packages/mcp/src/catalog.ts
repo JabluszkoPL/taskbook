@@ -290,8 +290,8 @@ const ENTRIES: ToolEntry[] = [
         "Notes (plain text / light markdown). @mentions link people.",
       ),
       status: STATUS,
-      due: date("Due date"),
-      time: time("Due time; needs a due date"),
+      due: date("Due date; default today (every task has one)"),
+      time: time("Due time"),
       reminder: {
         type: "string",
         format: "datetime",
@@ -310,7 +310,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "update_task",
     "Update a task",
-    "Change a task's title, notes, status, due date and time, reminder or repeat rule; clear lists fields to remove. Use move_task to change project or stage. Returns the updated task.",
+    "Change a task's title, notes, status, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
     obj(
       {
         task: TASK,
@@ -330,9 +330,9 @@ const ENTRIES: ToolEntry[] = [
           "Fields to remove.",
           {
             type: "string",
-            enum: ["due", "time", "reminder", "repeat", "notes"],
+            enum: ["time", "reminder", "repeat", "notes"],
           },
-          5,
+          4,
         ),
       },
       ["task"],
@@ -630,6 +630,6 @@ export function runTool(
 export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: projects (with ordered stages and links), tasks (status todo / doing / waiting / done / cancelled, due date and time, reminders, people, links to Slack / Jira / pages, subtasks, repeat rules, comments) and templates.
 
 - Arguments that name a project, stage, task, person or template take its id or its exact name (case-insensitive; people also by @handle). An ambiguous name is refused with the candidates' ids. Ids are safest; the list and get tools return them.
-- Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.
+- Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. Every task has a due date (today when none is given); it can be moved, never removed. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.
 - Every change is recorded in the task's history as made by "mcp" and shows in the open window at once. There is no undo; prefer completing or cancelling over delete_task.
 - create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 URLs) when that is easier than fields.`;

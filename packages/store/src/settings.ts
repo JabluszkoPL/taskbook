@@ -6,6 +6,7 @@
  */
 import type { SettingsPatch } from "@taskbook/contracts";
 import {
+  CELEBRATION_VOLUMES,
   DEFAULT_SETTINGS,
   DONE_HIGHLIGHTS,
   DONE_SECONDS_MAX,
@@ -15,6 +16,7 @@ import {
   type Appearance,
   type DoneHighlight,
   type DoneTasksMode,
+  type CelebrationVolume,
   type Settings,
 } from "@taskbook/core";
 import { badRequest } from "./context";
@@ -139,6 +141,24 @@ export function applySettingsPatch(
             throw badRequest(
               `mcp.${k} is not a setting (the token has its own endpoint).`,
             );
+        }
+        break;
+      }
+      case "celebrations": {
+        if (typeof value !== "object" || value === null)
+          throw badRequest("celebrations must be an object.");
+        for (const [k, v] of Object.entries(value)) {
+          if (k === "volume") {
+            if (!CELEBRATION_VOLUMES.includes(v as CelebrationVolume))
+              throw badRequest(
+                "celebrations.volume must be low, medium or high.",
+              );
+            next.celebrations.volume = v as CelebrationVolume;
+          } else if (k === "enabled" || k === "sound") {
+            next.celebrations[k] = bool(v, `celebrations.${k}`);
+          } else {
+            throw badRequest(`celebrations.${k} is not a setting.`);
+          }
         }
         break;
       }

@@ -96,7 +96,9 @@ export function taskFromRow(r: Row): Task {
     title: s(r.title),
     notes: s(r.notes),
     status: s(r.status) as TaskStatus,
-    dueDate: sn(r.due_date),
+    // Never null once the store has opened (fillMissingDueDates); only the
+    // backfill itself sees a row from before every task had a date.
+    dueDate: sn(r.due_date) as string,
     dueTime: sn(r.due_time),
     reminderAt: sn(r.reminder_at),
     recurrence: json<Recurrence | null>(r.recurrence, null),

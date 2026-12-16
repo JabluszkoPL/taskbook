@@ -6,6 +6,9 @@
  * After a successful write the client invalidates the data it may have
  * touched (lib/live.ts), so screens refetch at once; the host's SSE `change`
  * event does the same for writes made elsewhere (MCP, another window).
+ *
+ * A request that marks tasks done tells lib/celebrate.ts before it leaves,
+ * so the count it changes can be told apart from someone else's.
  */
 import type {
   AddPeopleRequest,
@@ -61,6 +64,7 @@ import type {
   Stage,
   Template,
 } from "@taskbook/core";
+import { celebrate } from "./celebrate";
 import { invalidate } from "./live";
 
 /** A non-2xx answer. `message` is a sentence fit to show the user. */
@@ -149,6 +153,20 @@ const del = (path: string) => request<void>("DELETE", path);
 
 const enc = encodeURIComponent;
 
+/**
+ * Send a request that marks tasks done. The mark goes up before `send`
+ * calls fetch: the host's SSE `change`, and the bootstrap refetch it
+ * starts, can arrive while the answer is still on its way. A request that
+ * fails takes its mark back.
+ */
+function completing<T>(send: () => Promise<T>): Promise<T> {
+  const undo = celebrate.markLocalCompletion();
+  return send().catch((err: unknown) => {
+    undo();
+    throw err;
+  });
+}
+
 export const api = {
   /* general */
   bootstrap: () => get<Bootstrap>("/api/bootstrap"),
@@ -187,10 +205,17 @@ export const api = {
   createTask: (req: CreateTaskRequest) => post<TaskView>("/api/tasks", req),
   quickAdd: (req: QuickAddRequest) =>
     post<QuickAddResponse>("/api/tasks/quick-add", req),
-  bulk: (req: BulkRequest) => post<BulkResponse>("/api/tasks/bulk", req),
+  bulk: (req: BulkRequest) => {
+    const send = () => post<BulkResponse>("/api/tasks/bulk", req);
+    return req.action === "status" && req.status === "done"
+      ? completing(send)
+      : send();
+  },
   task: (id: ID) => get<TaskDetail>(`/api/tasks/${enc(id)}`),
-  updateTask: (id: ID, req: UpdateTaskRequest) =>
-    patch<TaskView>(`/api/tasks/${enc(id)}`, req),
+  updateTask: (id: ID, req: UpdateTaskRequest) => {
+    const send = () => patch<TaskView>(`/api/tasks/${enc(id)}`, req);
+    return req.status === "done" ? completing(send) : send();
+  },
   deleteTask: (id: ID) => del(`/api/tasks/${enc(id)}`),
   /** Fire-and-forget save while the page unloads (survives the unload). */
   updateTaskOnUnload: (id: ID, req: UpdateTaskRequest): void => {
@@ -205,7 +230,8 @@ export const api = {
       // The page is going away; nothing else to do.
     }
   },
-  completeTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/complete`),
+  completeTask: (id: ID) =>
+    completing(() => post<TaskView>(`/api/tasks/${enc(id)}/complete`)),
   reopenTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/reopen`),
   postpone: (id: ID, req: PostponeRequest) =>
     post<TaskView>(`/api/tasks/${enc(id)}/postpone`, req),

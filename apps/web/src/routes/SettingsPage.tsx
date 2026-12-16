@@ -1,7 +1,9 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import type {
   Appearance,
+  CelebrationSettings,
+  CelebrationVolume,
   DoneHighlight,
   DoneTasksMode,
   DoneTasksSettings,
@@ -9,6 +11,12 @@ import type {
 } from "@taskbook/core";
 import { api } from "../lib/api";
 import { useAppData } from "../lib/appData";
+import {
+  CELEBRATION_VARIANTS,
+  VARIANT_LABEL,
+  celebrate,
+  useCelebration,
+} from "../lib/celebrate";
 import { hostBridge, setOpenAtLogin } from "../lib/hostBridge";
 import {
   browserNotificationPermission,
@@ -27,11 +35,18 @@ import { Page, PageHeader } from "../components/ui/Page";
 import { Segmented } from "../components/ui/Segmented";
 
 type SectionId =
-  "general" | "notifications" | "mcp" | "backup" | "import" | "about";
+  | "general"
+  | "notifications"
+  | "celebrations"
+  | "mcp"
+  | "backup"
+  | "import"
+  | "about";
 
 const SECTIONS: { id: SectionId; label: string; icon: IconName }[] = [
   { id: "general", label: "General", icon: "sliders" },
   { id: "notifications", label: "Notifications", icon: "bell" },
+  { id: "celebrations", label: "Celebrations", icon: "rocket" },
   { id: "mcp", label: "AI assistants", icon: "sparkle" },
   { id: "backup", label: "Backup", icon: "download" },
   { id: "import", label: "Import", icon: "upload" },
@@ -63,6 +78,7 @@ export function SettingsPage() {
         <div className="settings-panel">
           {current === "general" && <GeneralSection />}
           {current === "notifications" && <NotificationsSection />}
+          {current === "celebrations" && <CelebrationsSection />}
           {current === "mcp" && <McpSection />}
           {current === "backup" && <BackupSection />}
           {current === "import" && <ImportSection />}
@@ -372,6 +388,142 @@ function NotificationsSection() {
         </SettingsGroup>
       )}
     </>
+  );
+}
+
+const VOLUME_OPTIONS: { value: CelebrationVolume; label: string }[] = [
+  { value: "low", label: "Quiet" },
+  { value: "medium", label: "Normal" },
+  { value: "high", label: "Loud" },
+];
+
+/**
+ * The full-window celebration on every 5th task of the day
+ * (lib/celebrate.ts). Previews play here whether it is on or off, and only
+ * here: leaving the section ends them.
+ *
+ * Stop sits in the group's heading, clear of the banner a preview puts over
+ * the middle of the window. It is always there, so nothing moves when a
+ * preview starts and focus has somewhere to stay when one ends; while no
+ * preview plays it is only marked as disabled.
+ */
+function CelebrationsSection() {
+  const id = useId();
+  const app = useAppData();
+  const act = useTaskActions();
+  const c = app.settings.celebrations;
+  const previewing = useCelebration()?.preview === true;
+  const patch = (p: Partial<CelebrationSettings>) =>
+    void act.run(api.patchSettings({ celebrations: p }));
+
+  // The previews go with their controls. An earned celebration stays. Under
+  // StrictMode the extra cleanup at mount finds no preview to end.
+  useEffect(
+    () => () => {
+      if (celebrate.current()?.preview) celebrate.stop();
+    },
+    [],
+  );
+
+  return (
+    <SettingsGroup
+      title="Celebrations"
+      icon="rocket"
+      status={
+        <Button
+          small
+          variant="ghost"
+          aria-label="Stop preview"
+          aria-disabled={!previewing}
+          onClick={() => {
+            // Not an earned one: that is not this button's to end.
+            if (celebrate.current()?.preview) celebrate.stop();
+          }}
+        >
+          Stop
+        </Button>
+      }
+    >
+      <SettingsRow
+        label="Celebrate every 5th task"
+        htmlFor={`${id}-enabled`}
+        hint={
+          <p className="settings-hint">
+            A full-window celebration each time you finish 5 more tasks in a
+            day.
+          </p>
+        }
+      >
+        <input
+          id={`${id}-enabled`}
+          type="checkbox"
+          className="settings-switch"
+          checked={c.enabled}
+          onChange={(e) => patch({ enabled: e.target.checked })}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Sound"
+        htmlFor={`${id}-sound`}
+        hint={
+          <p className="settings-hint">
+            Off by default. Sounds are quiet and last a few seconds.
+          </p>
+        }
+      >
+        <input
+          id={`${id}-sound`}
+          type="checkbox"
+          className="settings-switch"
+          checked={c.sound}
+          onChange={(e) => patch({ sound: e.target.checked })}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Volume"
+        hint={
+          !c.sound && (
+            <p className="settings-hint">Turn Sound on to set the volume.</p>
+          )
+        }
+      >
+        <Segmented<CelebrationVolume>
+          label="Volume"
+          size="sm"
+          value={c.volume}
+          onChange={(volume) => patch({ volume })}
+          options={VOLUME_OPTIONS.map((o) => ({ ...o, disabled: !c.sound }))}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Preview"
+        stacked
+        hint={
+          <p className="settings-hint">
+            Previews play sound only when Sound is on. If your system reduces
+            motion, only the banner shows.
+          </p>
+        }
+      >
+        {CELEBRATION_VARIANTS.map((variant) => (
+          <Button
+            key={variant}
+            small
+            onClick={() => celebrate.preview(variant, c)}
+          >
+            {VARIANT_LABEL[variant]}
+          </Button>
+        ))}
+        <Button
+          small
+          variant="primary"
+          icon="play"
+          onClick={() => celebrate.previewAll(c)}
+        >
+          Play all
+        </Button>
+      </SettingsRow>
+    </SettingsGroup>
   );
 }
 

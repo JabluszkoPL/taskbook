@@ -415,6 +415,11 @@
   gap: var(--space-2);
 }
 
+/* Several buttons in a stacked row (celebration previews) may wrap. */
+.settings-row.stacked .settings-row-control {
+  flex-wrap: wrap;
+}
+
 .settings-row.stacked .settings-row-control input[type="text"] {
   flex: 1;
   min-width: 0;

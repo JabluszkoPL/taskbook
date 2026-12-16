@@ -13,6 +13,7 @@ import { showBrowserNotification } from "../../lib/notify";
 import { useTaskPanel } from "../../lib/panel";
 import { useSelection } from "../../lib/selection";
 import { useTaskActions } from "../../lib/taskActions";
+import { CelebrationHost } from "../celebration/CelebrationHost";
 import { CommandPalette } from "../palette/CommandPalette";
 import { BulkBar } from "../tasks/BulkBar";
 import { QuickAdd } from "../tasks/QuickAdd";
@@ -23,9 +24,9 @@ import { TitleBar } from "./TitleBar";
 
 /**
  * The frame around every page: sidebar, the routed page, the task panel,
- * the bulk bar, the quick-add dialog and the command palette. Also where the
- * live connection, `open_task`, browser notifications and the global
- * keyboard shortcuts are wired.
+ * the bulk bar, the quick-add dialog, the command palette and the milestone
+ * celebration. Also where the live connection, `open_task`, browser
+ * notifications and the global keyboard shortcuts are wired.
  */
 export function AppShell() {
   const [quickOpen, setQuickOpen] = useState(false);
@@ -182,6 +183,7 @@ export function AppShell() {
         onClose={() => setPaletteOpen(false)}
         onNewTask={() => setQuickOpen(true)}
       />
+      <CelebrationHost />
     </>
   );
 }

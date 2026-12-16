@@ -10,14 +10,14 @@
  *  - `#project`    -> project, fuzzy (an unmatched `#word`, e.g. a Slack
  *                     channel, stays in the title)
  *  - `/stage`      -> stage of the chosen project, fuzzy (unmatched stays)
- *  - dates         -> `today`, `tomorrow`, weekday names (`monday` anywhere;
- *                     short `mon`..`sun` only after "on" / "next" or as the
- *                     last word), `next week`, `+3d`, `+2w`, `in 3 days`,
- *                     `in 2 weeks`, `YYYY-MM-DD`, `DD.MM` (two digits each),
- *                     `DD.MM.YYYY`, Polish `dziś`, `jutro`, `pojutrze`, and
- *                     `📅 YYYY-MM-DD`; a preceding "on" goes with the date.
- *                     Numbers glued to dots (1.2.3, 2.5) are never dates.
- *  - time          -> `HH:MM` (optionally after "at"), `3pm`, `9:30am`; a
+ *  - dates         -> anything `findDate` reads (dateText.ts): today,
+ *                     tomorrow, weekdays, next week, +3d, in 2 weeks,
+ *                     2026-12-20, 20.12, 20/12, Dec 20, 20 grudnia, jutro,
+ *                     w piątek, za tydzień...; a connecting word before it
+ *                     (on, by, w, do...) goes with the date. No date typed
+ *                     means today: every task has a due date.
+ *  - time          -> `HH:MM` (optionally after "at" / "o"), `3pm`, `9:30am`,
+ *                     `o 15.30`; a
  *                     time alone means today, or tomorrow once it has passed
  *  - `@mentions` are never read as dates or times
  *  - URLs          -> attachments (kind detected), removed from the title
@@ -26,17 +26,8 @@
  * Pure: the caller passes today's date and the known projects, stages and
  * people. {@link QuickAddResult.tokens} is what a live preview shows.
  */
-import {
-  addDays,
-  dateParts,
-  isIsoDate,
-  makeDate,
-  nextMonday,
-  nextWeekday,
-  normalizeClockTime,
-  warsawParts,
-  warsawToday,
-} from "./dates";
+import { findDate } from "./dateText";
+import { addDays, normalizeClockTime, warsawParts, warsawToday } from "./dates";
 import { detectAttachment, findUrls } from "./links";
 import { fuzzyScore } from "./match";
 import { extractMentions, fold, nameFromHandle } from "./mentions";
@@ -79,7 +70,8 @@ export interface QuickAddResult {
   title: string;
   projectId: ID | null;
   stageId: ID | null;
-  dueDate: IsoDate | null;
+  /** Today when the line names no date. */
+  dueDate: IsoDate;
   dueTime: ClockTime | null;
   people: QuickAddPerson[];
   attachments: AttachmentData[];
@@ -93,130 +85,11 @@ const AFTER = `(?![${L}])`;
 const NUM_BEFORE = `(?<![${L}.,:])`;
 const NUM_AFTER = `(?![${L}]|[.,:]\\d)`;
 
-const FULL_WEEKDAYS: Record<string, number> = {
-  monday: 1,
-  tuesday: 2,
-  wednesday: 3,
-  thursday: 4,
-  friday: 5,
-  saturday: 6,
-  sunday: 7,
-};
-const SHORT_WEEKDAYS: Record<string, number> = {
-  mon: 1,
-  tue: 2,
-  tues: 2,
-  wed: 3,
-  thu: 4,
-  thur: 4,
-  thurs: 4,
-  fri: 5,
-  sat: 6,
-  sun: 7,
-};
-const WEEKDAYS: Record<string, number> = {
-  ...FULL_WEEKDAYS,
-  ...SHORT_WEEKDAYS,
-};
-const alt = (o: Record<string, number>) =>
-  Object.keys(o)
-    .sort((a, b) => b.length - a.length)
-    .join("|");
-const FULL_ALT = alt(FULL_WEEKDAYS);
-const SHORT_ALT = alt(SHORT_WEEKDAYS);
-const ANY_ALT = alt(WEEKDAYS);
-/** A full weekday name is a word on its own (not "Monday-ish"). */
-const WORD_AFTER = `(?![${L}-])`;
-
-interface DateRule {
-  /** Global, so every match can be tried in turn. */
-  re: RegExp;
-  read(m: RegExpExecArray, today: IsoDate): IsoDate | null;
-}
-
-const DATE_RULES: DateRule[] = [
-  {
-    re: new RegExp(`📅\\s*(\\d{4}-\\d{2}-\\d{2})${AFTER}`, "gu"),
-    read: (m) => (isIsoDate(m[1]) ? m[1] : null),
-  },
-  {
-    re: new RegExp(
-      `(?<![${L}.,:-])(\\d{4}-\\d{2}-\\d{2})(?![${L}-]|[.,:]\\d)`,
-      "gu",
-    ),
-    read: (m) => (isIsoDate(m[1]) ? m[1] : null),
-  },
-  {
-    re: new RegExp(
-      `${NUM_BEFORE}(\\d{1,2})\\.(\\d{1,2})\\.(\\d{4})${NUM_AFTER}`,
-      "gu",
-    ),
-    read: (m) => {
-      const d = `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
-      return isIsoDate(d) ? d : null;
-    },
-  },
-  {
-    // DD.MM with two digits each, so "2.5 days" or "build 3.12" stay text.
-    re: new RegExp(`${NUM_BEFORE}(\\d{2})\\.(\\d{2})${NUM_AFTER}`, "gu"),
-    read: (m, today) => dayMonthToDate(Number(m[1]), Number(m[2]), today),
-  },
-  {
-    re: new RegExp(`${BEFORE}(?:today|tdy|dziś|dzis|dzisiaj)${AFTER}`, "giu"),
-    read: (_m, today) => today,
-  },
-  {
-    re: new RegExp(`${BEFORE}(?:tomorrow|tmr|tmrw|jutro)${AFTER}`, "giu"),
-    read: (_m, today) => addDays(today, 1),
-  },
-  {
-    re: new RegExp(`${BEFORE}pojutrze${AFTER}`, "giu"),
-    read: (_m, today) => addDays(today, 2),
-  },
-  {
-    re: new RegExp(`${BEFORE}next\\s+week${AFTER}`, "giu"),
-    read: (_m, today) => nextMonday(today),
-  },
-  {
-    re: new RegExp(`${BEFORE}next\\s+(${ANY_ALT})${WORD_AFTER}`, "giu"),
-    read: (m, today) => {
-      // The named day in next calendar week (Monday to Sunday).
-      const monday = nextMonday(today);
-      return addDays(monday, WEEKDAYS[m[1].toLowerCase()] - 1);
-    },
-  },
-  {
-    // Full names anywhere as a word; short ones only after "on" or as the
-    // last word, so "Sun icon redesign" keeps its title.
-    re: new RegExp(
-      `${BEFORE}(?:(${FULL_ALT})${WORD_AFTER}|on\\s+(${SHORT_ALT})${WORD_AFTER}|(${SHORT_ALT})(?=\\s*$))`,
-      "giu",
-    ),
-    read: (m, today) =>
-      nextWeekday(today, WEEKDAYS[(m[1] ?? m[2] ?? m[3]).toLowerCase()]),
-  },
-  {
-    re: new RegExp(`(?<![${L}+])\\+(\\d{1,3})\\s*([dw])${AFTER}`, "giu"),
-    read: (m, today) =>
-      addDays(today, Number(m[1]) * (m[2].toLowerCase() === "w" ? 7 : 1)),
-  },
-  {
-    re: new RegExp(
-      `${BEFORE}in\\s+(\\d{1,3}|a|one)\\s+(days?|weeks?)${AFTER}`,
-      "giu",
-    ),
-    read: (m, today) => {
-      const n = /^\d+$/.test(m[1]) ? Number(m[1]) : 1;
-      return addDays(today, n * (m[2].toLowerCase().startsWith("w") ? 7 : 1));
-    },
-  },
-];
-
 const TIME_RULES: { re: RegExp; read(m: RegExpExecArray): ClockTime | null }[] =
   [
     {
       re: new RegExp(
-        `${NUM_BEFORE}(?:at\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)${AFTER}`,
+        `${NUM_BEFORE}(?:(?:at|o)\\s+)?(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)${AFTER}`,
         "giu",
       ),
       read: (m) => {
@@ -230,27 +103,34 @@ const TIME_RULES: { re: RegExp; read(m: RegExpExecArray): ClockTime | null }[] =
     },
     {
       re: new RegExp(
-        `${NUM_BEFORE}(?:at\\s+)?(\\d{1,2}:\\d{2})${NUM_AFTER}`,
+        `${NUM_BEFORE}(?:(?:at|o)\\s+)?(\\d{1,2}:\\d{2})${NUM_AFTER}`,
+        "giu",
+      ),
+      read: (m) => normalizeClockTime(m[1]),
+    },
+    {
+      // "o 15.30" / "at 9.30": a dot only after a word, so 15.12 stays a date.
+      re: new RegExp(
+        `${BEFORE}(?:at|o)\\s+(\\d{1,2}\\.\\d{2})${NUM_AFTER}`,
         "giu",
       ),
       read: (m) => normalizeClockTime(m[1]),
     },
   ];
 
-/** The earliest valid match over all rules (every match of a rule is tried). */
-function earliest<T>(
+/** The earliest valid time over all rules (every match of a rule is tried). */
+function earliestTime(
   masked: string,
-  rules: readonly {
-    re: RegExp;
-    read(m: RegExpExecArray, today: IsoDate): T | null;
-  }[],
-  today: IsoDate,
-): { start: number; end: number; text: string; value: T } | null {
-  let best: { start: number; end: number; text: string; value: T } | null =
-    null;
-  for (const rule of rules) {
+): { start: number; end: number; text: string; value: ClockTime } | null {
+  let best: {
+    start: number;
+    end: number;
+    text: string;
+    value: ClockTime;
+  } | null = null;
+  for (const rule of TIME_RULES) {
     for (const m of masked.matchAll(rule.re)) {
-      const value = rule.read(m, today);
+      const value = rule.read(m);
       if (value === null) continue;
       if (!best || m.index < best.start) {
         best = {
@@ -353,7 +233,7 @@ export function parseQuickAdd(
   // Time first (so a short weekday before it counts as the last word),
   // then the date; mentions are masked so they are never read as either.
   let dueTime: ClockTime | null = null;
-  const time = earliest(maskMentions(text), TIME_RULES, ctx.today);
+  const time = earliestTime(maskMentions(text));
   if (time) {
     dueTime = time.value;
     tokens.push({ kind: "time", text: time.text.trim(), label: dueTime });
@@ -361,29 +241,26 @@ export function parseQuickAdd(
   }
 
   let dueDate: IsoDate | null = null;
-  const date = earliest(maskMentions(text), DATE_RULES, ctx.today);
+  const date = findDate(maskMentions(text), ctx.today);
   if (date) {
     dueDate = date.value;
-    let start = date.start;
-    // "on 13.12", "on friday": the "on" goes with the date.
-    const on = new RegExp(`${BEFORE}on\\s+$`, "iu").exec(text.slice(0, start));
-    if (on) start = on.index;
     tokens.push({
       kind: "date",
-      text: text.slice(start, date.end).trim(),
+      text: text.slice(date.start, date.end).trim(),
       label: dueDate,
     });
-    text = cut(text, start, date.end);
+    text = cut(text, date.start, date.end);
   }
 
-  // A time alone means today, or tomorrow when that time has passed.
-  if (dueTime && !dueDate) {
+  // A time alone means today, or tomorrow when that time has passed; no
+  // date at all means today. The token's empty text marks it as implied.
+  if (!dueDate) {
     const nowTime =
       ctx.nowTime ??
       (ctx.today === warsawToday(new Date())
         ? warsawParts(new Date()).time
         : "00:00");
-    dueDate = dueTime > nowTime ? ctx.today : addDays(ctx.today, 1);
+    dueDate = !dueTime || dueTime > nowTime ? ctx.today : addDays(ctx.today, 1);
     tokens.push({ kind: "date", text: "", label: dueDate });
   }
 
@@ -416,24 +293,4 @@ export function parseQuickAdd(
     attachments,
     tokens,
   };
-}
-
-/**
- * `DD.MM` as a date: this year's if it is today or later, else next year's.
- * Null for an impossible day (31.02); 29.02 waits for the next leap year
- * only if it is this or next year.
- */
-export function dayMonthToDate(
-  day: number,
-  month: number,
-  today: IsoDate,
-): IsoDate | null {
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
-  const { year } = dateParts(today);
-  for (const y of [year, year + 1]) {
-    const d = makeDate(y, month, day);
-    const p = dateParts(d);
-    if (p.day === day && p.month === month && d >= today) return d;
-  }
-  return null;
 }

@@ -119,6 +119,13 @@ export interface SearchResults {
 export interface Bootstrap {
   version: string;
   today: IsoDate;
+  /**
+   * Tasks the user marked done on `today` (Europe/Warsaw), each once and
+   * subtasks included. Counted from history, so within a day it never goes
+   * down: reopening or deleting a task does not lower it. The one exception
+   * is a backup restore, which replaces history and with it the count.
+   */
+  doneToday: number;
   projects: ProjectView[];
   people: PersonView[];
   templates: TemplateSummary[];

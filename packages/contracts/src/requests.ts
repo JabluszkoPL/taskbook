@@ -83,6 +83,10 @@ export interface CreateTaskRequest {
   /** Makes it a subtask. Subtasks are one level deep. */
   parentId?: ID | null;
   status?: TaskStatus;
+  /**
+   * Absent or null = today (a closed task: the day it was completed).
+   * Every task has a due date.
+   */
   dueDate?: IsoDate | null;
   /** Needs dueDate. */
   dueTime?: ClockTime | null;
@@ -102,7 +106,8 @@ export interface UpdateTaskRequest {
   projectId?: ID;
   stageId?: ID | null;
   parentId?: ID | null;
-  dueDate?: IsoDate | null;
+  /** A date can be moved, never removed. */
+  dueDate?: IsoDate;
   dueTime?: ClockTime | null;
   reminderAt?: LocalDateTime | null;
   recurrence?: Recurrence | null;
