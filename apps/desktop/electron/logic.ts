@@ -188,6 +188,36 @@ export function isExternalWebUrl(url: string): boolean {
   }
 }
 
+/**
+ * A Slack web permalink as a `slack://` deep link, so it opens in the Slack
+ * app instead of the browser. `teams` maps a workspace domain (`acme` of
+ * `acme.slack.com`) to its team id. Null when the URL is not a Slack
+ * archives link or the workspace is unknown.
+ */
+export function slackAppUrl(
+  url: string,
+  teams: Record<string, string>,
+): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== "https:" || !host.endsWith(".slack.com")) return null;
+  const team = teams[host.slice(0, -".slack.com".length)];
+  const m = /^\/archives\/([A-Z0-9]+)(?:\/p(\d{10})(\d{6}))?\/?$/.exec(
+    u.pathname,
+  );
+  if (!team || !m) return null;
+  const q = new URLSearchParams({ team, id: m[1] });
+  if (m[2]) q.set("message", `${m[2]}.${m[3]}`);
+  const thread = u.searchParams.get("thread_ts");
+  if (m[2] && thread) q.set("thread_ts", thread);
+  return `slack://channel?${q.toString()}`;
+}
+
 /* ------------------------------ window bounds ----------------------------- */
 
 export interface Rect {

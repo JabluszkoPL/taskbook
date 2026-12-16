@@ -67,6 +67,7 @@ import {
   dockIconVisible,
   isAppUrl,
   isExternalWebUrl,
+  slackAppUrl,
   loginItemOnBoot,
   loginItemOnChange,
   MIN_WINDOW,
@@ -260,10 +261,10 @@ function createWindow(url: string = appBase): BrowserWindow {
   contents.on("will-navigate", (event, url) => {
     if (isAppUrl(url, allowedOrigins())) return;
     event.preventDefault();
-    if (isExternalWebUrl(url)) void shell.openExternal(url);
+    if (isExternalWebUrl(url)) openLink(url);
   });
   contents.setWindowOpenHandler(({ url }) => {
-    if (isExternalWebUrl(url)) void shell.openExternal(url);
+    if (isExternalWebUrl(url)) openLink(url);
     return { action: "deny" };
   });
 
@@ -1138,4 +1139,32 @@ if (!app.requestSingleInstanceLock()) {
     console.error("[taskbook] failed to start:", err);
     app.exit(1);
   });
+}
+
+/** Workspace domain -> team id, from the Slack desktop app's own state. */
+function slackTeams(): Record<string, string> {
+  try {
+    const file = join(
+      app.getPath("appData"),
+      "Slack",
+      "storage",
+      "root-state.json",
+    );
+    const state = JSON.parse(readFileSync(file, "utf8")) as {
+      workspaces?: Record<string, { domain?: string; id?: string }>;
+    };
+    const out: Record<string, string> = {};
+    for (const w of Object.values(state.workspaces ?? {})) {
+      if (w.domain && w.id) out[w.domain] = w.id;
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Slack permalinks open in the Slack app when it knows the workspace; the rest go to the browser. */
+function openLink(url: string): void {
+  const deep = slackAppUrl(url, slackTeams());
+  void shell.openExternal(deep ?? url);
 }

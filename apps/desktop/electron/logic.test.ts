@@ -4,6 +4,7 @@ import {
   HIDDEN_ARG,
   isAppUrl,
   isExternalWebUrl,
+  slackAppUrl,
   loginItemOnBoot,
   loginItemOnChange,
   notificationClick,
@@ -390,5 +391,33 @@ describe("host start failure", () => {
       notify: "database is locked",
       log: "could not start the host: database is locked",
     });
+  });
+});
+
+describe("slackAppUrl", () => {
+  const teams = { acme: "T1" };
+  it("turns a message permalink into a deep link", () => {
+    expect(
+      slackAppUrl("https://acme.slack.com/archives/C9/p1796813696961559", teams),
+    ).toBe("slack://channel?team=T1&id=C9&message=1796813696.961559");
+  });
+  it("keeps the thread of a reply", () => {
+    expect(
+      slackAppUrl(
+        "https://acme.slack.com/archives/C9/p1796813696961559?thread_ts=1796813000.000100&cid=C9",
+        teams,
+      ),
+    ).toBe(
+      "slack://channel?team=T1&id=C9&message=1796813696.961559&thread_ts=1796813000.000100",
+    );
+  });
+  it("opens a channel link", () => {
+    expect(slackAppUrl("https://acme.slack.com/archives/C9", teams)).toBe(
+      "slack://channel?team=T1&id=C9",
+    );
+  });
+  it("leaves unknown workspaces and other links alone", () => {
+    expect(slackAppUrl("https://other.slack.com/archives/C9", teams)).toBeNull();
+    expect(slackAppUrl("https://example.com/archives/C9", teams)).toBeNull();
   });
 });
