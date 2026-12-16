@@ -94,7 +94,7 @@ const PROJECT_STATUS: JsonSchema = {
 const REPEAT: ObjectSchema = {
   type: "object",
   description:
-    'How the task repeats; completing it creates the next one. {"kind":"daily"}, {"kind":"weekly","weekdays":[1,4]} (1 = Monday), {"kind":"monthly","day":15}, {"kind":"every_n_days","n":3}.',
+    'How the task repeats; completing it creates the next one. {"kind":"daily"}, {"kind":"weekly","weekdays":[1,4]} (1 = Monday), {"kind":"monthly","day":15}, {"kind":"monthly","day":8,"months":3} (every 3 months: quarterly, counted from the due date), {"kind":"every_n_days","n":3}.',
   properties: {
     kind: {
       type: "string",
@@ -106,6 +106,7 @@ const REPEAT: ObjectSchema = {
       maxItems: 7,
     },
     day: { type: "integer", minimum: 1, maximum: 31 },
+    months: { type: "integer", minimum: 1, maximum: 12 },
     n: { type: "integer", minimum: 1, maximum: 366 },
   },
   required: ["kind"],

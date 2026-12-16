@@ -72,7 +72,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   restored), due time (optional; absent = 09:00 for reminders), reminder (optional
   explicit datetime), people (person ids), attachments, parent task (subtasks,
   one level), sort order, recurrence (optional: daily / weekly on weekdays /
-  monthly on day N / every N days; completing a recurring task creates the
+  monthly on day N, optionally every M months (quarterly = 3) / every N days; completing a recurring task creates the
   next occurrence; one occurrence is open at a time, and when later dates of
   the rule pass too (time away) the open one moves to the latest of them, so
   only that one is shown and notifies, and marking it done covers the missed

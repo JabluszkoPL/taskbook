@@ -77,6 +77,15 @@ describe("recurrence", () => {
     );
     expect(validateRecurrence({ kind: "weekly", weekdays: [0] })).toMatch(/1/);
     expect(validateRecurrence({ kind: "monthly", day: 32 })).toMatch(/day/);
+    expect(
+      validateRecurrence({ kind: "monthly", day: 8, months: 3 }),
+    ).toBeNull();
+    expect(validateRecurrence({ kind: "monthly", day: 8, months: 13 })).toMatch(
+      /months/,
+    );
+    expect(
+      validateRecurrence({ kind: "monthly", day: 8, months: 1.5 }),
+    ).toMatch(/months/);
     expect(validateRecurrence({ kind: "every_n_days", n: 0 })).toMatch(/n/);
     expect(validateRecurrence({ kind: "yearly" })).toMatch(/kind/);
     expect(validateRecurrence(null)).toMatch(/object/);
@@ -114,6 +123,24 @@ describe("recurrence", () => {
     );
     expect(nextOccurrence({ kind: "monthly", day: 30 }, "2027-02-10")).toBe(
       "2027-02-28",
+    );
+  });
+
+  it("steps every N months from the previous due date (quarterly)", () => {
+    const quarterly = { kind: "monthly" as const, day: 8, months: 3 };
+    expect(nextOccurrence(quarterly, "2027-03-08")).toBe("2027-06-08");
+    expect(nextOccurrence(quarterly, "2027-12-08")).toBe("2028-03-08");
+    expect(nextOccurrence(quarterly, "2027-03-02")).toBe("2027-03-08");
+    expect(
+      nextOccurrence({ kind: "monthly", day: 31, months: 3 }, "2027-08-31"),
+    ).toBe("2027-11-30");
+    // Missed quarters fold into the latest one on or before today.
+    expect(catchUp(quarterly, "2026-03-08", TODAY)).toEqual({
+      date: "2026-12-08",
+      missed: ["2026-03-08", "2026-06-08", "2026-09-08"],
+    });
+    expect(dueAfterCompletion(quarterly, "2026-12-08", TODAY)).toBe(
+      "2027-03-08",
     );
   });
 
@@ -155,8 +182,17 @@ describe("recurrence", () => {
     expect(describeRecurrence({ kind: "monthly", day: 5 })).toBe(
       "Monthly on day 5",
     );
+    expect(describeRecurrence({ kind: "monthly", day: 8, months: 3 })).toBe(
+      "Every 3 months on day 8",
+    );
     expect(describeRecurrence({ kind: "every_n_days", n: 3 })).toBe(
       "Every 3 days",
+    );
+    expect(normalizeRecurrence({ kind: "monthly", day: 8, months: 1 })).toEqual(
+      { kind: "monthly", day: 8 },
+    );
+    expect(normalizeRecurrence({ months: 3, day: 8, kind: "monthly" })).toEqual(
+      { kind: "monthly", day: 8, months: 3 },
     );
     expect(
       normalizeRecurrence({ kind: "weekly", weekdays: [5, 1, 5] }),

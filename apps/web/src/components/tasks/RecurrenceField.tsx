@@ -19,7 +19,17 @@ interface RecurrenceFieldProps {
   onReject?: (message: string) => void;
 }
 
-/** None / every day / weekly on weekdays / monthly on day N / every N days. */
+/** A monthly rule; `months` is kept only when over 1. */
+function monthly(day: number, months: number | undefined): Recurrence {
+  return months && months > 1
+    ? { kind: "monthly", day, months }
+    : { kind: "monthly", day };
+}
+
+/**
+ * None / every day / weekly on weekdays / monthly on day N (every M months,
+ * so 3 is quarterly) / every N days.
+ */
 export function RecurrenceField({
   value,
   onChange,
@@ -77,17 +87,36 @@ export function RecurrenceField({
         </div>
       )}
       {value?.kind === "monthly" && (
-        <DraftInput
-          type="number"
-          min={1}
-          max={31}
-          aria-label="Day of month"
-          className="num-input"
-          value={String(value.day)}
-          validate={checkWhole(1, 31)}
-          onReject={onReject}
-          onCommit={(v) => onChange({ kind: "monthly", day: Number(v) })}
-        />
+        <>
+          <DraftInput
+            type="number"
+            min={1}
+            max={31}
+            aria-label="Day of month"
+            className="num-input"
+            value={String(value.day)}
+            validate={checkWhole(1, 31)}
+            onReject={onReject}
+            onCommit={(v) => onChange(monthly(Number(v), value.months))}
+          />
+          <span className="muted recurrence-desc" aria-hidden="true">
+            every
+          </span>
+          <DraftInput
+            type="number"
+            min={1}
+            max={12}
+            aria-label="Every how many months"
+            className="num-input"
+            value={String(value.months ?? 1)}
+            validate={checkWhole(1, 12)}
+            onReject={onReject}
+            onCommit={(v) => onChange(monthly(value.day, Number(v)))}
+          />
+          <span className="muted recurrence-desc" aria-hidden="true">
+            {(value.months ?? 1) > 1 ? "months" : "month"}
+          </span>
+        </>
       )}
       {value?.kind === "every_n_days" && (
         <DraftInput

@@ -35,11 +35,22 @@ export function validateRecurrence(value: unknown): string | null {
       return null;
     }
     case "monthly":
-      return Number.isInteger(r.day) &&
-        (r.day as number) >= 1 &&
-        (r.day as number) <= 31
-        ? null
-        : "Monthly recurrence needs a day from 1 to 31.";
+      if (
+        !Number.isInteger(r.day) ||
+        (r.day as number) < 1 ||
+        (r.day as number) > 31
+      ) {
+        return "Monthly recurrence needs a day from 1 to 31.";
+      }
+      if (
+        r.months !== undefined &&
+        (!Number.isInteger(r.months) ||
+          (r.months as number) < 1 ||
+          (r.months as number) > 12)
+      ) {
+        return "Monthly recurrence repeats every 1 to 12 months.";
+      }
+      return null;
     case "every_n_days":
       return Number.isInteger(r.n) &&
         (r.n as number) >= 1 &&
@@ -51,7 +62,7 @@ export function validateRecurrence(value: unknown): string | null {
   }
 }
 
-/** A canonical copy: weekdays sorted and unique. */
+/** A canonical copy: weekdays sorted and unique; `months` only when over 1. */
 export function normalizeRecurrence(r: Recurrence): Recurrence {
   if (r.kind === "weekly") {
     return {
@@ -59,7 +70,18 @@ export function normalizeRecurrence(r: Recurrence): Recurrence {
       weekdays: [...new Set(r.weekdays)].sort((a, b) => a - b),
     };
   }
+  if (r.kind === "monthly") {
+    const months = monthStep(r);
+    return months > 1
+      ? { kind: "monthly", day: r.day, months }
+      : { kind: "monthly", day: r.day };
+  }
   return { ...r };
+}
+
+/** How many months a monthly rule steps: 1 unless `months` says more. */
+function monthStep(rule: { months?: number }): number {
+  return rule.months && rule.months > 1 ? rule.months : 1;
 }
 
 /** The first date strictly after `from` on which the rule falls. */
@@ -85,7 +107,7 @@ export function nextOccurrence(rule: Recurrence, from: IsoDate): IsoDate {
         Math.min(rule.day, daysInMonth(year, month)),
       );
       if (day < dateParts(thisMonth).day) return thisMonth;
-      const next = addMonths(makeDate(year, month, 1), 1);
+      const next = addMonths(makeDate(year, month, 1), monthStep(rule));
       const n = dateParts(next);
       return makeDate(
         n.year,
@@ -139,7 +161,10 @@ export function catchUp(
   return missed.length ? { date, missed } : null;
 }
 
-/** "Every day", "Weekly on Mon, Thu", "Monthly on day 15", "Every 3 days". */
+/**
+ * "Every day", "Weekly on Mon, Thu", "Monthly on day 15", "Every 3 months on
+ * day 8", "Every 3 days".
+ */
 export function describeRecurrence(rule: Recurrence): string {
   switch (rule.kind) {
     case "daily":
@@ -148,8 +173,12 @@ export function describeRecurrence(rule: Recurrence): string {
       const days = [...new Set(rule.weekdays)].sort((a, b) => a - b);
       return `Weekly on ${days.map((d) => WEEKDAY_NAMES[d - 1]).join(", ")}`;
     }
-    case "monthly":
-      return `Monthly on day ${rule.day}`;
+    case "monthly": {
+      const months = monthStep(rule);
+      return months > 1
+        ? `Every ${months} months on day ${rule.day}`
+        : `Monthly on day ${rule.day}`;
+    }
     case "every_n_days":
       return rule.n === 1 ? "Every day" : `Every ${rule.n} days`;
   }

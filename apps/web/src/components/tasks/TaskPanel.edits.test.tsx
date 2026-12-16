@@ -100,6 +100,24 @@ describe("task panel: values are committed, not every keystroke", () => {
       }),
     );
   });
+
+  it("repeats every N months (quarterly) and keeps the day", async () => {
+    const { user, server } = setup();
+    server.on("GET /api/tasks/:id", () =>
+      detail({ ...T, recurrence: { kind: "monthly", day: 8 } }),
+    );
+    act(() => invalidate(["tasks"]));
+    const months = await screen.findByLabelText("Every how many months");
+    expect(months).toHaveValue(1);
+    await user.clear(months);
+    await user.type(months, "3");
+    fireEvent.blur(months);
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1").at(-1)?.body).toEqual({
+        recurrence: { kind: "monthly", day: 8, months: 3 },
+      }),
+    );
+  });
 });
 
 describe("task panel: lifecycle", () => {

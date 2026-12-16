@@ -80,13 +80,15 @@ export const isClosed = (s: TaskStatus): boolean =>
  * (see recurrence.ts).
  *  - `daily`: every day.
  *  - `weekly`: on the listed ISO weekdays (1 = Monday ... 7 = Sunday).
- *  - `monthly`: on day N of each month (clamped to the month's last day).
+ *  - `monthly`: on day N of each month (clamped to the month's last day);
+ *    with `months` (2-12), every that many months counted from the previous
+ *    due date, so `months: 3` is quarterly. Absent means every month.
  *  - `every_n_days`: N days after the previous due date.
  */
 export type Recurrence =
   | { kind: "daily" }
   | { kind: "weekly"; weekdays: number[] }
-  | { kind: "monthly"; day: number }
+  | { kind: "monthly"; day: number; months?: number }
   | { kind: "every_n_days"; n: number };
 
 export interface Task {
