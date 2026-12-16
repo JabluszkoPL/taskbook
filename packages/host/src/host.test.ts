@@ -566,6 +566,56 @@ describe("live events (SSE)", () => {
   });
 });
 
+describe("blocked-by links", () => {
+  it("adds, lists, filters and removes blockers over REST", async () => {
+    await start();
+    const a = (await api<TaskView>("POST", "/api/tasks", { title: "A" })).data;
+    const b = (await api<TaskView>("POST", "/api/tasks", { title: "B" })).data;
+    const added = await api<TaskView>("POST", `/api/tasks/${a.id}/blockers`, {
+      blockedById: b.id,
+    });
+    expect(added.status).toBe(200);
+    expect(added.data.openBlockers).toEqual([
+      { id: b.id, title: "B", status: "todo" },
+    ]);
+    const detail = await api<TaskDetail>("GET", `/api/tasks/${b.id}`);
+    expect(detail.data.blocking.map((r) => r.id)).toEqual([a.id]);
+    const blocked = await api<TaskView[]>("GET", "/api/tasks?blocked=true");
+    expect(blocked.data.map((t) => t.id)).toEqual([a.id]);
+    const loop = await api<{ error: { message: string } }>(
+      "POST",
+      `/api/tasks/${b.id}/blockers`,
+      { blockedById: a.id },
+    );
+    expect(loop.status).toBe(400);
+    expect(loop.data.error.message).toMatch(/loop/);
+    const removed = await api<TaskView>(
+      "DELETE",
+      `/api/tasks/${a.id}/blockers/${b.id}`,
+    );
+    expect(removed.data.openBlockers).toEqual([]);
+    expect(
+      (await api("DELETE", `/api/tasks/${a.id}/blockers/${b.id}`)).status,
+    ).toBe(404);
+  });
+
+  it("names the tasks a completion unblocked in its change event", async () => {
+    await start();
+    const a = (await api<TaskView>("POST", "/api/tasks", { title: "A" })).data;
+    const b = (await api<TaskView>("POST", "/api/tasks", { title: "B" })).data;
+    await api("POST", `/api/tasks/${a.id}/blockers`, { blockedById: b.id });
+    const seen = await events(
+      (s) => s.some((e) => e.type === "change" && e.actor === "mcp"),
+      () => call("complete_task", { task: b.id }),
+    );
+    const change = seen.find(
+      (e): e is Extract<LiveEvent, { type: "change" }> =>
+        e.type === "change" && e.actor === "mcp",
+    );
+    expect(change?.unblocked).toEqual([{ id: a.id, title: "A", by: b.id }]);
+  });
+});
+
 describe("MCP endpoint", () => {
   it("speaks the protocol with a valid token", async () => {
     await start();

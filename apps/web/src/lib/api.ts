@@ -12,6 +12,7 @@
  */
 import type {
   AchievementList,
+  AddBlockerRequest,
   AddPeopleRequest,
   AgendaView,
   ApiError,
@@ -57,17 +58,19 @@ import type {
   UpdateTaskRequest,
   UpdateTemplateRequest,
 } from "@taskbook/contracts";
-import type {
-  Attachment,
-  Comment,
-  ID,
-  Person,
-  Settings,
-  Stage,
-  Template,
+import {
+  isClosed,
+  type Attachment,
+  type Comment,
+  type ID,
+  type Person,
+  type Settings,
+  type Stage,
+  type Template,
 } from "@taskbook/core";
 import { celebrate } from "./celebrate";
 import { invalidate } from "./live";
+import { markClosedHere } from "./unblocked";
 
 /** A non-2xx answer. `message` is a sentence fit to show the user. */
 export class ApiRequestError extends Error {
@@ -208,6 +211,8 @@ export const api = {
   quickAdd: (req: QuickAddRequest) =>
     post<QuickAddResponse>("/api/tasks/quick-add", req),
   bulk: (req: BulkRequest) => {
+    if (req.action === "status" && isClosed(req.status))
+      markClosedHere(req.ids);
     const send = () => post<BulkResponse>("/api/tasks/bulk", req);
     return req.action === "status" && req.status === "done"
       ? completing(send)
@@ -215,6 +220,7 @@ export const api = {
   },
   task: (id: ID) => get<TaskDetail>(`/api/tasks/${enc(id)}`),
   updateTask: (id: ID, req: UpdateTaskRequest) => {
+    if (req.status && isClosed(req.status)) markClosedHere([id]);
     const send = () => patch<TaskView>(`/api/tasks/${enc(id)}`, req);
     return req.status === "done" ? completing(send) : send();
   },
@@ -232,8 +238,10 @@ export const api = {
       // The page is going away; nothing else to do.
     }
   },
-  completeTask: (id: ID) =>
-    completing(() => post<TaskView>(`/api/tasks/${enc(id)}/complete`)),
+  completeTask: (id: ID) => {
+    markClosedHere([id]);
+    return completing(() => post<TaskView>(`/api/tasks/${enc(id)}/complete`));
+  },
   reopenTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/reopen`),
   postpone: (id: ID, req: PostponeRequest) =>
     post<TaskView>(`/api/tasks/${enc(id)}/postpone`, req),
@@ -254,6 +262,16 @@ export const api = {
   /** A Jira attachment's ticket status; "" clears it. */
   setAttachmentStatus: (id: ID, status: string) =>
     patch<Attachment>(`/api/attachments/${enc(id)}`, { status }),
+  /** Mark `taskId` blocked by `blockedById` (an existing link is a no-op). */
+  addBlocker: (taskId: ID, blockedById: ID) =>
+    post<TaskView>(`/api/tasks/${enc(taskId)}/blockers`, {
+      blockedById,
+    } satisfies AddBlockerRequest),
+  removeBlocker: (taskId: ID, blockedById: ID) =>
+    request<TaskView>(
+      "DELETE",
+      `/api/tasks/${enc(taskId)}/blockers/${enc(blockedById)}`,
+    ),
   addComment: (taskId: ID, text: string) =>
     post<Comment>(`/api/tasks/${enc(taskId)}/comments`, { text }),
 

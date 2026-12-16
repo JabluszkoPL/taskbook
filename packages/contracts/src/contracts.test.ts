@@ -41,5 +41,22 @@ describe("checkBackup", () => {
         data: { ...data, tasks: {} },
       }),
     ).toMatch(/tasks/);
+    expect(
+      checkBackup({
+        format: "taskbook-backup",
+        version: 1,
+        data: { ...data, taskBlockers: {} },
+      }),
+    ).toMatch(/taskBlockers/);
+  });
+
+  it("accepts blocker links, and a backup from before them", () => {
+    expect(
+      checkBackup({
+        format: "taskbook-backup",
+        version: 1,
+        data: { ...data, taskBlockers: [] },
+      }),
+    ).toBeNull();
   });
 });

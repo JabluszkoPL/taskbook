@@ -82,7 +82,19 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   the rule pass too (time away) the open one moves to the latest of them, so
   only that one is shown and notifies, and marking it done covers the missed
   ones; repeating tasks are marked in lists with their rule and when the
-  previous occurrence was done), createdAt, updatedAt, completedAt.
+  previous occurrence was done), blocked by (other tasks it waits for, below),
+  createdAt, updatedAt, completedAt.
+- **Blocked by**: a link "task A is blocked by task B" (A waits for B). Any
+  two tasks may be linked, in any projects, subtasks too; never a task to
+  itself or in a loop (refused with a message naming the loop); adding a
+  link again changes nothing. A task is blocked while at least one blocker is
+  open (not done or cancelled). When a blocker is done or cancelled and that
+  leaves an open task with no open blocker, the task gets an "unblocked"
+  history event, with the actor who closed the blocker. A repeating task's
+  next occurrence does not inherit its blockers; a link to a repeating
+  blocker stays on the occurrence it was made with, so completing that
+  occurrence resolves it. Deleting either task drops the link (logged on the
+  blocked task). Backups keep the links.
 - **Person**: display name, handle (`@jess`, unique, from the name), optional
   Slack handle, email, note. Created automatically from a new `@mention`;
   mentions in a task's title or notes link the person to the task. No real
@@ -108,7 +120,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   changes can be undone from the list) (task created, renamed,
   status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
-  status changed, comment,
+  status changed, blocker added / removed, unblocked, comment,
   deleted, template applied, project created / changed). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
   catches up a repeating task), time, before/after summary.
@@ -184,7 +196,13 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   Monday, pick date; weekend-aware), reminder, project + stage selectors,
   people chips with `@` autocomplete (add / remove, create new person),
   attachments (paste-to-add with auto-detect), notes with `@` autocomplete,
-  draft (plain text, with a Copy button), subtasks checklist, recurrence, comments, and the task's history timeline.
+  draft (plain text, with a Copy button), "Blocked by" (blockers with their
+  status, open on click, remove; add one by searching a title or short id;
+  and a read-only "Blocking" list), subtasks checklist, recurrence, comments,
+  and the task's history timeline. Rows and board cards of a blocked task
+  show a small "Blocked" chip whose tooltip names the open blockers.
+  Completing a task in the window that unblocks others shows a toast
+  "Unblocked: <title>" with Open (every window, for an MCP completion).
 - **Bulk**: multi-select rows (shift/cmd click) -> postpone, move, set status,
   delete.
 - **Done tasks in lists**: a task marked done in a list stays in place,
@@ -313,7 +331,8 @@ Read: `get_agenda` (overdue, today, next N days, waiting with who and
 since when), `list_projects`,
 `get_project` (stages, open tasks, links, recent history), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
-text, include_done, limit), `get_task` (with comments, attachments, history),
+text, blocked, include_done, limit), `get_task` (with comments, attachments,
+blocked by, blocking, history),
 `list_people`, `list_templates`, `get_template`, `get_history` (scope task /
 project / all, since, limit), `list_notifications`, `list_jira_links` (each
 Jira ticket linked from an open task or live project, with its stored status
@@ -324,6 +343,7 @@ line), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
 `complete_task`, `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task`,
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
+`add_blocker` / `remove_blocker` (task, blocked_by),
 `set_jira_status` (a ticket's status on every link to it, or on one task /
 project; `""` clears), `add_comment`, `create_project`, `update_project`, `apply_template`,
 `create_project_from_template`, `save_template_from_project`,

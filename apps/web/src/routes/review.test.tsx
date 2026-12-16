@@ -172,6 +172,8 @@ describe("quick add contexts", () => {
         people: [],
         comments: [],
         history: [],
+        blockedBy: [],
+        blocking: [],
       }),
       "POST /api/tasks": () => ({
         status: 201,
@@ -380,6 +382,8 @@ describe("command palette", () => {
         people: [],
         comments: [],
         history: [],
+        blockedBy: [],
+        blocking: [],
       }),
     });
     await screen.findByRole("heading", { name: "Today" });

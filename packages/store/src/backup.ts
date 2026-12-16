@@ -16,6 +16,7 @@ import {
   type BackupFile,
   type SettingsPatch,
 } from "@taskbook/contracts";
+import { findBlockerCycle, type BlockerEdge } from "@taskbook/core";
 import { badRequest, type Tx } from "./context";
 import type { SqliteDriver, SqlValue } from "./driver";
 import {
@@ -36,6 +37,7 @@ import {
   templateFromRow,
   toJson,
 } from "./rows";
+import { blockerLinks } from "./reads";
 import { SCHEMA_VERSION } from "./schema";
 import { dedupeKey } from "./notifications";
 import { applySettingsPatch, readSettings, writeSettings } from "./settings";
@@ -71,6 +73,7 @@ export function exportBackup(
     attachments: all("SELECT * FROM attachments ORDER BY created_at, id").map(
       attachmentFromRow,
     ),
+    taskBlockers: blockerLinks(db),
     comments: all("SELECT * FROM comments ORDER BY created_at, id").map(
       commentFromRow,
     ),
@@ -100,6 +103,7 @@ const TABLES = [
   "notifications",
   "comments",
   "attachments",
+  "task_blockers",
   "task_people",
   "tasks",
   "stages",
@@ -123,6 +127,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
   writeSettings(db, { ...readSettings(db), mcp: currentMcp });
   db.run("DELETE FROM sqlite_sequence WHERE name = 'history'");
 
+  const kept: BlockerEdge[] = [];
   try {
     for (const p of d.projects) db.run(PROJECT_INSERT, projectParams(p));
     for (const s of d.stages) {
@@ -171,6 +176,28 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     });
     for (const a of d.attachments)
       db.run(ATTACHMENT_INSERT, attachmentParams(a));
+    // An older backup has no links. One to a task the backup lacks, to
+    // itself, again, or closing a loop (a hand-edited file) is dropped.
+    const taskIds = new Set(d.tasks.map((t) => t.id));
+    for (const l of d.taskBlockers ?? []) {
+      if (typeof l !== "object" || l === null) continue;
+      const { taskId, blockedById } = l;
+      if (!taskIds.has(taskId) || !taskIds.has(blockedById)) continue;
+      if (
+        kept.some((k) => k.taskId === taskId && k.blockedById === blockedById)
+      )
+        continue;
+      if (findBlockerCycle(kept, taskId, blockedById)) continue;
+      db.run(
+        "INSERT INTO task_blockers (task_id, blocked_by_id, created_at) VALUES (?, ?, ?)",
+        [
+          taskId,
+          blockedById,
+          typeof l.createdAt === "string" ? l.createdAt : tx.nowIso,
+        ],
+      );
+      kept.push({ taskId, blockedById });
+    }
     for (const c of d.comments) {
       db.run(
         "INSERT INTO comments (id, task_id, text, actor, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -263,6 +290,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     tasks: d.tasks.length,
     people: d.people.length,
     attachments: d.attachments.length,
+    taskBlockers: kept.length,
     comments: d.comments.length,
     templates: d.templates.length,
     history: d.history.length,

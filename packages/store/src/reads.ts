@@ -33,8 +33,12 @@ import {
   type Person,
   type Project,
   type Stage,
+  type BlockerEdge,
+  type BlockerLink,
   type Task,
   type TaskFilter,
+  type TaskRef,
+  type TaskStatus,
   type TaskSort,
   type Template,
 } from "@taskbook/core";
@@ -234,6 +238,85 @@ export function personIdsOf(db: SqliteDriver, taskId: ID): ID[] {
     .map((r) => String(r.person_id));
 }
 
+/* -------------------------------- blockers -------------------------------- */
+
+function refFromRow(r: Row): TaskRef {
+  return {
+    id: String(r.id),
+    title: String(r.title),
+    status: String(r.status) as TaskStatus,
+  };
+}
+
+/** Every "blocked by" link, oldest first. */
+export function blockerLinks(db: SqliteDriver): BlockerLink[] {
+  return db
+    .all<Row>(
+      "SELECT task_id, blocked_by_id, created_at FROM task_blockers ORDER BY created_at, rowid",
+    )
+    .map((r) => ({
+      taskId: String(r.task_id),
+      blockedById: String(r.blocked_by_id),
+      createdAt: String(r.created_at),
+    }));
+}
+
+/** The links as the loop check sees them. */
+export function blockerEdges(db: SqliteDriver): BlockerEdge[] {
+  return db
+    .all<Row>("SELECT task_id, blocked_by_id FROM task_blockers")
+    .map((r) => ({
+      taskId: String(r.task_id),
+      blockedById: String(r.blocked_by_id),
+    }));
+}
+
+/** The tasks `taskId` is blocked by, open or closed, oldest link first. */
+export function blockersOf(db: SqliteDriver, taskId: ID): TaskRef[] {
+  return db
+    .all<Row>(
+      `SELECT t.id, t.title, t.status FROM task_blockers b JOIN tasks t ON t.id = b.blocked_by_id
+        WHERE b.task_id = ? ORDER BY b.created_at, b.rowid`,
+      [taskId],
+    )
+    .map(refFromRow);
+}
+
+/** The tasks blocked by `taskId`, oldest link first. */
+export function blockingOf(db: SqliteDriver, taskId: ID): TaskRef[] {
+  return db
+    .all<Row>(
+      `SELECT t.id, t.title, t.status FROM task_blockers b JOIN tasks t ON t.id = b.task_id
+        WHERE b.blocked_by_id = ? ORDER BY b.created_at, b.rowid`,
+      [taskId],
+    )
+    .map(refFromRow);
+}
+
+/** Whether `taskId` is blocked by `blockedById`. */
+export function hasBlocker(
+  db: SqliteDriver,
+  taskId: ID,
+  blockedById: ID,
+): boolean {
+  return !!db.get<Row>(
+    "SELECT 1 AS x FROM task_blockers WHERE task_id = ? AND blocked_by_id = ?",
+    [taskId, blockedById],
+  );
+}
+
+/** Ids of the tasks with at least one open blocker. */
+export function blockedTaskIds(db: SqliteDriver): Set<ID> {
+  return new Set(
+    db
+      .all<Row>(
+        `SELECT DISTINCT b.task_id FROM task_blockers b JOIN tasks t ON t.id = b.blocked_by_id
+          WHERE t.status IN ${OPEN}`,
+      )
+      .map((r) => String(r.task_id)),
+  );
+}
+
 /** Tasks with their people, attachments and counts. */
 export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
   if (tasks.length === 0) return [];
@@ -282,6 +365,16 @@ export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
       completedAt: r.completed_at === null ? null : String(r.completed_at),
     });
   }
+  const blockers = new Map<string, TaskRef[]>();
+  for (const r of db.all<Row>(
+    `SELECT b.task_id AS for_id, t.id, t.title, t.status FROM task_blockers b JOIN tasks t ON t.id = b.blocked_by_id
+      WHERE b.task_id IN (SELECT value FROM json_each(?)) AND t.status IN ${OPEN}
+      ORDER BY b.created_at, b.rowid`,
+    [ids],
+  )) {
+    const k = String(r.for_id);
+    blockers.set(k, [...(blockers.get(k) ?? []), refFromRow(r)]);
+  }
   return tasks.map((t) => ({
     ...t,
     personIds: people.get(t.id) ?? [],
@@ -290,6 +383,7 @@ export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
     subtaskDoneCount: subs.get(t.id)?.done ?? 0,
     commentCount: comments.get(t.id) ?? 0,
     previous: previous.get(t.id) ?? null,
+    openBlockers: blockers.get(t.id) ?? [],
   }));
 }
 
@@ -309,8 +403,9 @@ export function listTasks(
       people.set(String(r.task_id), [String(r.person_id)]);
     }
   }
+  const blocked = filter.blocked === undefined ? undefined : blockedTaskIds(db);
   let tasks = allTasks(db).filter((t) =>
-    matchesFilter(t, people.get(t.id) ?? [], filter, today),
+    matchesFilter(t, people.get(t.id) ?? [], filter, today, blocked),
   );
   tasks = sortTasks(tasks, sort);
   if (limit !== undefined && limit >= 0) tasks = tasks.slice(0, limit);
@@ -342,6 +437,8 @@ export function taskDetail(
       )
       .map(commentFromRow),
     history: queryHistory(db, { taskId: id, limit: 200 }, today).events,
+    blockedBy: blockersOf(db, id),
+    blocking: blockingOf(db, id),
   };
 }
 

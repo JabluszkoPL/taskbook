@@ -81,6 +81,11 @@ export interface ChangeSet {
   completedTaskIds: Set<ID>;
   /** Badges the change unlocked, for ChangeEvent.achievements. */
   unlocked: AchievementUnlock[];
+  /**
+   * Tasks a closed blocker left unblocked (a `task_unblocked` event), with
+   * that blocker, for ChangeEvent.unblocked.
+   */
+  unblocked: Map<ID, ID | null>;
 }
 
 export function createTx(
@@ -97,6 +102,7 @@ export function createTx(
     projectIds: new Set(),
     completedTaskIds: new Set(),
     unlocked: [],
+    unblocked: new Map(),
   };
   const nowIso = now.toISOString();
   const tx: Tx = {
@@ -126,6 +132,10 @@ export function createTx(
       changes.entities.add("history");
       const done = e.kind === "task_completed" && (e.taskId ?? e.entityId);
       if (done) changes.completedTaskIds.add(done);
+      if (e.kind === "task_unblocked" && e.taskId) {
+        const by = (e.after as { blockerId?: unknown } | null)?.blockerId;
+        changes.unblocked.set(e.taskId, typeof by === "string" ? by : null);
+      }
     },
     touch(entity, ids) {
       changes.entities.add(entity);

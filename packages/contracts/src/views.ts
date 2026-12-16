@@ -20,6 +20,7 @@ import type {
   Settings,
   Stage,
   Task,
+  TaskRef,
   TemplateKind,
 } from "@taskbook/core";
 
@@ -36,6 +37,11 @@ export interface TaskView extends Task {
    * (when it was done), else null.
    */
   previous: PreviousOccurrence | null;
+  /**
+   * The open (not done or cancelled) tasks this one is blocked by, oldest
+   * link first; empty = not blocked.
+   */
+  openBlockers: TaskRef[];
 }
 
 /** The occurrence before this one of a repeating task. */
@@ -60,6 +66,10 @@ export interface TaskDetail {
   comments: Comment[];
   /** Newest first. */
   history: HistoryEvent[];
+  /** Every task this one is blocked by, open or closed, oldest link first. */
+  blockedBy: TaskRef[];
+  /** Every task blocked by this one, oldest link first. */
+  blocking: TaskRef[];
 }
 
 export interface ProjectCounts {

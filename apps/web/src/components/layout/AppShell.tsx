@@ -16,12 +16,14 @@ import { toggleSidebar } from "../../lib/sidebar";
 import { useTaskActions } from "../../lib/taskActions";
 import { achievements } from "../../lib/achievements";
 import { AchievementHost } from "../achievements/AchievementHost";
+import { unblockedMessages, unblockedToAnnounce } from "../../lib/unblocked";
 import { CelebrationHost } from "../celebration/CelebrationHost";
 import { CommandPalette } from "../palette/CommandPalette";
 import { BulkBar } from "../tasks/BulkBar";
 import { QuickAdd } from "../tasks/QuickAdd";
 import { TaskPanelHost } from "../tasks/TaskPanel";
 import { Modal } from "../ui/Modal";
+import { useToast } from "../ui/Toast";
 import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
 
@@ -42,8 +44,9 @@ export function AppShell() {
   const [params, setParams] = useSearchParams();
 
   // Latest values for the long-lived listeners below.
-  const latest = useRef({ openTask, closeTask, taskId, selection, act });
-  latest.current = { openTask, closeTask, taskId, selection, act };
+  const toast = useToast();
+  const latest = useRef({ openTask, closeTask, taskId, selection, act, toast });
+  latest.current = { openTask, closeTask, taskId, selection, act, toast };
 
   useEffect(() => connectLive(), []);
 
@@ -77,6 +80,22 @@ export function AppShell() {
         if (event.type === "change" && event.actor === "mcp" && event.completed)
           latest.current.act.doneByAssistant(event.completed);
         if (event.type === "change") achievements.observe(event);
+        // A blocker closed here (or by an AI assistant) freed other tasks.
+        if (event.type === "change") {
+          const { toast: show, openTask: open } = latest.current;
+          for (const m of unblockedMessages(unblockedToAnnounce(event)))
+            show(
+              m.message,
+              m.taskId
+                ? {
+                    action: {
+                      label: "Open",
+                      onClick: () => open(m.taskId!),
+                    },
+                  }
+                : undefined,
+            );
+        }
         if (event.type === "notification") {
           showBrowserNotification(event.notification, (n) => {
             void api.markRead(n.id).catch(() => {});

@@ -47,7 +47,22 @@ export interface ChangeEvent {
    * them with a banner from the top.
    */
   achievements?: AchievementUnlock[];
+  /**
+   * Tasks this change left with no open blocker because one closed (done or
+   * cancelled), still open and unblocked after it (left out when none). The
+   * window that closed the blocker - every window, for an MCP change - says
+   * "Unblocked: <title>".
+   */
+  unblocked?: UnblockedTask[];
   at: string;
+}
+
+/** A task a closed blocker left unblocked. */
+export interface UnblockedTask {
+  id: ID;
+  title: string;
+  /** The blocker whose closing unblocked it, when known. */
+  by: ID | null;
 }
 
 export interface HelloEvent {

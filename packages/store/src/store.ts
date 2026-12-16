@@ -44,6 +44,7 @@ import type {
   UpdateTemplateRequest,
   AgendaView,
   BackupFile,
+  UnblockedTask,
 } from "@taskbook/contracts";
 import {
   HISTORY_RETENTION,
@@ -73,6 +74,7 @@ import {
   recordCompletions,
 } from "./achievements";
 import { exportBackup, restoreBackup } from "./backup";
+import { addBlocker, removeBlocker } from "./blockers";
 import {
   badRequest,
   conflict,
@@ -316,6 +318,8 @@ export class Store {
     const completed = this.completedViews(changes.completedTaskIds);
     if (completed.length) event.completed = completed;
     if (changes.unlocked.length) event.achievements = changes.unlocked;
+    const unblocked = this.unblockedTasks(changes.unblocked);
+    if (unblocked.length) event.unblocked = unblocked;
     for (const l of this.listeners) {
       try {
         l(event);
@@ -333,6 +337,27 @@ export class Store {
         .map((id) => reads.getTask(this.db, id))
         .filter((t): t is Task => t?.status === "done");
       return reads.taskViews(this.db, tasks);
+    } catch {
+      // The broadcast must not fail a committed change.
+      return [];
+    }
+  }
+
+  /** The tasks a change unblocked that are still open and unblocked after it. */
+  private unblockedTasks(map: ReadonlyMap<ID, ID | null>): UnblockedTask[] {
+    if (map.size === 0) return [];
+    try {
+      const blocked = reads.blockedTaskIds(this.db);
+      return [...map]
+        .map(([id, by]) => ({ task: reads.getTask(this.db, id), by }))
+        .filter(
+          ({ task }) =>
+            task !== null &&
+            task.status !== "done" &&
+            task.status !== "cancelled" &&
+            !blocked.has(task.id),
+        )
+        .map(({ task, by }) => ({ id: task!.id, title: task!.title, by }));
     } catch {
       // The broadcast must not fail a committed change.
       return [];
@@ -707,6 +732,21 @@ export class Store {
     options: { key?: string; includeClosed?: boolean } = {},
   ): Attachment[] {
     return reads.jiraLinks(this.db, options);
+  }
+
+  /**
+   * Mark a task blocked by another (see ./blockers). Adding a link that
+   * exists changes nothing. Returns the blocked task.
+   */
+  addBlocker(id: ID, blockedById: unknown, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => addBlocker(tx, id, blockedById));
+    return this.taskView(id);
+  }
+
+  /** Take a "blocked by" link away. Returns the task that was blocked. */
+  removeBlocker(id: ID, blockedById: ID, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => removeBlocker(tx, id, blockedById));
+    return this.taskView(id);
   }
 
   addComment(taskId: ID, text: unknown, actor: Actor = "user"): Comment {

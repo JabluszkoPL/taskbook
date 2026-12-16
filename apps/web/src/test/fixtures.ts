@@ -83,6 +83,7 @@ export function task(
     subtaskDoneCount: 0,
     commentCount: 0,
     previous: null,
+    openBlockers: [],
     ...over,
   };
 }
@@ -134,6 +135,8 @@ export function detail(
     people: [],
     comments: [],
     history: [],
+    blockedBy: [],
+    blocking: [],
     ...over,
   };
 }

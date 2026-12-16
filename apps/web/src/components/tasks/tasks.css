@@ -1317,3 +1317,95 @@ textarea.title-input.closed {
   align-items: center;
   gap: 6px;
 }
+/* --- blocked by: the row and card chip, the panel section --- */
+.blocked-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.blocker-list {
+  list-style: none;
+  margin: 0 0 var(--space-1);
+  padding: 0;
+}
+.blocker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+}
+.blocker:hover {
+  background: var(--hover);
+}
+.blocker-status {
+  display: inline-flex;
+  flex: none;
+  color: var(--warn-mark);
+}
+.blocker.closed .blocker-status {
+  color: var(--ok);
+}
+.blocker-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  padding: 2px 0;
+}
+.blocker-title:hover {
+  text-decoration: underline;
+}
+.blocker-title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.blocker.closed .blocker-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.blocker-subhead {
+  margin: var(--space-3) 0 var(--space-1);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.blocker-input input {
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+}
+.blocker-input input:hover {
+  border-color: var(--border);
+}
+.blocker-suggest {
+  right: 0;
+}
+.blocker-option-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.blocker-option-meta {
+  flex: none;
+  font-size: 12px;
+}
+.blocker-none {
+  margin: var(--space-1) 0 0;
+  font-size: 12px;
+}

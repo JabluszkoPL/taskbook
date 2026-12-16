@@ -10,6 +10,7 @@ import {
   describeRecurrence,
   type Attachment,
   type HistoryEvent,
+  type TaskRef,
   type Template,
 } from "@taskbook/core";
 import type { Store } from "@taskbook/store";
@@ -82,7 +83,15 @@ export function taskSummary(t: TaskView, l: Lookup) {
       ? { lastDone: t.previous.dueDate ?? t.previous.completedAt }
       : {}),
     ...(t.commentCount ? { comments: t.commentCount } : {}),
+    ...(t.openBlockers.length
+      ? { blocked: true, openBlockers: t.openBlockers.map(taskRef) }
+      : {}),
   };
+}
+
+/** Another task named from a task (a blocker, a task it blocks). */
+export function taskRef(r: TaskRef) {
+  return { id: r.id, title: r.title, status: r.status };
 }
 
 export function projectSummary(p: ProjectView) {

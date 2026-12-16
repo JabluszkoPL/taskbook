@@ -172,6 +172,15 @@ export interface AddPeopleRequest {
   handles?: string[];
 }
 
+/**
+ * `POST /api/tasks/:id/blockers`: the task is blocked by `blockedById`.
+ * Adding a link that exists changes nothing; a link to itself or one that
+ * closes a loop is refused.
+ */
+export interface AddBlockerRequest {
+  blockedById: ID;
+}
+
 export interface AddCommentRequest {
   text: string;
 }
@@ -205,6 +214,8 @@ export interface TaskListQuery {
   includeDone?: "true" | "false";
   /** A parent id, or `none` for top-level tasks only. */
   parent?: ID | "none";
+  /** `true` = only tasks with an open blocker, `false` = only without. */
+  blocked?: "true" | "false";
   sort?: TaskSort;
   limit?: string;
 }

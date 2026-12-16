@@ -53,6 +53,7 @@ import { useToast } from "../ui/Toast";
 import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { AttachmentsField } from "./AttachmentsField";
+import { BlockersSection } from "./BlockersField";
 import { DueBadge, previousDate, TaskCheck } from "./bits";
 import { DatePickModal } from "./DatePickModal";
 import { MentionTextarea } from "./MentionTextarea";
@@ -618,6 +619,8 @@ function TaskDetailView({
             />
           </Prop>
         </div>
+
+        <BlockersSection detail={detail} />
 
         <section className="panel-section" aria-labelledby={`${id}-notes-h`}>
           <h3 id={`${id}-notes-h`} className="panel-section-title">

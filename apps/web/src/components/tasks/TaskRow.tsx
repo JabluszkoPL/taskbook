@@ -28,6 +28,7 @@ import { Icon } from "../ui/Icon";
 import { Menu, type MenuItem } from "../ui/Menu";
 import {
   AttachmentChip,
+  BlockedChip,
   DraftChip,
   DueBadge,
   PeopleAvatars,
@@ -268,6 +269,7 @@ export function TaskRow({
         <span className="task-meta">
           {!task.waitingOn && <StatusBadge status={task.status} />}
           <WaitingChip task={task} />
+          <BlockedChip task={task} />
           {showProject && project && !project.isInbox && (
             <span
               className="task-project"

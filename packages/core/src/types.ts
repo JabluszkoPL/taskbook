@@ -127,6 +127,28 @@ export interface Task {
   completedAt: Instant | null;
 }
 
+/**
+ * "Task `taskId` is blocked by task `blockedById`": `taskId` waits for
+ * `blockedById`. Any two tasks (other projects, subtasks) may be linked,
+ * never a task to itself and never in a loop (see blockers.ts). A task is
+ * blocked while at least one of its blockers is open (not done or
+ * cancelled). A repeating task's next occurrence does not inherit its
+ * links; a link to a repeating blocker stays on the occurrence it was made
+ * with, so completing that occurrence resolves it.
+ */
+export interface BlockerLink {
+  taskId: ID;
+  blockedById: ID;
+  createdAt: Instant;
+}
+
+/** Another task named from a task: a blocker, a task it blocks. */
+export interface TaskRef {
+  id: ID;
+  title: string;
+  status: TaskStatus;
+}
+
 /* --------------------------------- people --------------------------------- */
 
 export interface Person {
@@ -225,6 +247,9 @@ export type HistoryKind =
   | "attachment_added"
   | "attachment_removed"
   | "attachment_changed"
+  | "blocker_added"
+  | "blocker_removed"
+  | "task_unblocked"
   | "comment_added"
   | "task_deleted"
   | "template_applied"

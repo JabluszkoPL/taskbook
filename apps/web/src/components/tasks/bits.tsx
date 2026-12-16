@@ -1,6 +1,6 @@
 /**
  * Small pieces every task surface shares: the done checkbox, the due label,
- * the repeat chip, the draft chip, the waiting-on chip, people avatars,
+ * the repeat chip, the draft chip, the waiting-on chip, the blocked chip, people avatars,
  * attachment chips and the status badge.
  */
 import { useEffect, useRef, useState, type MouseEvent } from "react";
@@ -8,6 +8,7 @@ import type { PreviousOccurrence, TaskView } from "@taskbook/contracts";
 import {
   attachmentHref,
   attachmentLabel,
+  blockedByText,
   describeRecurrence,
   isClosed,
   jiraStatusTone,
@@ -437,6 +438,27 @@ export function WaitingChip({
       {days !== null && (
         <span className="waiting-days">· {waitedText(days)}</span>
       )}
+    </span>
+  );
+}
+
+/**
+ * A "Blocked" chip on an open task's row or card while one of its blockers
+ * is open; the tooltip (and, for screen readers, the text) names them.
+ * Nothing when the task is not blocked or is itself closed.
+ */
+export function BlockedChip({
+  task,
+}: {
+  task: Pick<TaskView, "status" | "openBlockers">;
+}) {
+  if (!task.openBlockers.length || isClosed(task.status)) return null;
+  const text = blockedByText(task.openBlockers);
+  return (
+    <span className="blocked-chip" title={text}>
+      <Icon name="lock" size={11} />
+      <span aria-hidden="true">Blocked</span>
+      <span className="visually-hidden">{text}</span>
     </span>
   );
 }

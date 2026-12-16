@@ -199,7 +199,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_tasks",
     "List tasks",
-    "Tasks matching filters, by due date (undated last). Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links).",
+    "Tasks matching filters, by due date (undated last). Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; blocked tasks with their openBlockers).",
     obj({
       project: PROJECT,
       stage: STAGE,
@@ -213,6 +213,9 @@ const ENTRIES: ToolEntry[] = [
       overdue: bool("true = only overdue, false = no overdue."),
       text: str("Case-insensitive text in title or notes."),
       include_done: bool("Include done and cancelled tasks (default false)."),
+      blocked: bool(
+        "true = only tasks blocked by an open task, false = only tasks that are not.",
+      ),
       limit: int("Most tasks to return (default 50).", 1, 500),
     }),
     (ctx, args) => read.listTasks(ctx, args),
@@ -220,7 +223,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_task",
     "Get a task",
-    "One task in full: notes, draft, parent, subtasks, people, links (with attachment ids), comments and its history.",
+    "One task in full: notes, draft, parent, subtasks, people, links (with attachment ids), blockedBy and blocking (id, title, status), comments and its history.",
     obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
     (ctx, args) => read.getTask(ctx, args),
   ),
@@ -486,6 +489,43 @@ const ENTRIES: ToolEntry[] = [
     { destructive: true },
   ),
   writeTool(
+    "add_blocker",
+    "Mark a task blocked by another",
+    "Record that task waits for blocked_by: it shows as Blocked while blocked_by is open, and is unblocked when blocked_by is done or cancelled. Tasks may be in any projects, subtasks too. A task can't block itself and loops are refused; adding an existing link changes nothing. Returns the task with its blockedBy and blocking lists.",
+    obj(
+      {
+        task: str(
+          "The task that waits: id, short id (#3f9c2a71) or exact title.",
+        ),
+        in_project: IN_PROJECT,
+        blocked_by: str("The task it waits for: id, short id or exact title."),
+        blocked_by_project: str(
+          "Only look for blocked_by in this project (id or exact name).",
+        ),
+      },
+      ["task", "blocked_by"],
+    ),
+    (ctx, args) => write.addBlocker(ctx, args),
+    { idempotent: true },
+  ),
+  writeTool(
+    "remove_blocker",
+    "Remove a blocker",
+    "Take away a blocked-by link (both tasks stay). Returns the task with its blockedBy and blocking lists.",
+    obj(
+      {
+        task: str("The blocked task: id, short id or exact title."),
+        in_project: IN_PROJECT,
+        blocked_by: str("The blocker to remove: id, short id or exact title."),
+        blocked_by_project: str(
+          "Only look for blocked_by in this project (id or exact name).",
+        ),
+      },
+      ["task", "blocked_by"],
+    ),
+    (ctx, args) => write.removeBlocker(ctx, args),
+  ),
+  writeTool(
     "set_jira_status",
     "Set a Jira ticket's status",
     'Store a Jira ticket\'s current status (as Jira names it: "In Progress", "Code Review", "Done"...) on the links to it, shown as a badge on the task. Without task or project it updates every task and project that links the ticket. An empty status clears it. Take the status from Jira first; Taskbook\'s own Jira refresh (when set up) overwrites it at its next run. Setting the same status again only refreshes when it was checked.',
@@ -684,4 +724,5 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - Every change is recorded in the task's history as made by "mcp" and shows in the open window at once. There is no undo; prefer completing or cancelling over delete_task.
 - Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.
 - A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
+- A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
 - create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields.`;

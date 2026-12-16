@@ -39,6 +39,11 @@ export interface TaskFilter {
   includeDone?: boolean;
   /** A parent id; null = top-level tasks only. Absent = any. */
   parentId?: ID | null;
+  /**
+   * true = only tasks with an open blocker, false = only tasks without one.
+   * Needs the blocked task ids (see matchesFilter).
+   */
+  blocked?: boolean;
 }
 
 export function matchesFilter(
@@ -46,7 +51,14 @@ export function matchesFilter(
   peopleIds: readonly ID[],
   filter: TaskFilter,
   today: IsoDate,
+  /** Tasks with at least one open blocker, for `filter.blocked`. */
+  blockedIds: ReadonlySet<ID> = new Set(),
 ): boolean {
+  if (
+    filter.blocked !== undefined &&
+    blockedIds.has(task.id) !== filter.blocked
+  )
+    return false;
   if (filter.projectId !== undefined && task.projectId !== filter.projectId)
     return false;
   if (filter.stageId !== undefined && task.stageId !== filter.stageId)

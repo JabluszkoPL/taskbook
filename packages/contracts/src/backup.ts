@@ -8,6 +8,7 @@ import type { CompletionRecord } from "./views";
 import type {
   AchievementUnlock,
   Attachment,
+  BlockerLink,
   Comment,
   HistoryEvent,
   ID,
@@ -35,6 +36,11 @@ export interface BackupData {
   people: Person[];
   taskPeople: TaskPersonLink[];
   attachments: Attachment[];
+  /**
+   * "Blocked by" links. Absent in backups from before them; links to a task
+   * the backup lacks are dropped on restore.
+   */
+  taskBlockers?: BlockerLink[];
   comments: Comment[];
   history: HistoryEvent[];
   templates: Template[];
@@ -84,5 +90,7 @@ export function checkBackup(value: unknown): string | null {
     if (d[key] !== undefined && !Array.isArray(d[key]))
       return `Backup data.${key} must be a list.`;
   }
+  if (d.taskBlockers !== undefined && !Array.isArray(d.taskBlockers))
+    return "Backup data.taskBlockers must be a list.";
   return null;
 }

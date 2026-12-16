@@ -9,6 +9,7 @@ import {
   lookup,
   personSummary,
   projectSummary,
+  taskRef,
   taskSummary,
   templateDetail,
 } from "./format";
@@ -85,6 +86,7 @@ export interface ListTasksArgs {
   overdue?: boolean;
   text?: string;
   include_done?: boolean;
+  blocked?: boolean;
   limit?: number;
 }
 
@@ -111,6 +113,7 @@ export function listTasks(ctx: ToolContext, args: ListTasksArgs) {
       ...(args.due_after ? { dueAfter: args.due_after } : {}),
       ...(args.overdue !== undefined ? { overdue: args.overdue } : {}),
       ...(args.text ? { text: args.text } : {}),
+      ...(args.blocked !== undefined ? { blocked: args.blocked } : {}),
       includeDone: args.include_done ?? false,
     },
     "due",
@@ -142,6 +145,8 @@ export function getTask(
       handle: `@${p.handle}`,
     })),
     links: d.task.attachments.map(link),
+    blockedBy: d.blockedBy.map(taskRef),
+    blocking: d.blocking.map(taskRef),
     comments: d.comments.map((c) => ({
       at: c.createdAt,
       actor: c.actor,

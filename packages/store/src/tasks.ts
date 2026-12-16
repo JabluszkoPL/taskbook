@@ -7,7 +7,10 @@
  *  - Subtasks are one level deep and live in their parent's project and stage.
  *  - Moving a task to another project clears its stage unless one is given.
  *  - A due time needs a due date.
- *  - Completing a recurring task creates the next occurrence (once).
+ *  - Completing a recurring task creates the next occurrence (once), without
+ *    its blocker links.
+ *  - Closing a task records `task_unblocked` on the tasks it was the last
+ *    open blocker of (./blockers).
  *  - An open recurring task whose later dates also passed moves to the latest
  *    of them ({@link catchUpRecurring}), so only one reminder remains.
  *  - `@mentions` in title or notes link (and if new, create) people; the
@@ -63,6 +66,7 @@ import {
   type Task,
   type TaskStatus,
 } from "@taskbook/core";
+import { recordBlockersDeleted, recordUnblocked } from "./blockers";
 import { badRequest, notFound, type Tx } from "./context";
 import type { SqlValue } from "./driver";
 import { ensurePerson, linkMentions, linkPerson, unlinkPerson } from "./people";
@@ -639,6 +643,11 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
   if (waitingOn && after.waitingOn === waitingOn.id)
     linkPerson(tx, after, waitingOn);
 
+  // A blocker closing may leave the tasks it blocked free to go.
+  if (isClosed(after.status) && !isClosed(before.status))
+    recordUnblocked(tx, after);
+
+  // The next occurrence starts without blocker links (none are copied).
   if (after.status === "done" && before.status !== "done" && after.recurrence) {
     spawnNextOccurrence(tx, after);
   }
@@ -884,7 +893,11 @@ export function moveTask(tx: Tx, id: ID, req: MoveTaskRequest): Task {
 
 export function deleteTask(tx: Tx, id: ID): void {
   const task = requireTask(tx.db, id);
-  for (const t of [...subtasksOf(tx.db, id), task]) {
+  const going = [...subtasksOf(tx.db, id), task];
+  // Their blocker links go with them (ON DELETE CASCADE); say so on the
+  // tasks they blocked.
+  recordBlockersDeleted(tx, going);
+  for (const t of going) {
     tx.record({
       kind: "task_deleted",
       entity: "task",

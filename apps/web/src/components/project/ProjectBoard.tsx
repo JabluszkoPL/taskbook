@@ -15,6 +15,7 @@ import { useSelection } from "../../lib/selection";
 import { useTaskActions } from "../../lib/taskActions";
 import {
   AttachmentChip,
+  BlockedChip,
   DraftChip,
   DueBadge,
   PeopleAvatars,
@@ -288,6 +289,7 @@ function BoardCard({
       </div>
       <div className="board-card-meta">
         <DueBadge date={task.dueDate} time={task.dueTime} closed={closed} />
+        <BlockedChip task={task} />
         {task.status !== "todo" && !closed && !task.waitingOn && (
           <span className={`status-badge status-${task.status}`}>
             {STATUS_LABEL[task.status]}

@@ -226,6 +226,21 @@ UPDATE tasks SET waiting_since = updated_at WHERE status = 'waiting';
 CREATE INDEX idx_tasks_waiting_on ON tasks(waiting_on);
 `;
 
+/**
+ * "Blocked by" links between tasks: `task_id` waits for `blocked_by_id`.
+ * Either task going deletes the link. Loops are refused by the store.
+ */
+const V8 = `
+CREATE TABLE task_blockers (
+  task_id       TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  blocked_by_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  created_at    TEXT NOT NULL,
+  PRIMARY KEY (task_id, blocked_by_id),
+  CHECK (task_id <> blocked_by_id)
+);
+CREATE INDEX idx_task_blockers_blocked_by ON task_blockers(blocked_by_id);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -233,6 +248,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 4, name: "jira attachment status", up: V4 },
   { version: 5, name: "achievements", up: V5 },
   { version: 6, name: "waiting on a person", up: V6 },
+  { version: 8, name: "task blockers", up: V8 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

@@ -5,6 +5,9 @@
 import type { UpdateTaskRequest } from "@taskbook/contracts";
 import {
   detectAttachment,
+  idPrefix,
+  idStartsWith,
+  normName,
   type ID,
   type ProjectStatus,
   type Recurrence,
@@ -16,6 +19,7 @@ import {
   lookup,
   personSummary,
   projectSummary,
+  taskRef,
   taskSummary,
 } from "./format";
 import {
@@ -172,15 +176,24 @@ export function completeTask(
   const before = new Set(
     ctx.store.listTasks({ projectId: t.projectId }).map((x) => x.id),
   );
+  const waiting = ctx.store
+    .getTask(t.id)
+    .blocking.filter((b) => b.status !== "done" && b.status !== "cancelled");
   ctx.store.completeTask(t.id, ACTOR);
   const next = t.recurrence
     ? ctx.store
         .listTasks({ projectId: t.projectId })
         .find((x) => !before.has(x.id) && x.title === t.title)
     : undefined;
+  const unblocked = waiting
+    .map((b) => ctx.store.taskView(b.id))
+    .filter((v) => v.openBlockers.length === 0);
   return {
     completed: summary(ctx, t.id),
     ...(next ? { nextOccurrence: summary(ctx, next.id) } : {}),
+    ...(unblocked.length
+      ? { unblocked: unblocked.map((v) => ({ id: v.id, title: v.title })) }
+      : {}),
   };
 }
 
@@ -398,6 +411,74 @@ export function setJiraStatus(
           },
     ),
   };
+}
+
+/** The task's blockers and the tasks it blocks, after a change. */
+function blockerState(ctx: ToolContext, id: ID) {
+  const d = ctx.store.getTask(id);
+  return {
+    task: taskSummary(d.task, lookup(ctx.store)),
+    blockedBy: d.blockedBy.map(taskRef),
+    blocking: d.blocking.map(taskRef),
+  };
+}
+
+export function addBlocker(
+  ctx: ToolContext,
+  args: {
+    task: string;
+    in_project?: string;
+    blocked_by: string;
+    blocked_by_project?: string;
+  },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  const b = findTask(ctx.store, args.blocked_by, args.blocked_by_project);
+  const had = ctx.store.getTask(t.id).blockedBy.some((x) => x.id === b.id);
+  ctx.store.addBlocker(t.id, b.id, ACTOR);
+  return {
+    ...(had
+      ? { note: `"${t.title}" was already blocked by "${b.title}".` }
+      : {}),
+    ...blockerState(ctx, t.id),
+  };
+}
+
+export function removeBlocker(
+  ctx: ToolContext,
+  args: {
+    task: string;
+    in_project?: string;
+    blocked_by: string;
+    blocked_by_project?: string;
+  },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project, false);
+  const linked = ctx.store.getTask(t.id).blockedBy;
+  // Look among this task's own blockers first (closed ones count too), so a
+  // title shared with an unrelated task is not ambiguous.
+  const ref = args.blocked_by;
+  const prefix = idPrefix(ref);
+  const own = linked.filter(
+    (x) =>
+      x.id === ref ||
+      (prefix !== null && idStartsWith(x.id, prefix)) ||
+      normName(x.title) === normName(ref),
+  );
+  const b =
+    own.length === 1
+      ? own[0]
+      : findTask(ctx.store, ref, args.blocked_by_project, false);
+  if (!linked.some((x) => x.id === b.id))
+    throw new ToolError(
+      `"${t.title}" is not blocked by "${b.title}".${
+        linked.length
+          ? ` Its blockers: ${linked.map((x) => `${x.id} ("${x.title}")`).join(", ")}.`
+          : " It has no blockers."
+      }`,
+    );
+  ctx.store.removeBlocker(t.id, b.id, ACTOR);
+  return blockerState(ctx, t.id);
 }
 
 export function addComment(

@@ -4,6 +4,7 @@
  * made as actor `user` (imports as `import`).
  */
 import type {
+  AddBlockerRequest,
   AddCommentRequest,
   AttachmentInput,
   SetJiraTokenRequest,
@@ -145,6 +146,8 @@ export function taskFilterFromQuery(q: URLSearchParams): {
   if (text) filter.text = text;
   const includeDone = qBool(q, "includeDone");
   if (includeDone !== undefined) filter.includeDone = includeDone;
+  const blocked = qBool(q, "blocked");
+  if (blocked !== undefined) filter.blocked = blocked;
   const sort = (qStr(q, "sort") ?? "due") as TaskSort;
   if (!TASK_SORTS.includes(sort))
     throw badRequest(`sort must be one of: ${TASK_SORTS.join(", ")}.`);
@@ -293,6 +296,12 @@ export function buildApi(deps: ApiDeps): Router {
   );
   r.post("/api/tasks/:id/attachments", (c) =>
     created(store.addTaskAttachment(c.params.id, body<AttachmentInput>(c))),
+  );
+  r.post("/api/tasks/:id/blockers", (c) =>
+    store.addBlocker(c.params.id, body<AddBlockerRequest>(c).blockedById),
+  );
+  r.delete("/api/tasks/:id/blockers/:blockerId", (c) =>
+    store.removeBlocker(c.params.id, c.params.blockerId),
   );
   r.post("/api/tasks/:id/comments", (c) =>
     created(store.addComment(c.params.id, body<AddCommentRequest>(c).text)),
