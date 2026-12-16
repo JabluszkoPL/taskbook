@@ -48,8 +48,3 @@ function copyWithCommand(text: string): boolean {
   active?.focus({ preventScroll: true });
   return ok;
 }
-
-/** A draft on one line (whitespace collapsed) for a chip; CSS cuts it short. */
-export function draftPreview(draft: string): string {
-  return draft.replace(/\s+/g, " ").trim();
-}

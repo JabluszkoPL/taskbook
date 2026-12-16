@@ -392,9 +392,8 @@
 .draft-chip {
   display: inline-flex;
   align-items: center;
+  flex: none;
   gap: 4px;
-  max-width: 260px;
-  min-width: 0;
   padding: 1px 7px;
   border-radius: var(--radius-pill);
   border: 1px dashed var(--chip-on-border);
@@ -420,12 +419,6 @@
   border-style: solid;
   background: var(--ok-bg);
   color: var(--ok);
-}
-.draft-chip-text {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .task-row.closed .draft-chip {
   background: var(--hover-soft);

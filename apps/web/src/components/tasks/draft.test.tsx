@@ -1,7 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderApp } from "../../test/render";
 import { detail, task, TODAY } from "../../test/fixtures";
-import { draftPreview } from "../../lib/clipboard";
 
 const DRAFT = "\n  Hi Jess,\nthe build is on staging.";
 const T = task({
@@ -32,17 +31,13 @@ function today() {
 }
 
 describe("task drafts", () => {
-  it("previews the draft on one line", () => {
-    expect(draftPreview(DRAFT)).toBe("Hi Jess, the build is on staging.");
-    expect(draftPreview(" \n ")).toBe("");
-  });
-
   it("shows a copy chip on the row that copies the whole draft", async () => {
     const { user } = today();
     const chip = await screen.findByRole("button", {
       name: 'Copy draft of "Answer Jess"',
     });
-    expect(chip).toHaveTextContent("Hi Jess,");
+    expect(chip).toHaveTextContent(/^Draft$/);
+    expect(chip.title).toContain("Hi Jess,");
     expect(
       screen.queryByRole("button", { name: /Copy draft of "Nothing/ }),
     ).toBeNull();

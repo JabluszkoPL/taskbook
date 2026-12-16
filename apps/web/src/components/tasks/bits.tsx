@@ -19,7 +19,7 @@ import {
   type TaskStatus,
 } from "@taskbook/core";
 import { useAppData } from "../../lib/appData";
-import { draftPreview, useCopyText } from "../../lib/clipboard";
+import { useCopyText } from "../../lib/clipboard";
 import { dueText, dueTone, shortDate, STATUS_LABEL } from "../../lib/format";
 import { Avatar } from "../ui/IconTile";
 import { Icon, type IconName } from "../ui/Icon";
@@ -282,8 +282,9 @@ export const STATUS_ICON: Record<TaskStatus, IconName> = {
 };
 
 /**
- * A task's prepared draft on its row or card, on one line; one click
- * copies the whole text. Nothing when the task has no draft.
+ * A "Draft" chip on a task's row or card when it has a prepared draft; one
+ * click copies the whole text, which the tooltip shows. Nothing when the
+ * task has no draft.
  */
 export function DraftChip({
   task,
@@ -297,8 +298,7 @@ export function DraftChip({
     const t = setTimeout(() => setCopied(false), 1500);
     return () => clearTimeout(t);
   }, [copied]);
-  const preview = draftPreview(task.draft);
-  if (!preview) return null;
+  if (!task.draft.trim()) return null;
   return (
     <button
       type="button"
@@ -314,7 +314,7 @@ export function DraftChip({
       onDoubleClick={(e) => e.stopPropagation()}
     >
       <Icon name={copied ? "check" : "copy"} size={12} />
-      <span className="draft-chip-text">{preview}</span>
+      <span>Draft</span>
     </button>
   );
 }
