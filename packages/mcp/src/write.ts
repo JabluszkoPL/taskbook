@@ -46,15 +46,19 @@ function summary(ctx: ToolContext, id: ID) {
 }
 
 const SIMILAR_WARNING =
-  "Open tasks like this already exist: check it is not a duplicate (delete_task removes one).";
+  "Open tasks like this already exist: it may be a duplicate. Tell the user, and ask before deleting either.";
+
+/** A done or cancelled task is no new work: no duplicate warning for it. */
+const isOpen = (t: { status: string }) =>
+  t.status !== "done" && t.status !== "cancelled";
 
 /** Open tasks like the ones just created (never themselves), one list per task. */
-function similarAfterCreate(ctx: ToolContext, ids: ID[]) {
-  const views = ids.map((id) => ctx.store.taskView(id));
+function similarAfterCreate(ctx: ToolContext, id: ID) {
+  const view = ctx.store.taskView(id);
+  if (!isOpen(view)) return [];
   const l = lookup(ctx.store);
-  return ctx.store
-    .similarToNew(views, undefined, ids)
-    .map((i) => i.similar.map((s) => similarSummary(s, l)));
+  const [item] = ctx.store.similarToNew([view], undefined, [id]);
+  return (item?.similar ?? []).map((s) => similarSummary(s, l));
 }
 
 /** `repeat_text` read as a rule; one of `repeat` and `repeat_text` only. */
@@ -183,7 +187,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
       ACTOR,
     ).id;
   }
-  const [similar = []] = similarAfterCreate(ctx, [id]);
+  const similar = similarAfterCreate(ctx, id);
   return {
     created: summary(ctx, id),
     ...(parsed ? { parsed } : {}),
@@ -246,6 +250,7 @@ export function createTasks(ctx: ToolContext, args: CreateTasksArgs) {
   const l = lookup(ctx.store);
   const similar = ctx.store.similarToNew(res.tasks, undefined, ids);
   const warnings = similar.flatMap((item, n) => {
+    if (!isOpen(res.tasks![n]!)) return [];
     const fields = similarFields(item, (s) => similarSummary(s, l));
     return Object.keys(fields).length
       ? [{ row: n + 1, title: res.tasks![n]!.title, ...fields }]
@@ -254,7 +259,9 @@ export function createTasks(ctx: ToolContext, args: CreateTasksArgs) {
   return {
     count: res.tasks.length,
     created: res.tasks.map((t) => summary(ctx, t.id)),
-    ...(warnings.length ? { warning: SIMILAR_WARNING, similar: warnings } : {}),
+    ...(warnings.length
+      ? { warning: SIMILAR_WARNING, possible_duplicates: warnings }
+      : {}),
   };
 }
 

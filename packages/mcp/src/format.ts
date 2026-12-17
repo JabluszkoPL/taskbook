@@ -102,6 +102,7 @@ export function similarSummary(t: SimilarTask, l: Lookup) {
     title: t.title,
     project: l.project(t.projectId)?.name ?? t.projectId,
     due: t.dueTime ? `${t.dueDate} ${t.dueTime}` : t.dueDate,
+    ...(t.repeats ? { repeats: true } : {}),
     because:
       t.reason === "jira"
         ? "same Jira ticket"

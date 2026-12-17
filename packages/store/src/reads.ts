@@ -24,6 +24,7 @@ import {
   countBlueprints,
   currentStageId,
   isIsoDate,
+  jiraProjectOf,
   matchesFilter,
   normName,
   sortTasks,
@@ -316,6 +317,8 @@ export interface OpenTaskForDuplicates {
   parentId: ID | null;
   dueDate: IsoDate;
   dueTime: string | null;
+  /** An open occurrence of a repeating series. */
+  repeats: boolean;
   links: Pick<Attachment, "kind" | "url" | "key">[];
 }
 
@@ -330,7 +333,8 @@ export function openTasksForDuplicates(
 ): OpenTaskForDuplicates[] {
   const rows = db.all<Row>(
     `SELECT t.id, t.title, t.status, t.project_id, t.parent_id, t.due_date,
-            t.due_time, a.kind AS a_kind, a.url AS a_url, a.key AS a_key
+            t.due_time, t.recurrence IS NOT NULL AS repeats,
+            a.kind AS a_kind, a.url AS a_url, a.key AS a_key
        FROM tasks t
        LEFT JOIN attachments a ON a.task_id = t.id
       WHERE t.status IN ${OPEN}
@@ -350,6 +354,7 @@ export function openTasksForDuplicates(
         parentId: r.parent_id == null ? null : String(r.parent_id),
         dueDate: String(r.due_date ?? ""),
         dueTime: r.due_time == null ? null : String(r.due_time),
+        repeats: Boolean(Number(r.repeats)),
         links: [],
       };
       byId.set(id, t);
@@ -361,6 +366,21 @@ export function openTasksForDuplicates(
         url: String(r.a_url ?? ""),
         key: String(r.a_key ?? ""),
       });
+  }
+  return out;
+}
+
+/**
+ * The Jira projects (`ABC` of `ABC-12`) any stored Jira link uses, on any
+ * task or project, open or not: a key of one of them written in a title is
+ * read as that ticket by duplicate warnings.
+ */
+export function jiraProjects(db: SqliteDriver): Set<string> {
+  const out = new Set<string>();
+  for (const r of db.all<Row>(
+    "SELECT DISTINCT key FROM attachments WHERE kind = 'jira' AND key <> ''",
+  )) {
+    out.add(jiraProjectOf(String(r.key).toUpperCase()));
   }
   return out;
 }

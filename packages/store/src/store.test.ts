@@ -1837,6 +1837,22 @@ describe("similar tasks", () => {
       ])[0]!.similar,
     ).toEqual([]);
     expect(store.similarToNew([])).toEqual([]);
+
+    // A key-shaped word in two titles is a ticket only for a Jira project
+    // a stored link uses (ABC here, from the link above).
+    const utf = store.createTask({ title: "Fix UTF-8 encoding in export" });
+    const deploy = store.createTask({
+      title: "Deploy ABC-77",
+      recurrence: { kind: "weekly", weekdays: [1] },
+    });
+    const [noKey, known] = store.similarToNew([
+      { title: "Check UTF-8 in emails" },
+      { title: "Verify ABC-77 on staging" },
+    ]);
+    expect(noKey!.similar.map((x) => x.id)).not.toContain(utf.id);
+    expect(known!.similar).toMatchObject([
+      { id: deploy.id, reason: "jira", repeats: true },
+    ]);
     expect(() =>
       store.similarTasks({ items: [{ title: 1 }] } as never),
     ).toThrow(StoreError);

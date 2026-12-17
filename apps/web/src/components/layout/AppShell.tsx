@@ -35,6 +35,9 @@ import { TitleBar } from "./TitleBar";
  */
 export function AppShell() {
   const [quickOpen, setQuickOpen] = useState(false);
+  // The dialog's text outlives it: opening a duplicate warning's task
+  // closes the dialog, and the next quick add brings the text back.
+  const [quickDraft, setQuickDraft] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const { taskId, openTask, closeTask } = useTaskPanel();
   const selection = useSelection();
@@ -206,6 +209,8 @@ export function AppShell() {
           onAdded={() => setQuickOpen(false)}
           onCancel={() => setQuickOpen(false)}
           onOpenTask={() => setQuickOpen(false)}
+          draft={quickDraft}
+          onDraftChange={setQuickDraft}
         />
       </Modal>
       <CommandPalette

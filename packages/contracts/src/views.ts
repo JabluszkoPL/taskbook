@@ -36,6 +36,8 @@ export interface SimilarTask extends TaskRef {
   parentId: ID | null;
   dueDate: IsoDate;
   dueTime: ClockTime | null;
+  /** An open occurrence of a repeating series. */
+  repeats: boolean;
   /** Why: a shared Jira key, a shared link, or a similar title. */
   reason: SimilarReason;
 }

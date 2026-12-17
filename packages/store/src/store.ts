@@ -784,13 +784,24 @@ export class Store {
       duplicateProbe(t.title, t.attachments ?? []),
     );
     const skip = new Set(excludeIds);
-    const candidates = reads
-      .openTasksForDuplicates(this.db)
-      .filter((t) => !skip.has(t.id))
-      .map((t) => ({ item: t, probe: this.probeOf(t.title, t.links) }));
-    const within = similarWithin(probes);
+    const options = { jiraProjects: reads.jiraProjects(this.db) };
+    // Probes of the open tasks, reused from the last call: the cache holds
+    // exactly the open set (a new generation each call).
+    const previous = this.probes;
+    const next = new Map<string, DuplicateProbe>();
+    const candidates = reads.openTasksForDuplicates(this.db).flatMap((t) => {
+      const key = JSON.stringify([
+        t.title,
+        t.links.map((l) => [l.kind, l.url, l.key]),
+      ]);
+      const probe = previous.get(key) ?? duplicateProbe(t.title, t.links);
+      next.set(key, probe);
+      return skip.has(t.id) ? [] : [{ item: t, probe }];
+    });
+    this.probes = next;
+    const within = similarWithin(probes, options);
     return probes.map((p, i) => ({
-      similar: findSimilar(p, candidates, limit).map(
+      similar: findSimilar(p, candidates, limit, options).map(
         ({ item, reason }): SimilarTask => ({
           id: item.id,
           title: item.title,
@@ -799,6 +810,7 @@ export class Store {
           parentId: item.parentId,
           dueDate: item.dueDate,
           dueTime: item.dueTime,
+          repeats: item.repeats,
           reason,
         }),
       ),
@@ -806,25 +818,8 @@ export class Store {
     }));
   }
 
-  /** Probes of open tasks, kept between calls (quick add asks as you type). */
-  private readonly probes = new Map<string, DuplicateProbe>();
-
-  private probeOf(
-    title: string,
-    links: readonly Pick<AttachmentData, "kind" | "url" | "key">[],
-  ): DuplicateProbe {
-    const key = JSON.stringify([
-      title,
-      links.map((l) => [l.kind, l.url, l.key]),
-    ]);
-    let probe = this.probes.get(key);
-    if (!probe) {
-      if (this.probes.size >= 20_000) this.probes.clear();
-      probe = duplicateProbe(title, links);
-      this.probes.set(key, probe);
-    }
-    return probe;
-  }
+  /** Probes of open tasks by title and links, kept between calls (quick add asks as you type). */
+  private probes = new Map<string, DuplicateProbe>();
 
   /** What the quick-add parser needs, read from the database. */
   private quickAddContext(defaultProjectId?: ID): QuickAddContext {

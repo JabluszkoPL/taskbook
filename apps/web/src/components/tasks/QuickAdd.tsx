@@ -44,6 +44,12 @@ interface QuickAddProps {
   onCancel?: () => void;
   /** After a duplicate warning's task was opened in the panel (e.g. to close a dialog). */
   onOpenTask?: (id: ID) => void;
+  /**
+   * The text, when the caller keeps it (a draft that outlives this field:
+   * the dialog's, a subtask list's); with `onDraftChange`. Default: own state.
+   */
+  draft?: string;
+  onDraftChange?: (line: string) => void;
   className?: string;
   label?: string;
 }
@@ -80,6 +86,8 @@ export function QuickAdd({
   onAdded,
   onCancel,
   onOpenTask,
+  draft,
+  onDraftChange,
   className,
   label = "Quick add a task",
 }: QuickAddProps) {
@@ -88,7 +96,13 @@ export function QuickAdd({
   const { openTask } = useTaskPanel();
   const previewId = useId();
   const projectFieldId = useId();
-  const [line, setLine] = useState("");
+  const similarId = useId();
+  const [ownLine, setOwnLine] = useState("");
+  const line = draft ?? ownLine;
+  const setLine = (next: string) => {
+    if (draft === undefined) setOwnLine(next);
+    onDraftChange?.(next);
+  };
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const subtask = parentId !== null;
@@ -158,6 +172,13 @@ export function QuickAdd({
         : [],
     [rows, tooMany],
   );
+  const rowWarnings = (rows ?? []).map((_, i) => ({
+    similar: queries?.[i] ? similarTo(queries[i]) : [],
+    sameAsLines: (sameAs[i] ?? []).map((j) => j + 1),
+  }));
+  const flagged = rowWarnings.filter(
+    (w) => w.similar.length > 0 || w.sameAsLines.length > 0,
+  ).length;
   const openMatch = (id: ID) => {
     openTask(id);
     onOpenTask?.(id);
@@ -284,7 +305,9 @@ export function QuickAdd({
           rows={1}
           aria-label={label}
           aria-busy={busy || undefined}
-          aria-describedby={parsed || rows ? previewId : undefined}
+          aria-describedby={
+            parsed ? `${previewId} ${similarId}` : rows ? previewId : undefined
+          }
           placeholder={placeholder}
           value={line}
           autoFocus={autoFocus}
@@ -329,12 +352,19 @@ export function QuickAdd({
         </div>
       )}
       {parsed && queries?.[0] && (
-        <SimilarNotice similar={similarTo(queries[0])} onOpen={openMatch} />
+        <div id={similarId} role="status">
+          <SimilarNotice similar={similarTo(queries[0])} onOpen={openMatch} />
+        </div>
       )}
       {rows && rows.length > 0 && (
         <div className="quick-batch" id={previewId}>
           <div className="quick-batch-head">
-            <strong aria-live="polite">{plural(rows.length, "task")}</strong>
+            <span className="quick-batch-count">
+              <strong aria-live="polite">{plural(rows.length, "task")}</strong>
+              <span role="status" className="quick-batch-flagged">
+                {flagged > 0 && ` · ${plural(flagged, "possible duplicate")}`}
+              </span>
+            </span>
             {!subtask && (
               <label className="quick-batch-project" htmlFor={projectFieldId}>
                 Project for lines without <code>#project</code>
@@ -364,8 +394,7 @@ export function QuickAdd({
           )}
           <ul className="quick-batch-rows" aria-label="Tasks to add">
             {rows.map((r, i) => {
-              const similar = queries?.[i] ? similarTo(queries[i]) : [];
-              const sameAsLines = (sameAs[i] ?? []).map((j) => j + 1);
+              const { similar, sameAsLines } = rowWarnings[i]!;
               return (
                 <QuickAddBatchRow
                   key={r.index}

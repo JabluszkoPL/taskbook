@@ -172,6 +172,7 @@ export function SimilarNotice({
               {project ? projectLabel(project) : "Unknown project"}
               {" - "}
               {dueText(t.dueDate, t.dueTime, app.today)}
+              {t.repeats && " (repeats)"}
             </button>
           </li>
         );

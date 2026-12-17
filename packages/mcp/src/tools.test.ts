@@ -358,6 +358,10 @@ describe("write tools", () => {
     ]);
     // Never itself, and not a done task.
     expect(run("create_task", { title: "Pay rent" }).similar).toBeUndefined();
+    // A task created closed is no new work: no warning.
+    expect(
+      run("create_task", { title: "Send deck", status: "done" }).warning,
+    ).toBeUndefined();
     expect(
       run("create_task", { title: "Anything", links: ["ABC-7"] }).similar,
     ).toMatchObject([{ id: ticket.id, because: "same Jira ticket" }]);
@@ -374,7 +378,7 @@ describe("write tools", () => {
     });
     expect(batch.count).toBe(3);
     expect(batch.warning).toMatch(/duplicate/);
-    expect(batch.similar).toEqual([
+    expect(batch.possible_duplicates).toEqual([
       {
         row: 2,
         title: "Look at ABC-7",

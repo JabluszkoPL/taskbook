@@ -231,22 +231,36 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   in a subtask list `#project` and `/stage` are not read.
   **Duplicate warning** (core `similar.ts`): once typing pauses (250 ms),
   quick add asks the host (`POST /api/tasks/similar`, one request for the
-  line or for every batch row) for open tasks (not done or cancelled) that
-  look like the same work, and shows up to 3 under the preview or the row:
-  "Similar open task: <title> - <project> - <due>". A task matches when it
-  shares a Jira key (a Jira link, or a bare `ABC-123` in its title), shares
-  a link (URL or Slack message; scheme and host case and a trailing `/`
-  ignored; Slack channels do not count), or has a similar title: both
-  titles folded (case, diacritics), with URLs, `@mentions`, `#tags`,
-  `/stage` words, dates, times and punctuation removed, then compared as
-  word sets: Dice coefficient >= 0.8, or every word of the shorter one (3
-  words or more) in the other. A Jira key stays one word, so `ABC-12` and
-  `ABC-13` differ. Strongest first: Jira key, link, then title score. In a
-  batch a row that repeats an earlier row also says "Same as line 2".
-  Clicking a match opens it in the task panel (and closes the quick-add
-  dialog); the warning never blocks adding: Enter still adds. A failed check
-  shows nothing. MCP `create_task` / `create_tasks` return the same matches
-  as a warning.
+  line, or for the batch rows not asked about yet) for open tasks (not done
+  or cancelled) that look like the same work, and shows up to 3 under the
+  preview or the row: "Similar open task: <title> - <project> - <due>",
+  "(repeats)" after an occurrence of a repeating series. A task matches
+  when it shares a Jira key (a Jira link on both, or a link on one and the
+  key in the other's title; a key in both titles only when its project,
+  `ABC` of `ABC-12`, is one a stored Jira link uses, so `UTF-8` or
+  `COVID-19` is just a word), shares a link (URL or Slack message; scheme
+  and host case and a trailing `/` ignored; Slack channels do not count),
+  or has a similar title: both titles folded (case, diacritics), with URLs,
+  `@mentions`, `#tags`, `/stage` words, times and punctuation removed (a
+  stored title keeps its dates: "Monday standup" is not "Tuesday standup";
+  the typed line's date is already read out), then compared as word sets
+  without small words (`the`, `a`, `to`, `for`, `about`, `of`, `in`, `on`,
+  `at`, `and`, `with`; `i`, `w`, `z`, `na`, `do`, `o`, `za`, `dla`, `się`;
+  all words when only those are left): Dice coefficient >= 0.8, or every
+  word of the shorter one (3 words or more) in the other; never when the
+  only words that differ are numbers ("Read chapter 5" / "Read chapter
+  6"). A Jira key stays one word, so `ABC-12` and `ABC-13` differ.
+  Strongest first: Jira key, link, then title score. In a batch a row that
+  repeats an earlier row also says "Same as line 2", and the header counts
+  the possible duplicates. The warning is a status the field is described
+  by (screen readers hear it). It is asked again when tasks change (one is
+  completed, say); an answer that arrives after the text changed is
+  dropped. Clicking a match opens it in the task panel; in the quick-add
+  dialog that closes the dialog but keeps its text, which the next quick
+  add brings back (a subtask list keeps its text per parent the same way).
+  The warning never blocks adding: Enter still adds. A failed check shows
+  nothing. MCP `create_task` / `create_tasks` return the same matches as a
+  warning.
 - **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
   then Today, then the next 7 days, then Waiting grouped by the person waited
   on, nobody named last; rows show "Waiting on Maya · 3d"; a waiting task
@@ -435,8 +449,9 @@ and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
 line), `create_tasks` (up to 100 quick-add lines in one transaction); both
-add a `warning` and the `similar` open tasks (see "Duplicate warning") when
-a created task may be a duplicate, `create_tasks` also `same_as_rows`,
+add a `warning` (see "Duplicate warning") when a created open task may be
+a duplicate: `create_task` its `similar` open tasks, `create_tasks` its
+`possible_duplicates` rows (with `similar` and `same_as_rows`),
 `update_task` (also `waiting_on`: a person, or null / `""` to clear),
 `complete_task`, `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task`,
