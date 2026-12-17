@@ -29,6 +29,7 @@ interface CommandPaletteProps {
 const VIEWS: { label: string; to: string; icon: IconName }[] = [
   { label: "Today", to: "/", icon: "sun" },
   { label: "Upcoming", to: "/upcoming", icon: "calendar" },
+  { label: "Someday", to: "/someday", icon: "cloud" },
   { label: "All tasks", to: "/tasks", icon: "list" },
   { label: "Projects", to: "/projects", icon: "folder" },
   { label: "Timeline", to: "/timeline", icon: "timeline" },

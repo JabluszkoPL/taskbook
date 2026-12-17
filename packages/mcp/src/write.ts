@@ -56,6 +56,8 @@ export interface CreateTaskArgs {
   people?: string[];
   links?: string[];
   repeat?: Recurrence;
+  /** Park it in Someday. */
+  someday?: boolean;
 }
 
 export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
@@ -95,6 +97,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         ...(args.time ? { dueTime: args.time } : {}),
         ...(args.reminder ? { reminderAt: args.reminder } : {}),
         ...(args.repeat ? { recurrence: args.repeat } : {}),
+        ...(args.someday !== undefined ? { someday: args.someday } : {}),
         ...(args.people?.length ? { handles: args.people } : {}),
         ...(args.links?.length
           ? { attachments: args.links.map((text) => ({ text })) }
@@ -117,6 +120,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         dueTime: args.time ?? null,
         reminderAt: args.reminder ?? null,
         recurrence: args.repeat ?? null,
+        ...(args.someday !== undefined ? { someday: args.someday } : {}),
         handles: args.people,
         attachments: (args.links ?? []).map((text) => ({ text })),
       },
@@ -139,6 +143,8 @@ export interface UpdateTaskArgs {
   repeat?: Recurrence;
   /** A person (id, @handle, name); null or "" clears it. */
   waiting_on?: string | null;
+  /** true parks it in Someday, false brings it back (see `due`). */
+  someday?: boolean;
   /** No "due": every task keeps a due date. */
   clear?: ("time" | "reminder" | "repeat" | "notes" | "draft" | "waiting_on")[];
 }
@@ -154,6 +160,7 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
   if (args.time !== undefined) patch.dueTime = args.time;
   if (args.reminder !== undefined) patch.reminderAt = args.reminder;
   if (args.repeat !== undefined) patch.recurrence = args.repeat;
+  if (args.someday !== undefined) patch.someday = args.someday;
   if (args.waiting_on !== undefined)
     patch.waitingOn =
       args.waiting_on === null || !args.waiting_on.trim()

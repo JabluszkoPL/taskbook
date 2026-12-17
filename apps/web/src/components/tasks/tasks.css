@@ -71,6 +71,10 @@
   background: var(--info-badge-bg);
   color: var(--info-badge-text);
 }
+.token-someday {
+  background: var(--hover-soft);
+  color: var(--text);
+}
 .token-implied {
   opacity: 0.75;
 }
@@ -355,6 +359,17 @@
 }
 .due-soon {
   color: var(--text);
+}
+/* A task parked in Someday: not due, so no date tone. */
+.due-someday {
+  color: var(--muted);
+  font-style: italic;
+}
+.someday-note {
+  align-self: center;
+  font-size: 12px;
+  padding-left: 8px;
+  margin-right: 4px;
 }
 .status-badge {
   font-size: 11px;

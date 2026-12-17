@@ -4,7 +4,7 @@
  * menu-bar item says, which URL quick add opens, and where the window goes
  * when it is restored. main.ts only carries these out.
  */
-import type { Notification } from "@taskbook/core";
+import { notificationPath, type Notification } from "@taskbook/core";
 
 /* ------------------------------ open at login ----------------------------- */
 
@@ -57,17 +57,21 @@ export function loginItemOnChange(
 
 export type NotificationClick =
   | { kind: "task"; taskId: string; markRead: string }
+  /** A view of the app, like `/someday` (the monthly Someday review). */
+  | { kind: "view"; path: string; markRead: string }
   | { kind: "window"; markRead: string };
 
 /**
  * A click marks the notification read; a task's notification opens the task,
- * a digest just brings the window up.
+ * the Someday review opens Someday, a digest just brings the window up.
  */
 export function notificationClick(
-  n: Pick<Notification, "id" | "taskId">,
+  n: Pick<Notification, "id" | "taskId" | "kind">,
 ): NotificationClick {
-  return n.taskId
-    ? { kind: "task", taskId: n.taskId, markRead: n.id }
+  if (n.taskId) return { kind: "task", taskId: n.taskId, markRead: n.id };
+  const path = notificationPath(n);
+  return path
+    ? { kind: "view", path, markRead: n.id }
     : { kind: "window", markRead: n.id };
 }
 
@@ -90,6 +94,20 @@ export function planOpenTask(
 ): OpenTaskPlan {
   if (phase === "ready") return { kind: "event" };
   return { kind: "load", url: taskUrl(base, taskId), create: phase === "none" };
+}
+
+/** What `onOpenView` must do, given the window's state (as for a task). */
+export function planOpenView(
+  phase: WindowPhase,
+  base: string,
+  path: string,
+): OpenTaskPlan {
+  if (phase === "ready") return { kind: "event" };
+  return {
+    kind: "load",
+    url: new URL(path, base).toString(),
+    create: phase === "none",
+  };
 }
 
 /** The app's root with the task panel open. */

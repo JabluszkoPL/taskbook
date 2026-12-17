@@ -28,6 +28,8 @@ function kindIcon(kind: HistoryKind): IconName {
   if (kind === "task_completed") return "checkCircle";
   if (kind === "task_reopened") return "refresh";
   if (kind === "due_changed" || kind === "reminder_changed") return "calendar";
+  if (kind === "moved_to_someday") return "cloud";
+  if (kind === "task_scheduled") return "calendar";
   if (kind === "comment_added") return "message";
   if (kind.startsWith("blocker") || kind === "task_unblocked") return "lock";
   if (kind === "talking_point_deleted") return "trash";

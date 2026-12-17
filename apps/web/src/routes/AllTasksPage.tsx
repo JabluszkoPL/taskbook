@@ -35,6 +35,7 @@ const FILTER_KEYS = [
   "includeDone",
   "sort",
   "subtasks",
+  "someday",
 ];
 
 /** Every task, filtered by project, person, status, due and text; sorted. */
@@ -63,6 +64,10 @@ export function AllTasksPage() {
     includeDone: get("includeDone") === "true" ? "true" : undefined,
     sort: (get("sort") as TaskSort) || "due",
     parent: get("subtasks") === "true" ? undefined : "none",
+    someday:
+      get("someday") === "true" || get("someday") === "false"
+        ? (get("someday") as "true" | "false")
+        : undefined,
     limit: String(LIMIT),
   };
   const key = JSON.stringify(query);
@@ -143,6 +148,15 @@ export function AllTasksPage() {
               {p.name}
             </option>
           ))}
+        </select>
+        <select
+          aria-label="Someday"
+          value={get("someday")}
+          onChange={(e) => set("someday", e.target.value)}
+        >
+          <option value="">With Someday</option>
+          <option value="false">Without Someday</option>
+          <option value="true">Only Someday</option>
         </select>
         <select
           aria-label="Sort"

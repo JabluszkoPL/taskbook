@@ -349,7 +349,7 @@ function NotificationsSection() {
     void act.run(api.patchSettings({ notifications: p }));
 
   const sw = (
-    key: "due" | "reminder" | "digest" | "quietWeekends",
+    key: "due" | "reminder" | "digest" | "quietWeekends" | "somedayReview",
     label: string,
     hint: string,
   ) => (
@@ -387,7 +387,8 @@ function NotificationsSection() {
             id={`${id}-time`}
             type="time"
             value={n.digestTime}
-            disabled={!n.digest}
+            // The Someday review goes out at the digest time too.
+            disabled={!n.digest && !n.somedayReview}
             validate={(v) => (v ? null : "The digest needs a time.")}
             onCommit={(digestTime) => patch({ digestTime })}
           />
@@ -396,6 +397,11 @@ function NotificationsSection() {
           "quietWeekends",
           "Quiet weekends",
           "No due notifications on Saturdays and Sundays.",
+        )}
+        {sw(
+          "somedayReview",
+          "Someday review",
+          "On the first Monday of each month at the digest time: how many tasks wait in Someday (nothing when it is empty).",
         )}
       </SettingsGroup>
       {!hostBridge() && (

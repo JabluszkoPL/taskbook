@@ -141,7 +141,8 @@ export function applySettingsPatch(
             k === "due" ||
             k === "reminder" ||
             k === "digest" ||
-            k === "quietWeekends"
+            k === "quietWeekends" ||
+            k === "somedayReview"
           ) {
             next.notifications[k] = bool(v, `notifications.${k}`);
           } else {

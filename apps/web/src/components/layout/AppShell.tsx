@@ -3,8 +3,10 @@ import {
   Outlet,
   useLocation,
   useMatch,
+  useNavigate,
   useSearchParams,
 } from "react-router-dom";
+import { notificationPath } from "@taskbook/core";
 import { api } from "../../lib/api";
 import { dialogOpen, isEditable } from "../../lib/dom";
 import { QUICK_ADD_EVENT } from "../../lib/hostBridge";
@@ -30,8 +32,8 @@ import { TitleBar } from "./TitleBar";
 /**
  * The frame around every page: sidebar, the routed page, the task panel,
  * the bulk bar, the quick-add dialog, the command palette and the milestone
- * celebration. Also where the live connection, `open_task`, browser
- * notifications and the global keyboard shortcuts are wired.
+ * celebration. Also where the live connection, `open_task` / `open_view`,
+ * browser notifications and the global keyboard shortcuts are wired.
  */
 export function AppShell() {
   const [quickOpen, setQuickOpen] = useState(false);
@@ -42,11 +44,28 @@ export function AppShell() {
   const { pathname } = useLocation();
   const projectMatch = useMatch("/projects/:id/*");
   const [params, setParams] = useSearchParams();
+  const navigate = useNavigate();
 
   // Latest values for the long-lived listeners below.
   const toast = useToast();
-  const latest = useRef({ openTask, closeTask, taskId, selection, act, toast });
-  latest.current = { openTask, closeTask, taskId, selection, act, toast };
+  const latest = useRef({
+    openTask,
+    closeTask,
+    taskId,
+    selection,
+    act,
+    toast,
+    navigate,
+  });
+  latest.current = {
+    openTask,
+    closeTask,
+    taskId,
+    selection,
+    act,
+    toast,
+    navigate,
+  };
 
   useEffect(() => connectLive(), []);
 
@@ -76,6 +95,8 @@ export function AppShell() {
     () =>
       onLiveEvent((event) => {
         if (event.type === "open_task") latest.current.openTask(event.taskId);
+        // The monthly Someday review was clicked: show Someday.
+        if (event.type === "open_view") latest.current.navigate(event.path);
         // An AI assistant finished tasks: show it like a click here.
         if (event.type === "change" && event.actor === "mcp" && event.completed)
           latest.current.act.doneByAssistant(event.completed);
@@ -99,7 +120,9 @@ export function AppShell() {
         if (event.type === "notification") {
           showBrowserNotification(event.notification, (n) => {
             void api.markRead(n.id).catch(() => {});
+            const path = notificationPath(n);
             if (n.taskId) latest.current.openTask(n.taskId);
+            else if (path) latest.current.navigate(path);
           });
         }
       }),

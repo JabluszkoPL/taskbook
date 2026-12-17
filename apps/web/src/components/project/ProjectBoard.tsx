@@ -20,6 +20,7 @@ import {
   DueBadge,
   PeopleAvatars,
   RepeatChip,
+  SomedayBadge,
   TaskCheck,
   WaitingChip,
 } from "../tasks/bits";
@@ -288,7 +289,11 @@ function BoardCard({
         </span>
       </div>
       <div className="board-card-meta">
-        <DueBadge date={task.dueDate} time={task.dueTime} closed={closed} />
+        {task.someday && !closed ? (
+          <SomedayBadge date={task.dueDate} />
+        ) : (
+          <DueBadge date={task.dueDate} time={task.dueTime} closed={closed} />
+        )}
         <BlockedChip task={task} />
         {task.status !== "todo" && !closed && !task.waitingOn && (
           <span className={`status-badge status-${task.status}`}>

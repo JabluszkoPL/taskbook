@@ -59,6 +59,13 @@ export function doneMessage(
   return `Done. Next one ${shortDate(next, today)}`;
 }
 
+/** What scheduling a task from Someday says. */
+export function scheduledMessage(dueDate: IsoDate, today: IsoDate): string {
+  return dueDate === today
+    ? "Scheduled for today"
+    : `Scheduled: ${shortDate(dueDate, today)}`;
+}
+
 /** What the page says when an AI assistant (over MCP) finished tasks. */
 export function assistantDoneMessage(
   tasks: readonly TaskView[],
@@ -143,6 +150,30 @@ export function useTaskActions() {
       },
       setDue: (id: ID, dueDate: IsoDate) =>
         run(api.updateTask(id, { dueDate })),
+      /**
+       * Park a task in Someday: it keeps its date but leaves Today,
+       * Upcoming, the calendars and notifications (its open subtasks too).
+       */
+      moveToSomeday: (id: ID) =>
+        run(api.updateTask(id, { someday: true }), "Moved to Someday"),
+      /** Bring a parked task back, due `dueDate` (today by default). */
+      schedule: (id: ID, dueDate: IsoDate = today) =>
+        run(
+          api.updateTask(id, { dueDate, someday: false }),
+          scheduledMessage(dueDate, today),
+        ),
+      /** Park several tasks in Someday in one change (the bulk bar). */
+      moveManyToSomeday: (ids: ID[]) =>
+        run(
+          api.bulk({ ids, action: "someday" }),
+          `Moved ${ids.length} to Someday`,
+        ),
+      /** Schedule several tasks for `dueDate`, out of Someday (the bulk bar). */
+      scheduleMany: (ids: ID[], dueDate: IsoDate = today) =>
+        run(
+          api.bulk({ ids, action: "schedule", dueDate }),
+          `${ids.length} ${scheduledMessage(dueDate, today).toLowerCase()}`,
+        ),
       move: (
         id: ID,
         to: { projectId?: ID; stageId?: ID | null; index?: number },

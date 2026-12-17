@@ -7,6 +7,11 @@
  *  - `daily_digest` / `overdue_digest`: on weekdays at the digest time, a
  *    count of tasks due today (and overdue, which makes it an
  *    `overdue_digest`). Nothing is sent when both counts are zero.
+ *  - `someday_review`: on the first Monday of each month at the digest time,
+ *    how many tasks wait in Someday (none: nothing is sent). One a month.
+ *
+ * Tasks parked in Someday never notify and are not counted in digests (the
+ * store's `openTasks` leaves them out).
  *
  * Each notification is a stored row with a unique dedupe key (kind, task,
  * fire time), inserted before it is delivered, so neither two ticks nor a
@@ -25,8 +30,11 @@
  * notifications on Saturday and Sunday (explicit reminders still fire).
  */
 import {
+  isSomedayReviewDay,
   isWeekend,
   localDateTimeToInstant,
+  notificationPath,
+  somedayReviewTitle,
   warsawParts,
   warsawToInstant,
   type Notification,
@@ -45,6 +53,8 @@ export interface SchedulerOptions {
   onFired?(n: Notification): void;
   /** Open a task in the window (a notification was clicked). */
   openTask?(taskId: string): void;
+  /** Open a view of the web app, like `/someday` (a notification was clicked). */
+  openView?(path: string): void;
   log?(line: string): void;
 }
 
@@ -145,6 +155,20 @@ export class NotificationScheduler {
         }
       }
     }
+
+    if (settings.somedayReview && isSomedayReviewDay(today)) {
+      const at = warsawToInstant(today, settings.digestTime);
+      const parked = inWindow(at) ? store.somedayCount() : 0;
+      if (parked > 0) {
+        out.push({
+          kind: "someday_review",
+          taskId: null,
+          title: somedayReviewTitle(parked),
+          body: "Schedule what is ready, delete what is not.",
+          fireAt: at.toISOString(),
+        });
+      }
+    }
     return out;
   }
 
@@ -189,11 +213,13 @@ export class NotificationScheduler {
   }
 
   private async deliver(n: Notification): Promise<void> {
-    const { store, notifier, onFired, openTask, log } = this.options;
+    const { store, notifier, onFired, openTask, openView, log } = this.options;
     try {
       await notifier.notify(n, {
         open: () => {
+          const path = notificationPath(n);
           if (n.taskId) openTask?.(n.taskId);
+          else if (path) openView?.(path);
         },
       });
     } catch (err) {

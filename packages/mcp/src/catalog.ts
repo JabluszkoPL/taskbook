@@ -168,7 +168,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_agenda",
     "Get the agenda",
-    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks (with waitingOn, the person, and waitingSince; their due date is the follow-up date). Each task: id, title, status, due, project, stage, people, links.",
+    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks (with waitingOn, the person, and waitingSince; their due date is the follow-up date). Tasks parked in Someday are left out (list_tasks someday: true lists them). Each task: id, title, status, due, project, stage, people, links.",
     obj({
       days: int("How many days after today to include (default 7).", 0, 60),
     }),
@@ -177,7 +177,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_projects",
     "List projects",
-    "Projects with id, status, stages (with their set dates, if any), the current stage (the one running today), counts (open, overdue, due today, done), the next deadline and links. Archived projects only with include_archived.",
+    "Projects with id, status, stages (with their set dates, if any), the current stage (the one running today), counts (open, overdue, due today, parked in Someday, done; Someday tasks are never overdue or due), the next deadline and links. Archived projects only with include_archived.",
     obj({
       include_archived: bool("Include archived projects (default false)."),
     }),
@@ -210,7 +210,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_tasks",
     "List tasks",
-    "Tasks matching filters, by due date (undated last). Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; blocked tasks with their openBlockers).",
+    "Tasks matching filters, by due date (undated last). Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; blocked tasks with their openBlockers; someday: true on tasks parked in Someday).",
     obj({
       project: PROJECT,
       stage: STAGE,
@@ -226,6 +226,9 @@ const ENTRIES: ToolEntry[] = [
       include_done: bool("Include done and cancelled tasks (default false)."),
       blocked: bool(
         "true = only tasks blocked by an open task, false = only tasks that are not.",
+      ),
+      someday: bool(
+        "true = only tasks parked in Someday, false = only tasks that are not (default: both).",
       ),
       limit: int("Most tasks to return (default 50).", 1, 500),
     }),
@@ -318,7 +321,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_notifications",
     "List notifications",
-    "Notifications that fired (due, reminder, daily digest), newest first, with the unread count.",
+    "Notifications that fired (due, reminder, daily digest, the monthly Someday review), newest first, with the unread count.",
     obj({
       unread_only: bool("Only unread ones (default false)."),
       limit: int("Most to return (default 30).", 1, 200),
@@ -358,13 +361,16 @@ const ENTRIES: ToolEntry[] = [
         "URLs, Jira keys (ABC-123) or #slack-channels to attach; the kind is detected.",
       ),
       repeat: REPEAT,
+      someday: bool(
+        'Park it in Someday: kept with its due date but out of the agenda, overdue and notifications. A line ending in "someday" (or "kiedyś") does the same.',
+      ),
     }),
     (ctx, args) => write.createTask(ctx, args),
   ),
   writeTool(
     "update_task",
     "Update a task",
-    "Change a task's title, notes, draft, status, who it waits on, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
+    "Change a task's title, notes, draft, status, who it waits on, whether it is parked in Someday, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
     obj(
       {
         task: TASK,
@@ -379,6 +385,9 @@ const ENTRIES: ToolEntry[] = [
           description:
             'The person the task waits on: id, @handle or exact name. Makes the task waiting (since now, unless it already was) and adds the person; the due date is the follow-up date. null or "" clears it (the status stays). Leaving status waiting clears it too.',
         },
+        someday: bool(
+          "true parks it (and its open subtasks) in Someday, keeping its due date; false brings it back (schedule it: give due too). A new due date alone also brings it back.",
+        ),
         due: date("New due date"),
         time: time("New due time"),
         reminder: {
@@ -836,5 +845,6 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.
 - A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
+- A task can be parked in Someday (update_task someday: true): it keeps its due date but is never due or overdue, and stays out of get_agenda and notifications. list_tasks someday: true lists them; update_task with a new due (or someday: false) schedules one back.
 - Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today).
 - create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields.`;

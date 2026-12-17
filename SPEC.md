@@ -61,7 +61,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
 - **Stage**: name, note, order, and optional planned **start** and **end**
   dates (inclusive; either may be absent; end on or after start). Its
   **span** is its own dates where set, the rest from its tasks' due dates
-  (earliest and latest, open and done; cancelled ones do not count); a stage
+  (earliest and latest, open and done; cancelled ones and ones parked in
+  Someday do not count); a stage
   with neither has no span. A project's **current stage** is the one whose
   span holds today (when several do, the one that started last, then the
   later stage). Templates never carry stage dates: saving one leaves them
@@ -77,7 +78,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   task waiting and links the person to it; leaving waiting, done included,
   clears both; waiting without a person is allowed; changing the person
   keeps the start; removing the person from the task, or deleting them,
-  clears it; the due date is the follow-up date), project, stage (optional), due date (always
+  clears it; the due date is the follow-up date), someday (below), project, stage (optional), due date (always
   set: today when none is given, so every task shows up in the agenda; it can
   be moved but never removed; a task created already closed, by an import,
   gets the day it was completed; tasks left undated by older builds or
@@ -92,6 +93,19 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   ones; repeating tasks are marked in lists with their rule and when the
   previous occurrence was done), blocked by (other tasks it waits for, below),
   createdAt, updatedAt, completedAt.
+- **Someday / Maybe**: a task can be parked in Someday (a flag; it keeps
+  its due date). A parked task is never due: it is left out of Today,
+  Upcoming, the project Calendar, the Overdue group (and the `overdue`
+  filter), notifications and digests, project cards' next deadline and
+  counts of what is due (overdue, due today; cards count parked tasks
+  separately), stage spans and the timeline, the menu-bar count and the
+  1:1 "worth raising" lists. "Schedule" brings it back with a picked date
+  (today by default); any change of its due date also brings it back.
+  Parking a task parks its open subtasks; bringing it back brings back its
+  parked subtasks, one due before the task moving to the task's date; a new
+  subtask of a parked task is parked. A parked repeating task is not
+  caught up; completing it makes a next occurrence that is not parked.
+  Backups keep the flag (an older backup has none parked).
 - **Blocked by**: a link "task A is blocked by task B" (A waits for B). Any
   two tasks may be linked, in any projects, subtasks too; never a task to
   itself or in a loop (refused with a message naming the loop); adding a
@@ -141,7 +155,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
 - **Comment**: text on a task, with time. Part of the task's history.
 - **History event**: log of every change (kept 14 days, newest 2000; field
   changes can be undone from the list) (task created, renamed,
-  status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
+  status changed, waiting on changed, moved to Someday, scheduled from
+  Someday, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
   status changed, blocker added / removed, unblocked, comment,
   deleted, template applied, checklist created / changed / deleted /
@@ -172,7 +187,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   Backups keep checklists; restoring a backup from before them keeps the
   checklists already there. There is no quick-add token for checklists.
 - **Notification**: stored rows (id, task, kind `due` / `reminder` /
-  `overdue_digest` / `daily_digest`, title, body, fireAt, deliveredAt, readAt)
+  `overdue_digest` / `daily_digest` / `someday_review`, title, body, fireAt, deliveredAt, readAt)
   so restarts never duplicate. They reach the user only as system
   notifications (native in the Mac app, browser ones otherwise).
 
@@ -206,6 +221,11 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   `quarterly`) count only at the end of the line or right before its date,
   so "Prepare daily report" keeps its title. An explicit repeat (MCP
   `repeat`) beats the line's.
+  `someday` (Polish `kiedyś` / `kiedys`, same folding) parks the new task in
+  Someday, only as the last word of what is left once the other tokens are
+  taken out (so "Someday report" keeps its title, "Learn the piano someday
+  #alpha" is parked) and never when it would be the whole title; the
+  preview shows "Someday" in place of the implied date.
   URLs -> attachments. Show a live preview of what was parsed before saving,
   the repeat in the same words as on task rows.
 - **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
@@ -213,7 +233,11 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   on, nobody named last; rows show "Waiting on Maya · 3d"; a waiting task
   due today or overdue has a "Nudge" action that copies its draft if it has
   one, adds the comment "Nudged" and moves the follow-up date 2 working days
-  on), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
+  on), Upcoming (grouped by day, ~4 weeks), Someday (`/someday`, sidebar
+  and Cmd+K: parked tasks grouped by project in sidebar order, a subtask
+  parked with its parent shown under it; each row says "Someday" in place
+  of its date and has Schedule - Today, Tomorrow, Next Monday, Pick date -
+  in place of Postpone; its quick add parks what it adds), All tasks (filters: project,
   person, status, has due, text search; sort), Projects (cards with counts and
   next deadline and the current stage), Timeline (below), Project page, People (the list shows each
   person's open task and open 1:1 point counts; the person page starts with
@@ -221,7 +245,7 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   reorder by drag or the up / down buttons and Alt+Up / Alt+Down, delete; a
   point's linked task opens on click - then "worth raising": tasks waiting on
   them, their blocked open tasks and their other open tasks due within 7
-  days or overdue, each once and opening on click; "Copy agenda" copies
+  days or overdue (never tasks parked in Someday), each once and opening on click; "Copy agenda" copies
   Markdown (the points as a checklist, then those three lists) for pasting
   into chat or a doc; checked points sit under a collapsed "Discussed (n)"
   for 30 days, uncheck to put one back. Then what waits on them and their
@@ -236,9 +260,12 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
 - **Project page**: header (emoji, name, status, links and Slack attachments
   as chips, description), tabs **List** (grouped by stage, drag to reorder and
   to move between stages, collapse stages, done items hidden behind "Show
-  done"), **Board** (columns = stages, or toggle columns = status; drag cards),
+  done"; tasks parked in Someday sit in a "Someday (n)" group at the
+  bottom, collapsed until opened, the choice remembered per project),
+  **Board** (parked cards say "Someday" in place of their date) (columns = stages, or toggle columns = status; drag cards),
   **Calendar** (month grid of due dates; drag a task to another day re-dates
-  it; there is no "No date" list since every task has a date), **History** (project activity), **Settings** (stages CRUD + reorder,
+  it; there is no "No date" list since every task has a date; parked tasks
+  are not shown), **History** (project activity), **Settings** (stages CRUD + reorder,
   each stage's start and end date (optional; an end before the start is
   refused), save as template, archive).
 - **Timeline** (`/timeline`, sidebar and Cmd+K): one row group per active
@@ -255,7 +282,10 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   "Waiting on" person picker with `@` autocomplete (and how long it has
   waited),
   due date + time picker, quick postpone buttons (+1 day, +1 week, next
-  Monday, pick date; weekend-aware), reminder, project + stage selectors,
+  Monday, pick date; weekend-aware) and "Someday" (park it; for a parked
+  task instead "In Someday: not due until scheduled." with Schedule -
+  Today, Tomorrow, Next Monday, Schedule... - in place of postpone; rows
+  have "Move to Someday" / "Schedule..." in their menu too), reminder, project + stage selectors,
   people chips with `@` autocomplete (add / remove, create new person; each
   chip, and the "Waiting on" one, has "Add to 1:1 with <name>", which adds
   the task as a talking point linked to it),
@@ -271,7 +301,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   Completing a task in the window that unblocks others shows a toast
   "Unblocked: <title>" with Open (every window, for an MCP completion).
 - **Bulk**: multi-select rows (shift/cmd click) -> postpone, move, set status,
-  delete.
+  Someday (move to Someday, schedule today / tomorrow / next Monday / a
+  picked date), delete.
 - **Done tasks in lists**: a task marked done in a list stays in place,
   checked. By default (Settings -> General -> Done tasks: "Hide after a
   countdown") it shows a subtle highlight that shrinks right to left as a
@@ -337,9 +368,13 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
 - **Notifications**: the host's scheduler ticks every 30 s: fires `due` at the
   due datetime (default 09:00), `reminder` at the reminder time, and a daily
   digest at a configurable time (default 09:00, weekdays) listing overdue +
-  today counts. Delivered via the injected notifier (Electron `Notification`;
+  today counts. On the first Monday of each month at the digest time a
+  `someday_review` "N tasks in Someday - worth a look?" (once a month, not
+  when Someday is empty; clicking it opens the Someday view). Tasks parked
+  in Someday never notify and are not counted in the digest. Delivered via the injected notifier (Electron `Notification`;
   click opens the task in the window) plus the in-app bell with unread count.
-  Settings: on/off per kind, digest time, quiet weekends. Standalone
+  Settings: on/off per kind (the Someday review default on), digest time,
+  quiet weekends. Standalone
   (no Electron) mode uses a console notifier and, when the page is open, the
   browser Notification API via SSE.
 - **Live updates**: every mutation (UI or MCP) is broadcast over SSE, so the
@@ -401,13 +436,14 @@ case-insensitive; ambiguous -> error listing candidates). Every write records
 history with actor `mcp`. Tools:
 
 Read: `get_agenda` (overdue, today, next N days, waiting with who and
-since when), `list_projects` (with stage dates and the current stage),
+since when; never tasks parked in Someday), `list_projects` (with stage dates and the current stage),
 `get_project` (stages with their dates and spans, the current stage, open
 tasks, links, recent history), `get_timeline` (stage spans of active, or
 also paused, projects in a date range; default three months from the start
 of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
-text, blocked, include_done, limit), `get_task` (with comments, attachments,
+text, blocked, someday, include_done, limit; parked tasks say `someday:
+true`), `get_task` (with comments, attachments,
 blocked by, blocking, history),
 `list_people` (with open task and open talking point counts),
 `list_talking_points` (person; open points in order with their linked task,
@@ -420,7 +456,9 @@ Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
-line), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
+line; `someday` parks it), `update_task` (also `waiting_on`: a person, or
+null / `""` to clear; `someday`: true parks it, false brings it back, as a
+new due does),
 `complete_task`, `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task`,
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,

@@ -79,6 +79,7 @@ export function taskSummary(t: TaskView, l: Lookup) {
       ? { waitingOn: `@${l.person(t.waitingOn)?.handle ?? t.waitingOn}` }
       : {}),
     ...(t.waitingSince ? { waitingSince: t.waitingSince } : {}),
+    ...(t.someday ? { someday: true } : {}),
     ...(t.parentId ? { parentId: t.parentId } : {}),
     ...(t.subtaskCount
       ? { subtasks: `${t.subtaskDoneCount}/${t.subtaskCount} done` }
@@ -142,6 +143,7 @@ export function projectSummary(p: ProjectView) {
     open: p.counts.open,
     overdue: p.counts.overdue,
     dueToday: p.counts.dueToday,
+    ...(p.counts.someday ? { someday: p.counts.someday } : {}),
     done: p.counts.done,
     nextDue: p.nextDue
       ? {

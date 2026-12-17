@@ -65,6 +65,15 @@ type Row = Record<string, SqlValue>;
 
 const OPEN = "('todo','doing','waiting')";
 
+/**
+ * SQL over `tasks` (no alias): the task is not parked in Someday. Every read
+ * about what is due (agenda, project counts and next deadline, stage spans,
+ * notifications, catching up repeats) adds it; see core's someday.ts.
+ */
+export const NOT_SOMEDAY = "someday = 0";
+/** SQL over `tasks`: the task is parked in Someday. */
+export const IS_SOMEDAY = "someday = 1";
+
 /* -------------------------------- projects -------------------------------- */
 
 /**
@@ -138,8 +147,8 @@ export function requireStage(db: SqliteDriver, id: ID): Stage {
 
 /**
  * The earliest and latest due date of each stage's tasks (open and done,
- * subtasks included; cancelled ones left out), for the stages of the given
- * projects. The SQL twin of core's taskDateRanges.
+ * subtasks included; cancelled and Someday ones left out), for the stages
+ * of the given projects. The SQL twin of core's taskDateRanges.
  */
 export function stageTaskRanges(
   db: SqliteDriver,
@@ -150,7 +159,7 @@ export function stageTaskRanges(
   for (const r of db.all<Row>(
     `SELECT stage_id, MIN(due_date) AS min, MAX(due_date) AS max FROM tasks
       WHERE stage_id IS NOT NULL AND due_date IS NOT NULL AND status <> 'cancelled'
-        AND project_id IN (SELECT value FROM json_each(?))
+        AND ${NOT_SOMEDAY} AND project_id IN (SELECT value FROM json_each(?))
       GROUP BY stage_id`,
     [JSON.stringify(projectIds)],
   )) {
@@ -223,8 +232,9 @@ export function projectViews(
     `SELECT project_id,
             COUNT(*) AS total,
             SUM(status IN ${OPEN}) AS open,
-            SUM(status IN ${OPEN} AND due_date < ?) AS overdue,
-            SUM(status IN ${OPEN} AND due_date = ?) AS due_today,
+            SUM(status IN ${OPEN} AND ${NOT_SOMEDAY} AND due_date < ?) AS overdue,
+            SUM(status IN ${OPEN} AND ${NOT_SOMEDAY} AND due_date = ?) AS due_today,
+            SUM(status IN ${OPEN} AND ${IS_SOMEDAY}) AS someday,
             SUM(status = 'done') AS done
        FROM tasks WHERE project_id IN (SELECT value FROM json_each(?))
       GROUP BY project_id`,
@@ -235,7 +245,7 @@ export function projectViews(
   const next = new Map<string, Row>();
   for (const r of db.all<Row>(
     `SELECT id, project_id, title, due_date, due_time FROM tasks
-      WHERE status IN ${OPEN} AND due_date >= ? AND project_id IN (SELECT value FROM json_each(?))
+      WHERE status IN ${OPEN} AND ${NOT_SOMEDAY} AND due_date >= ? AND project_id IN (SELECT value FROM json_each(?))
       ORDER BY due_date, COALESCE(due_time, '99:99'), sort_order`,
     [today, ids],
   )) {
@@ -275,6 +285,7 @@ export function projectViews(
         open: Number(c?.open ?? 0),
         overdue: Number(c?.overdue ?? 0),
         dueToday: Number(c?.due_today ?? 0),
+        someday: Number(c?.someday ?? 0),
         done: Number(c?.done ?? 0),
       },
       nextDue: nd
@@ -301,6 +312,14 @@ export function requireTask(db: SqliteDriver, id: ID): Task {
   const t = getTask(db, id);
   if (!t) throw notFound("task", id);
   return t;
+}
+
+/** Open tasks parked in Someday, subtasks included. */
+export function somedayCount(db: SqliteDriver): number {
+  const r = db.get<Row>(
+    `SELECT COUNT(*) AS n FROM tasks WHERE status IN ${OPEN} AND ${IS_SOMEDAY}`,
+  );
+  return Number(r?.n ?? 0);
 }
 
 export function allTasks(db: SqliteDriver): Task[] {
@@ -531,7 +550,7 @@ export function taskDetail(
 
 export function agenda(db: SqliteDriver, today: IsoDate, days = 7): AgendaView {
   const tasks = db
-    .all<Row>(`SELECT * FROM tasks WHERE status IN ${OPEN}`)
+    .all<Row>(`SELECT * FROM tasks WHERE status IN ${OPEN} AND ${NOT_SOMEDAY}`)
     .map(taskFromRow);
   const a = buildAgenda(taskViews(db, tasks), today, days);
   return { ...a, days };

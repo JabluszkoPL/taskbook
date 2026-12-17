@@ -14,6 +14,7 @@ import { PeoplePage, PersonPage } from "./routes/PeoplePage";
 import { ProjectPage } from "./routes/ProjectPage";
 import { ProjectsPage } from "./routes/ProjectsPage";
 import { SettingsPage } from "./routes/SettingsPage";
+import { SomedayPage } from "./routes/SomedayPage";
 import { TemplatePage, TemplatesPage } from "./routes/TemplatesPage";
 import { TimelinePage } from "./routes/TimelinePage";
 import { TodayPage } from "./routes/TodayPage";
@@ -26,6 +27,7 @@ export function AppRoutes() {
         <Route index element={<TodayPage />} />
         <Route path="today" element={<Navigate to="/" replace />} />
         <Route path="upcoming" element={<UpcomingPage />} />
+        <Route path="someday" element={<SomedayPage />} />
         <Route path="tasks" element={<AllTasksPage />} />
         <Route path="projects" element={<ProjectsPage />} />
         <Route path="projects/:id" element={<ProjectPage />} />

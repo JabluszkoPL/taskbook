@@ -10,6 +10,7 @@ import {
   notificationClick,
   permissionAllowed,
   planOpenTask,
+  planOpenView,
   portHolderFromHealth,
   quickAddUrl,
   relaunchOpenArgs,
@@ -119,7 +120,7 @@ describe("login item after a settings change", () => {
 
 describe("notification clicks", () => {
   it("marks it read and opens the task of a task notification", () => {
-    expect(notificationClick({ id: "n1", taskId: "t1" })).toEqual({
+    expect(notificationClick({ id: "n1", taskId: "t1", kind: "due" })).toEqual({
       kind: "task",
       taskId: "t1",
       markRead: "n1",
@@ -127,10 +128,18 @@ describe("notification clicks", () => {
   });
 
   it("marks a digest read and only shows the window", () => {
-    expect(notificationClick({ id: "n2", taskId: null })).toEqual({
+    expect(
+      notificationClick({ id: "n2", taskId: null, kind: "daily_digest" }),
+    ).toEqual({
       kind: "window",
       markRead: "n2",
     });
+  });
+
+  it("opens Someday for the monthly Someday review", () => {
+    expect(
+      notificationClick({ id: "n3", taskId: null, kind: "someday_review" }),
+    ).toEqual({ kind: "view", path: "/someday", markRead: "n3" });
   });
 });
 
@@ -153,6 +162,15 @@ describe("planOpenTask", () => {
     expect(planOpenTask("none", base, "t1")).toEqual({
       kind: "load",
       url: "http://127.0.0.1:5291/?task=t1",
+      create: true,
+    });
+  });
+
+  it("opens a view by its event, or loads its URL", () => {
+    expect(planOpenView("ready", base, "/someday")).toEqual({ kind: "event" });
+    expect(planOpenView("none", base, "/someday")).toEqual({
+      kind: "load",
+      url: "http://127.0.0.1:5291/someday",
       create: true,
     });
   });

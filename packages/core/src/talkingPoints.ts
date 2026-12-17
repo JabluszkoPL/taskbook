@@ -4,6 +4,7 @@
  * next 1:1, and the agenda as Markdown for pasting into chat or a doc.
  */
 import { addDays, compareDates, warsawToday } from "./dates";
+import { isSomeday } from "./someday";
 import type { ID, IsoDate, TaskRef, TaskStatus, TalkingPoint } from "./types";
 
 export const TALKING_POINT_LIMITS = {
@@ -55,6 +56,8 @@ export interface AgendaTask {
   status: TaskStatus;
   dueDate: IsoDate | null;
   openBlockers: TaskRef[];
+  /** Parked in Someday: never worth raising (see someday.ts). */
+  someday?: boolean;
 }
 
 /** Tasks worth raising at the next 1:1, in three lists without repeats. */
@@ -75,7 +78,8 @@ const OPEN: readonly TaskStatus[] = ["todo", "doing", "waiting"];
 /**
  * Sort a person's tasks into what to raise: everything waiting on them,
  * then (once each) their blocked open tasks, then their open tasks due
- * within {@link DUE_SOON_DAYS} days or overdue. Input order is kept.
+ * within {@link DUE_SOON_DAYS} days or overdue. Input order is kept;
+ * tasks parked in Someday are left out.
  */
 export function oneOnOneContext<T extends AgendaTask>(
   openTasks: readonly T[],
@@ -84,12 +88,13 @@ export function oneOnOneContext<T extends AgendaTask>(
 ): OneOnOneContext<T> {
   const seen = new Set<ID>();
   const waiting = waitingOn.filter((t) => {
-    if (!OPEN.includes(t.status) || seen.has(t.id)) return false;
+    if (!OPEN.includes(t.status) || isSomeday(t) || seen.has(t.id))
+      return false;
     seen.add(t.id);
     return true;
   });
   const open = openTasks.filter(
-    (t) => OPEN.includes(t.status) && !seen.has(t.id),
+    (t) => OPEN.includes(t.status) && !isSomeday(t) && !seen.has(t.id),
   );
   const blocked = open.filter((t) => t.openBlockers.length > 0);
   for (const t of blocked) seen.add(t.id);

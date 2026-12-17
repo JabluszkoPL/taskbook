@@ -16,18 +16,21 @@ interface DatePickModalProps {
   title: string;
   /** Prefilled date. */
   initial?: IsoDate | null;
+  /** The submit button. Default "Set date". */
+  confirmLabel?: string;
   onPick: (date: IsoDate) => void;
   onClose: () => void;
 }
 
 /**
  * Pick a day: quick choices (weekend-aware) or any date. Used by "Pick
- * date" in the postpone menu.
+ * date" in the postpone menu and by "Schedule" for a task in Someday.
  */
 export function DatePickModal({
   open,
   title,
   initial,
+  confirmLabel = "Set date",
   onPick,
   onClose,
 }: DatePickModalProps) {
@@ -79,7 +82,7 @@ export function DatePickModal({
         <div className="modal-actions">
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" disabled={!isIsoDate(value)}>
-            Set date
+            {confirmLabel}
           </Button>
         </div>
       </form>

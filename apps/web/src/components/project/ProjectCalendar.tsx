@@ -64,7 +64,10 @@ export function ProjectCalendar({
   const weeks = monthGrid(first);
   const { month: shownMonth, year: shownYear } = dateParts(first);
 
-  const visible = tasks.filter((t) => showDone || !isClosed(t.status));
+  // Tasks parked in Someday are not due on any day.
+  const visible = tasks.filter(
+    (t) => !t.someday && (showDone || !isClosed(t.status)),
+  );
   const byDay = new Map<IsoDate, TaskView[]>();
   for (const t of visible) {
     if (!t.dueDate) continue;

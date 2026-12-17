@@ -63,11 +63,11 @@ import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { AttachmentsField } from "./AttachmentsField";
 import { BlockersSection } from "./BlockersField";
-import { DueBadge, previousDate, TaskCheck } from "./bits";
+import { DueBadge, previousDate, SomedayBadge, TaskCheck } from "./bits";
 import { DatePickModal } from "./DatePickModal";
 import { MentionTextarea } from "./MentionTextarea";
 import { PeopleField } from "./PeopleField";
-import { postponeChoices } from "./PostponeMenu";
+import { postponeChoices, scheduleChoices } from "./PostponeMenu";
 import { QuickAdd } from "./QuickAdd";
 import { RecurrenceField } from "./RecurrenceField";
 
@@ -220,7 +220,10 @@ function TaskDetailView({
   const { openTask } = useTaskPanel();
   const id = useId();
   const closed = isClosed(task.status);
+  // Parked in Someday: its date stays, but it is not due until scheduled.
+  const parked = !closed && task.someday;
   const [picking, setPicking] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const [checklistOpen, setChecklistOpen] = useState(false);
   const [savingChecklist, setSavingChecklist] = useState(false);
   const [showAllHistory, setShowAllHistory] = useState(false);
@@ -497,9 +500,39 @@ function TaskDetailView({
                 onReject={(m) => toast(m, { isError: true })}
                 onCommit={(v) => void update({ dueTime: v || null })}
               />
-              <DueBadge date={task.dueDate} time={null} closed={closed} />
+              {parked ? (
+                <SomedayBadge date={task.dueDate} />
+              ) : (
+                <DueBadge date={task.dueDate} time={null} closed={closed} />
+              )}
             </div>
-            {!closed && (
+            {parked && (
+              <div className="postpone-row" role="group" aria-label="Schedule">
+                <span className="someday-note muted">
+                  In Someday: not due until scheduled.
+                </span>
+                {scheduleChoices(app.today).map((c) => (
+                  <Button
+                    key={c.label}
+                    small
+                    variant="ghost"
+                    aria-label={`Schedule ${c.label.toLowerCase()}`}
+                    onClick={() => void act.schedule(task.id, c.date)}
+                  >
+                    {c.label}
+                  </Button>
+                ))}
+                <Button
+                  small
+                  variant="ghost"
+                  icon="calendar"
+                  onClick={() => setScheduling(true)}
+                >
+                  Schedule…
+                </Button>
+              </div>
+            )}
+            {!closed && !parked && (
               <div className="postpone-row" role="group" aria-label="Postpone">
                 {postponeChoices(app.today).map((c) => (
                   <Button
@@ -518,6 +551,15 @@ function TaskDetailView({
                   onClick={() => setPicking(true)}
                 >
                   Pick date
+                </Button>
+                <Button
+                  small
+                  variant="ghost"
+                  icon="cloud"
+                  title="Park it: keep it, but not due until scheduled"
+                  onClick={() => void act.moveToSomeday(task.id)}
+                >
+                  Someday
                 </Button>
               </div>
             )}
@@ -859,6 +901,14 @@ function TaskDetailView({
         initial={task.dueDate}
         onClose={() => setPicking(false)}
         onPick={(to) => void act.postpone(task.id, { to })}
+      />
+      <DatePickModal
+        open={scheduling}
+        title="Schedule for"
+        initial={app.today}
+        confirmLabel="Schedule"
+        onClose={() => setScheduling(false)}
+        onPick={(date) => void act.schedule(task.id, date)}
       />
     </>
   );

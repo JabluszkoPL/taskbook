@@ -121,6 +121,13 @@ export interface Task {
   waitingOn: ID | null;
   /** When the task last entered `waiting`; null while it is not waiting. */
   waitingSince: Instant | null;
+  /**
+   * Parked in Someday / Maybe: kept with its due date, but left out of
+   * everything about what is due (agenda, overdue, notifications, digests,
+   * project counts and next deadline, stage spans). Any due date change,
+   * or "Schedule", brings it back (see someday.ts).
+   */
+  someday: boolean;
   /** Every task has one: today unless given (see SPEC "Task"). */
   dueDate: IsoDate;
   /** Absent = 09:00 for reminders. */
@@ -256,6 +263,8 @@ export type HistoryKind =
   | "draft_changed"
   | "status_changed"
   | "waiting_on_changed"
+  | "moved_to_someday"
+  | "task_scheduled"
   | "task_completed"
   | "task_reopened"
   | "due_changed"
@@ -398,7 +407,12 @@ export interface Checklist {
 /* ------------------------------ notifications ----------------------------- */
 
 export type NotificationKind =
-  "due" | "reminder" | "overdue_digest" | "daily_digest";
+  | "due"
+  | "reminder"
+  | "overdue_digest"
+  | "daily_digest"
+  /** Monthly: "N tasks in Someday - worth a look?" (no task; opens Someday). */
+  | "someday_review";
 
 export interface Notification {
   id: ID;
@@ -424,6 +438,11 @@ export interface NotificationSettings {
   digestTime: ClockTime;
   /** No due notifications or digest on Saturdays and Sundays. */
   quietWeekends: boolean;
+  /**
+   * On the first Monday of each month at the digest time, a nudge to look
+   * through Someday (only when it holds something).
+   */
+  somedayReview: boolean;
 }
 
 export interface McpSettings {
@@ -534,6 +553,7 @@ export const DEFAULT_SETTINGS: Settings = {
     digest: true,
     digestTime: "09:00",
     quietWeekends: true,
+    somedayReview: true,
   },
   openAtLogin: false,
   mcp: { enabled: true, allowWrites: true },

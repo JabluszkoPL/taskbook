@@ -59,6 +59,11 @@ export interface HostOptions {
   version?: string;
   /** Called when a task should be shown (a notification was clicked, or POST /api/tasks/:id/open). */
   onOpenTask?: (taskId: string) => void;
+  /**
+   * Called when a view of the web app should be shown (`/someday`: the
+   * monthly Someday review was clicked).
+   */
+  onOpenView?: (path: string) => void;
   /** Scheduler interval in ms, or false not to start it (tests tick by hand). Default 30 s. */
   tickMs?: number | false;
   /** Take a snapshot on start and once a day. Default true. */
@@ -81,6 +86,8 @@ export interface RunningHost {
   jira: JiraSync;
   /** Ask the window to show a task (calls onOpenTask and broadcasts `open_task`). */
   openTask(taskId: string): void;
+  /** Ask the window to show a view (calls onOpenView and broadcasts `open_view`). */
+  openView(path: string): void;
   mcpToken(): string;
   close(): Promise<void>;
 }
@@ -129,6 +136,15 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     hub.broadcast({ type: "open_task", taskId });
   };
 
+  const openView = (path: string) => {
+    try {
+      options.onOpenView?.(path);
+    } catch (err) {
+      log(`onOpenView failed: ${(err as Error).message}`);
+    }
+    hub.broadcast({ type: "open_view", path });
+  };
+
   // Every committed change goes to every open page.
   const unsubscribe = store.onChange((event) => {
     hub.broadcast(event);
@@ -140,6 +156,7 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     store,
     notifier,
     openTask,
+    openView,
     log,
     onFired: (notification) =>
       hub.broadcast({ type: "notification", notification }),
@@ -315,6 +332,7 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     snapshots,
     jira,
     openTask,
+    openView,
     mcpToken: () => token.get(),
     close: () =>
       new Promise<void>((done) => {

@@ -4,10 +4,12 @@
  * A stage's span is the days it runs, inclusive. Its own dates win: a stage
  * with a start and an end runs exactly then. Where a date is missing, the
  * stage's tasks fill it in: the earliest due date of its tasks (open and
- * done; cancelled ones do not count) for the start, the latest for the end.
+ * done; cancelled ones and ones parked in Someday do not count) for the
+ * start, the latest for the end.
  * A stage with neither its own dates nor dated tasks has no span (no bar).
  */
 import { addDays, addMonths, dateParts, isIsoDate, makeDate } from "./dates";
+import { isSomeday } from "./someday";
 import type { ID, IsoDate, Stage, TaskStatus } from "./types";
 
 /** The earliest and latest due date of a stage's tasks. */
@@ -33,15 +35,21 @@ export interface DatedTask {
   stageId: ID | null;
   dueDate: IsoDate | null;
   status: TaskStatus;
+  /** Parked in Someday: its date does not count (see someday.ts). */
+  someday?: boolean;
 }
 
-/** Per stage, the earliest and latest due date of its tasks (not cancelled). */
+/**
+ * Per stage, the earliest and latest due date of its tasks (not cancelled,
+ * not parked in Someday).
+ */
 export function taskDateRanges(
   tasks: readonly DatedTask[],
 ): Map<ID, DateRange> {
   const out = new Map<ID, DateRange>();
   for (const t of tasks) {
-    if (!t.stageId || !t.dueDate || t.status === "cancelled") continue;
+    if (!t.stageId || !t.dueDate || t.status === "cancelled" || isSomeday(t))
+      continue;
     const r = out.get(t.stageId);
     if (!r) out.set(t.stageId, { min: t.dueDate, max: t.dueDate });
     else {

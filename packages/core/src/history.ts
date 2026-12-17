@@ -98,6 +98,27 @@ export function diffTask(
     });
   }
 
+  // A record from before Someday has no flag.
+  const wasSomeday = before.someday === true;
+  const isSomedayNow = after.someday === true;
+  if (wasSomeday !== isSomedayNow) {
+    out.push(
+      isSomedayNow
+        ? {
+            kind: "moved_to_someday",
+            summary: "Moved to Someday",
+            before: false,
+            after: true,
+          }
+        : {
+            kind: "task_scheduled",
+            summary: `Scheduled from Someday for ${dueText(after.dueDate, after.dueTime)}`,
+            before: true,
+            after: false,
+          },
+    );
+  }
+
   if (before.dueDate !== after.dueDate || before.dueTime !== after.dueTime) {
     const a = dueText(before.dueDate, before.dueTime);
     const b = dueText(after.dueDate, after.dueTime);
@@ -330,6 +351,8 @@ const TASK_FIELD: Partial<Record<HistoryEvent["kind"], string>> = {
   draft_changed: "draft",
   status_changed: "status",
   waiting_on_changed: "waitingOn",
+  moved_to_someday: "someday",
+  task_scheduled: "someday",
   task_completed: "status",
   task_reopened: "status",
   reminder_changed: "reminderAt",

@@ -28,6 +28,11 @@
  *                     or day of the month. With no date typed, the first
  *                     occurrence is the first day the rule falls on from
  *                     today (from tomorrow when a time alone has passed).
+ *  - `someday`     -> parks the task in Someday (someday.ts); also Polish
+ *                     `kiedyś` / `kiedys`. Only as the last word of what is
+ *                     left once the other tokens are taken out, so
+ *                     "Someday report" keeps its title. The due date is
+ *                     still read (or today).
  *  - `@mentions` are never read as dates, times or repeats
  *  - URLs          -> attachments (kind detected), removed from the title
  *
@@ -41,6 +46,7 @@ import { detectAttachment, findUrls } from "./links";
 import { fuzzyScore } from "./match";
 import { extractMentions, fold, nameFromHandle } from "./mentions";
 import { describeRecurrence, normalizeRecurrence } from "./recurrence";
+import { SOMEDAY_LABEL, findSomedayWord } from "./someday";
 import {
   DATE_MARK,
   findRepeat,
@@ -73,7 +79,14 @@ export interface QuickAddContext {
 }
 
 export type QuickAddTokenKind =
-  "project" | "stage" | "date" | "time" | "repeat" | "person" | "attachment";
+  | "project"
+  | "stage"
+  | "date"
+  | "time"
+  | "repeat"
+  | "someday"
+  | "person"
+  | "attachment";
 
 export interface QuickAddToken {
   kind: QuickAddTokenKind;
@@ -102,6 +115,8 @@ export interface QuickAddResult {
   dueTime: ClockTime | null;
   /** The repeat rule typed (`every monday`, `co 2 tygodnie`), else null. */
   recurrence: Recurrence | null;
+  /** `someday` / `kiedyś` ended the line: park the task in Someday. */
+  someday: boolean;
   people: QuickAddPerson[];
   attachments: AttachmentData[];
   tokens: QuickAddToken[];
@@ -291,6 +306,23 @@ export function parseQuickAdd(
     text = `${text.slice(0, date.start)} ${DATE_MARK} ${text.slice(date.end)}`;
   }
 
+  // "someday" / "kiedyś" only as the last word of what is left (the date
+  // mark counts as nothing), and never as the whole title.
+  let someday = false;
+  const parked = findSomedayWord(maskMentions(text), DATE_MARK);
+  if (parked) {
+    const rest = cut(text, parked.start, parked.end);
+    if (rest.replaceAll(DATE_MARK, " ").trim()) {
+      someday = true;
+      tokens.push({
+        kind: "someday",
+        text: text.slice(parked.start, parked.end),
+        label: SOMEDAY_LABEL,
+      });
+      text = rest;
+    }
+  }
+
   // "daily", "weekly", "monthly"... only at the end of what is left (or
   // right before the date), so "Prepare daily report" keeps its title.
   if (!repeat) {
@@ -356,6 +388,7 @@ export function parseQuickAdd(
     dueDate,
     dueTime,
     recurrence,
+    someday,
     people,
     attachments,
     tokens,

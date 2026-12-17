@@ -285,6 +285,15 @@ CREATE INDEX idx_talking_points_person ON talking_points(person_id, done, sort_o
 CREATE INDEX idx_talking_points_task ON talking_points(task_id);
 `;
 
+/**
+ * Someday / Maybe (Task.someday): a parked task keeps its due date but is
+ * left out of what is due. 0/1.
+ */
+const V11 = `
+ALTER TABLE tasks ADD COLUMN someday INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX idx_tasks_someday ON tasks(someday) WHERE someday = 1;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -296,6 +305,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 8, name: "task blockers", up: V8 },
   { version: 9, name: "checklists", up: V9 },
   { version: 10, name: "talking points", up: V10 },
+  { version: 11, name: "someday", up: V11 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

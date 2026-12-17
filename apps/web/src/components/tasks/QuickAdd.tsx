@@ -20,6 +20,7 @@ const TOKEN_ICON: Record<QuickAddTokenKind, IconName> = {
   date: "calendar",
   time: "clock",
   repeat: "repeat",
+  someday: "cloud",
   person: "user",
   attachment: "paperclip",
 };
@@ -37,14 +38,18 @@ interface QuickAddProps {
   onCancel?: () => void;
   className?: string;
   label?: string;
+  /** Park what is added in Someday (the Someday view). */
+  park?: boolean;
 }
 
 /**
  * One line, parsed as you type (core's quick-add parser, the same one the
  * host uses): `@name` people, `#project`, `/stage`, dates like `tomorrow`,
  * `fri`, `+3d`, `15.12`, a time, a repeat (`every monday`, `co 2 tygodnie`,
- * shown in the words task rows use) and URLs as attachments. The preview shows
- * what was understood before Enter saves it.
+ * shown in the words task rows use), `someday` / `kiedyś` as the last word
+ * (parks it in Someday) and URLs as attachments. The preview shows what was
+ * understood before Enter saves it; a parked task shows "Someday" instead
+ * of the implied date.
  *
  * In a subtask list (`parentId`) the subtask lives in its parent's project
  * and stage, so `#project` and `/stage` are not read there: the line is
@@ -60,6 +65,7 @@ export function QuickAdd({
   onCancel,
   className,
   label = "Quick add a task",
+  park = false,
 }: QuickAddProps) {
   const app = useAppData();
   const toast = useToast();
@@ -70,14 +76,18 @@ export function QuickAdd({
   const inputRef = useRef<HTMLInputElement>(null);
   const subtask = parentId !== null;
 
-  const parsed = useMemo(() => {
-    if (!line.trim()) return null;
+  // What is sent and how it reads: with `park`, a line not already ending
+  // in "someday" gets it, so the preview and the host agree.
+  const { parsed, sent } = useMemo(() => {
+    if (!line.trim()) return { parsed: null, sent: line };
     const ctx = app.quickAddContext(projectId);
-    return parseQuickAdd(
-      line,
-      subtask ? { ...ctx, projects: [], stages: [] } : ctx,
-    );
-  }, [line, app, projectId, subtask]);
+    const read = (l: string) =>
+      parseQuickAdd(l, subtask ? { ...ctx, projects: [], stages: [] } : ctx);
+    const first = read(line);
+    if (!park || first.someday) return { parsed: first, sent: line };
+    const parked = `${line} someday`;
+    return { parsed: read(parked), sent: parked };
+  }, [line, app, projectId, subtask, park]);
   const impliedProject =
     parsed && !subtask && !parsed.projectId && projectId
       ? app.project(projectId)
@@ -102,12 +112,14 @@ export function QuickAdd({
             dueDate: parsed.dueDate,
             dueTime: parsed.dueTime,
             recurrence: parsed.recurrence,
+            // Absent: a subtask of a parked task is parked with it.
+            ...(parsed.someday ? { someday: true } : {}),
             handles: parsed.people.map((p) => p.handle),
             attachments: parsed.attachments,
           })
         : (
             await api.quickAdd({
-              line,
+              line: sent,
               projectId: projectId ?? undefined,
               stageId,
               parentId,
@@ -185,22 +197,25 @@ export function QuickAdd({
               {impliedStage.name}
             </span>
           )}
-          {parsed.tokens.map((t, i) => (
-            <span
-              key={`${t.kind}-${i}`}
-              // An empty text is implied: no date typed means today.
-              className={`token token-${t.kind}${t.text ? "" : " token-implied"}`}
-              title={t.text ? `${t.text} → ${t.label}` : t.label}
-            >
-              <Icon name={TOKEN_ICON[t.kind]} size={12} />
-              {t.kind === "date"
-                ? `${dueLabel(t.label, app.today)} (${t.label})`
-                : t.kind === "attachment"
-                  ? (ATTACHMENT_KIND_LABEL[t.label as AttachmentKind] ??
-                    t.label)
-                  : t.label}
-            </span>
-          ))}
+          {parsed.tokens
+            // A parked task's date does not matter until it is scheduled.
+            .filter((t) => !(parsed.someday && t.kind === "date" && !t.text))
+            .map((t, i) => (
+              <span
+                key={`${t.kind}-${i}`}
+                // An empty text is implied: no date typed means today.
+                className={`token token-${t.kind}${t.text ? "" : " token-implied"}`}
+                title={t.text ? `${t.text} → ${t.label}` : t.label}
+              >
+                <Icon name={TOKEN_ICON[t.kind]} size={12} />
+                {t.kind === "date"
+                  ? `${dueLabel(t.label, app.today)} (${t.label})`
+                  : t.kind === "attachment"
+                    ? (ATTACHMENT_KIND_LABEL[t.label as AttachmentKind] ??
+                      t.label)
+                    : t.label}
+              </span>
+            ))}
         </div>
       )}
     </div>

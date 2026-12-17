@@ -78,10 +78,14 @@ export interface TaskDetail {
 export interface ProjectCounts {
   /** Every task, subtasks included. */
   total: number;
-  /** todo + doing + waiting. */
+  /** todo + doing + waiting, parked ones included. */
   open: number;
+  /** Open, not parked in Someday, due before today. */
   overdue: number;
+  /** Open, not parked in Someday, due today. */
   dueToday: number;
+  /** Open tasks parked in Someday. */
+  someday: number;
   done: number;
 }
 
@@ -99,7 +103,7 @@ export interface ProjectView extends Project {
   /** Attachments on the project itself (Confluence, Jira epic, Slack...). */
   links: Attachment[];
   counts: ProjectCounts;
-  /** The earliest open dated task, or null. */
+  /** The earliest open task due today or later (not in Someday), or null. */
   nextDue: NextDue | null;
   /**
    * The stage running today (its span, own dates or derived from its

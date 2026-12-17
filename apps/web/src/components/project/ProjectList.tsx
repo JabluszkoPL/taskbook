@@ -86,10 +86,34 @@ function useCollapsed(
   ];
 }
 
+/** Whether the project's Someday group is open; closed until opened. */
+function useSomedayOpen(projectId: ID): [boolean, () => void] {
+  const storageKey = `taskbook_someday_open_${projectId}`;
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem(storageKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  return [
+    open,
+    () => {
+      setOpen(!open);
+      try {
+        localStorage.setItem(storageKey, open ? "0" : "1");
+      } catch {
+        // Storage blocked: the choice holds for this page.
+      }
+    },
+  ];
+}
+
 /**
  * The project's tasks grouped by stage, in manual order. Drag rows to
  * reorder or to move them to another stage; the row menu has Move up / Move
  * down / Move to stage for the keyboard. Done tasks hide behind "Show done".
+ * Tasks parked in Someday sit in a collapsed "Someday" group at the bottom.
  */
 export function ProjectList({
   project,
@@ -103,13 +127,21 @@ export function ProjectList({
   const live = useLingeringEntries();
   useLingeringDay(useAppData().today);
   const [collapsed, toggle, setAll] = useCollapsed(project.id);
+  const [somedayOpen, toggleSomeday] = useSomedayOpen(project.id);
   const [over, setOver] = useState<{
     group: string;
     before: ID | null;
     row: ID | null;
     pos: "before" | "after";
   } | null>(null);
-  const groups = groupsOf(project, tasks);
+  // Parked tasks (one just ticked there stays until it hides).
+  const isParked = (t: TaskView) =>
+    t.someday && (!isClosed(t.status) || live.has(t.id));
+  const parked = tasks.filter(isParked);
+  const groups = groupsOf(
+    project,
+    tasks.filter((t) => !isParked(t)),
+  );
   const doneCount = tasks.filter((t) => isClosed(t.status)).length;
   const draggable = project.status !== "archived";
 
@@ -335,6 +367,46 @@ export function ProjectList({
           </section>
         );
       })}
+
+      {parked.length > 0 && (
+        <section
+          className="stage-group someday-group"
+          aria-labelledby="stage-someday-h"
+        >
+          <div className="stage-head">
+            <button
+              type="button"
+              className={"stage-toggle" + (somedayOpen ? " open" : "")}
+              aria-expanded={somedayOpen}
+              aria-controls="stage-someday"
+              onClick={toggleSomeday}
+            >
+              <Icon name="chevronRight" size={14} />
+              <h2 id="stage-someday-h" className="stage-name">
+                Someday
+              </h2>
+            </button>
+            <span
+              className="stage-count"
+              aria-label={`${parked.length} in Someday`}
+            >
+              {parked.length}
+            </span>
+            <span className="stage-note muted">Not due until scheduled</span>
+          </div>
+          {somedayOpen && (
+            <ul
+              id="stage-someday"
+              className="task-list"
+              aria-label="Someday tasks"
+            >
+              {parked.map((t) => (
+                <TaskRow key={t.id} task={t} showStage />
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
     </div>
   );
 }

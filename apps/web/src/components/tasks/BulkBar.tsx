@@ -9,11 +9,12 @@ import { Button } from "../ui/Button";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { DatePickModal } from "./DatePickModal";
-import { postponeChoices } from "./PostponeMenu";
+import { postponeChoices, scheduleChoices } from "./PostponeMenu";
 
 /**
  * Shown while rows are selected (Cmd/Shift-click): postpone, move, set
- * status or delete them all in one transaction (`POST /api/tasks/bulk`).
+ * status, park in Someday or schedule, or delete them all in one
+ * transaction (`POST /api/tasks/bulk`).
  */
 export function BulkBar() {
   const selection = useSelection();
@@ -21,6 +22,7 @@ export function BulkBar() {
   const act = useTaskActions();
   const confirm = useConfirm();
   const [picking, setPicking] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
   const ids = selection.ids;
   if (!ids.length) return null;
 
@@ -83,6 +85,32 @@ export function BulkBar() {
         items={moveItems}
       />
       <Menu
+        label="Someday for selected"
+        className="btn small"
+        trigger={<span>Someday</span>}
+        items={[
+          {
+            label: "Move to Someday",
+            icon: "cloud" as const,
+            onSelect: async () => {
+              if (await act.moveManyToSomeday(ids)) done();
+            },
+          },
+          ...scheduleChoices(app.today).map((c, i) => ({
+            label: `Schedule ${c.label.toLowerCase()}`,
+            separator: i === 0,
+            onSelect: async () => {
+              if (await act.scheduleMany(ids, c.date)) done();
+            },
+          })),
+          {
+            label: "Schedule…",
+            icon: "calendar" as const,
+            onSelect: () => setScheduling(true),
+          },
+        ]}
+      />
+      <Menu
         label="Set status of selected"
         className="btn small"
         trigger={<span>Status</span>}
@@ -119,6 +147,16 @@ export function BulkBar() {
         title={`Postpone ${ids.length} to`}
         onClose={() => setPicking(false)}
         onPick={(to) => void postpone({ to })}
+      />
+      <DatePickModal
+        open={scheduling}
+        title={`Schedule ${ids.length} for`}
+        initial={app.today}
+        confirmLabel="Schedule"
+        onClose={() => setScheduling(false)}
+        onPick={async (date) => {
+          if (await act.scheduleMany(ids, date)) done();
+        }}
       />
     </div>
   );

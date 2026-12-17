@@ -176,3 +176,32 @@ textarea.import-text {
 .person-layout {
   align-items: start;
 }
+
+/* --- Someday --- */
+.someday-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.someday-project:hover {
+  text-decoration: underline;
+}
+.someday-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.someday-mark-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--mark);
+}
+.someday-mark-icon {
+  color: var(--mark);
+}
+.someday-mark-emoji {
+  font-size: 13px;
+}

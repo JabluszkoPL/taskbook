@@ -79,6 +79,7 @@ import {
   notificationClick,
   permissionAllowed,
   planOpenTask,
+  planOpenView,
   portHolderFromHealth,
   quickAddUrl,
   relaunchOpenArgs,
@@ -338,6 +339,20 @@ function onOpenTask(taskId: string): void {
   }
 }
 
+/** Called by the host: a notification about a view (Someday) was clicked. */
+function onOpenView(path: string): void {
+  const plan = planOpenView(phase(), appBase || host?.url || "", path);
+  if (plan.kind === "event") {
+    // The page hears the host's open_view event.
+    showWindow();
+  } else if (plan.create) {
+    createWindow(plan.url);
+    if (process.platform === "darwin") app.focus({ steal: true });
+  } else {
+    void showWindow().loadURL(plan.url);
+  }
+}
+
 /**
  * Quick add: ask the page first (a cancelable `taskbook:quick-add` event the
  * web app handles by opening quick add and calling preventDefault); if
@@ -416,7 +431,7 @@ const notifier: Notifier = {
       } catch (err) {
         log(`mark read failed: ${(err as Error).message}`);
       }
-      if (target.kind === "task") actions.open();
+      if (target.kind === "task" || target.kind === "view") actions.open();
       else showWindow();
     });
     note.on("close", forget);
@@ -980,6 +995,7 @@ async function startHostRetrying(): Promise<RunningHost> {
         version: VERSION,
         notifier,
         onOpenTask,
+        onOpenView,
         jiraFetch,
         log: (line) => console.log(`[host] ${line}`),
       });

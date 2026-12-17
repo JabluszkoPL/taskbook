@@ -120,6 +120,7 @@ export function taskFromRow(r: Row): Task {
     status: s(r.status) as TaskStatus,
     waitingOn: sn(r.waiting_on),
     waitingSince: sn(r.waiting_since),
+    someday: n(r.someday) === 1,
     // Never null once the store has opened (fillMissingDueDates); only the
     // backfill itself sees a row from before every task had a date.
     dueDate: sn(r.due_date) as string,
@@ -134,7 +135,7 @@ export function taskFromRow(r: Row): Task {
 }
 
 export const TASK_INSERT =
-  "INSERT INTO tasks (id, project_id, stage_id, parent_id, title, notes, draft, status, waiting_on, waiting_since, due_date, due_time, reminder_at, recurrence, sort_order, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  "INSERT INTO tasks (id, project_id, stage_id, parent_id, title, notes, draft, status, waiting_on, waiting_since, someday, due_date, due_time, reminder_at, recurrence, sort_order, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 export function taskParams(t: Task): SqlValue[] {
   return [
@@ -150,6 +151,8 @@ export function taskParams(t: Task): SqlValue[] {
     // A backup from before "waiting on" has neither.
     t.waitingOn ?? null,
     t.waitingSince ?? null,
+    // A backup from before Someday has no flag.
+    t.someday === true ? 1 : 0,
     t.dueDate,
     t.dueTime,
     t.reminderAt,
@@ -162,7 +165,7 @@ export function taskParams(t: Task): SqlValue[] {
 }
 
 export const TASK_UPDATE =
-  "UPDATE tasks SET project_id = ?, stage_id = ?, parent_id = ?, title = ?, notes = ?, draft = ?, status = ?, waiting_on = ?, waiting_since = ?, due_date = ?, due_time = ?, reminder_at = ?, recurrence = ?, sort_order = ?, updated_at = ?, completed_at = ? WHERE id = ?";
+  "UPDATE tasks SET project_id = ?, stage_id = ?, parent_id = ?, title = ?, notes = ?, draft = ?, status = ?, waiting_on = ?, waiting_since = ?, someday = ?, due_date = ?, due_time = ?, reminder_at = ?, recurrence = ?, sort_order = ?, updated_at = ?, completed_at = ? WHERE id = ?";
 
 export function taskUpdateParams(t: Task): SqlValue[] {
   return [
@@ -175,6 +178,7 @@ export function taskUpdateParams(t: Task): SqlValue[] {
     t.status,
     t.waitingOn ?? null,
     t.waitingSince ?? null,
+    t.someday === true ? 1 : 0,
     t.dueDate,
     t.dueTime,
     t.reminderAt,

@@ -548,11 +548,21 @@ export class Store {
     return exportBackup(this.db, appVersion, this.clock().toISOString());
   }
 
-  /** Raw tasks, for the notification scheduler. */
+  /**
+   * Raw open tasks, for the notification scheduler: tasks parked in Someday
+   * are left out (they never notify).
+   */
   openTasks(): Task[] {
     return reads
       .allTasks(this.db)
-      .filter((t) => t.status !== "done" && t.status !== "cancelled");
+      .filter(
+        (t) => t.status !== "done" && t.status !== "cancelled" && !t.someday,
+      );
+  }
+
+  /** How many open tasks are parked in Someday (the monthly review). */
+  somedayCount(): number {
+    return reads.somedayCount(this.db);
   }
 
   /**
@@ -693,6 +703,8 @@ export class Store {
         dueTime: extra.dueTime !== undefined ? extra.dueTime : parsed.dueTime,
         recurrence:
           extra.recurrence !== undefined ? extra.recurrence : parsed.recurrence,
+        // "someday" in the line parks it; an explicit someday wins.
+        someday: extra.someday ?? (parsed.someday ? true : undefined),
         handles: [
           ...parsed.people.map((p) => p.handle),
           ...(extra.handles ?? []),

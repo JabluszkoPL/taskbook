@@ -139,6 +139,12 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           active={pathname === "/upcoming"}
         />
         <NavLink
+          to="/someday"
+          icon="cloud"
+          label="Someday"
+          active={pathname === "/someday"}
+        />
+        <NavLink
           to="/tasks"
           icon="list"
           label="All tasks"

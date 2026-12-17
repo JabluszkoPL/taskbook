@@ -18,6 +18,10 @@
  *  - Waiting on a person (core's waiting.ts): setting `waitingOn` makes the
  *    task waiting and links the person; leaving `waiting` clears it, and so
  *    does removing that person from the task.
+ *  - Someday (core's someday.ts): parking a task parks its open subtasks; a
+ *    due date change (unless it parks the task too) or `someday: false`
+ *    brings it back, with its parked subtasks, none due before it. A new
+ *    subtask of a parked task is parked. Parked repeats are not caught up.
  */
 import type {
   AddPeopleRequest,
@@ -78,6 +82,7 @@ import {
   getTask,
   inboxProject,
   jiraLinks,
+  NOT_SOMEDAY,
   personIdsOf,
   requirePerson,
   requireProject,
@@ -187,6 +192,12 @@ function checkWaitingStatus(status: unknown, waitingOn: unknown): void {
       `A task waiting on someone has status waiting, not ${String(status)}.`,
     );
   }
+}
+
+function checkSomeday(value: unknown): boolean {
+  if (typeof value !== "boolean")
+    throw badRequest("someday must be true or false.");
+  return value;
 }
 
 function checkRecurrence(value: unknown): Recurrence | null {
@@ -428,6 +439,11 @@ export function createTask(
     req.reminderAt === undefined ? null : checkReminder(req.reminderAt);
   const recurrence =
     req.recurrence === undefined ? null : checkRecurrence(req.recurrence);
+  // A subtask of a parked task is parked with it.
+  const someday =
+    req.someday === undefined
+      ? (parent?.someday ?? false)
+      : checkSomeday(req.someday);
 
   const people = [
     ...(req.personIds ?? []).map((id) => requirePerson(tx.db, id)),
@@ -450,6 +466,7 @@ export function createTask(
     status,
     waitingOn: waiting.waitingOn,
     waitingSince: waiting.waitingSince,
+    someday,
     dueDate,
     dueTime,
     reminderAt,
@@ -492,14 +509,20 @@ function writeTask(tx: Tx, before: Task, after: Task): boolean {
   if (changes.length > 0) after.updatedAt = tx.nowIso;
   tx.db.run(TASK_UPDATE, taskUpdateParams(after));
   // When the due moment or reminder last moved: the scheduler does not fire
-  // for a moment that had already passed when it was set.
-  if (before.dueDate !== after.dueDate || before.dueTime !== after.dueTime) {
+  // for a moment that had already passed when it was set. Coming back from
+  // Someday counts as setting both (what passed while parked stays quiet).
+  const unparked = before.someday === true && !after.someday;
+  if (
+    before.dueDate !== after.dueDate ||
+    before.dueTime !== after.dueTime ||
+    unparked
+  ) {
     tx.db.run("UPDATE tasks SET due_changed_at = ? WHERE id = ?", [
       tx.nowIso,
       after.id,
     ]);
   }
-  if (before.reminderAt !== after.reminderAt) {
+  if (before.reminderAt !== after.reminderAt || unparked) {
     tx.db.run("UPDATE tasks SET reminder_changed_at = ? WHERE id = ?", [
       tx.nowIso,
       after.id,
@@ -596,6 +619,9 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
     after.reminderAt = checkReminder(patch.reminderAt);
   if (patch.recurrence !== undefined)
     after.recurrence = checkRecurrence(patch.recurrence);
+  // Parking keeps the date; a new date (or `someday: false`) brings it back.
+  if (patch.someday !== undefined) after.someday = checkSomeday(patch.someday);
+  else if (after.dueDate !== before.dueDate) after.someday = false;
 
   let waitingOn: Person | null = null;
   if (patch.status !== undefined || patch.waitingOn !== undefined) {
@@ -635,6 +661,8 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
 
   if (!writeTask(tx, before, after)) return before;
 
+  if (before.someday !== after.someday) followSomeday(tx, after);
+
   // Subtasks follow their parent's project and stage.
   if (
     after.projectId !== before.projectId ||
@@ -665,6 +693,23 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
     spawnNextOccurrence(tx, after);
   }
   return requireTask(tx.db, id);
+}
+
+/**
+ * A task just parked or brought back from Someday: its open subtasks follow.
+ * Coming back, a subtask due before the task moves to the task's date.
+ */
+function followSomeday(tx: Tx, task: Task): void {
+  for (const sub of subtasksOf(tx.db, task.id)) {
+    if (isClosed(sub.status) || sub.someday === task.someday) continue;
+    writeTask(tx, sub, {
+      ...sub,
+      someday: task.someday,
+      ...(!task.someday && sub.dueDate < task.dueDate
+        ? { dueDate: task.dueDate }
+        : {}),
+    });
+  }
 }
 
 /**
@@ -751,11 +796,11 @@ function spawnNextOccurrence(tx: Tx, task: Task): Task | null {
  * occurrence, due on its most recent date, not the oldest. Its reminder and
  * subtasks move by the same number of days. The due change is not counted as
  * "set now", so the moved occurrence still notifies at its due time today.
- * Returns the tasks moved.
+ * A task parked in Someday is left as it is. Returns the tasks moved.
  */
 export function catchUpRecurring(tx: Tx): Task[] {
   const rows = tx.db.all<Record<string, SqlValue>>(
-    "SELECT id FROM tasks WHERE recurrence IS NOT NULL AND due_date < ? AND status IN ('todo','doing','waiting') ORDER BY parent_id IS NOT NULL, sort_order",
+    `SELECT id FROM tasks WHERE recurrence IS NOT NULL AND due_date < ? AND status IN ('todo','doing','waiting') AND ${NOT_SOMEDAY} ORDER BY parent_id IS NOT NULL, sort_order`,
     [tx.today],
   );
   const moved: Task[] = [];
@@ -1170,6 +1215,15 @@ export function bulk(tx: Tx, req: BulkRequest): ID[] {
     case "status":
       for (const id of ids) updateTask(tx, id, { status: req.status });
       return ids;
+    case "someday":
+      for (const id of ids) updateTask(tx, id, { someday: true });
+      return ids;
+    case "schedule": {
+      const dueDate = checkDate(req.dueDate, "dueDate");
+      if (!dueDate) throw badRequest("Schedule needs a dueDate.");
+      for (const id of ids) updateTask(tx, id, { dueDate, someday: false });
+      return ids;
+    }
     case "delete": {
       const deleted: ID[] = [];
       for (const id of ids) {
@@ -1180,7 +1234,9 @@ export function bulk(tx: Tx, req: BulkRequest): ID[] {
       return deleted;
     }
     default:
-      throw badRequest("action must be postpone, move, status or delete.");
+      throw badRequest(
+        "action must be postpone, move, status, someday, schedule or delete.",
+      );
   }
 }
 

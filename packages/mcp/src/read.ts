@@ -157,6 +157,8 @@ export interface ListTasksArgs {
   text?: string;
   include_done?: boolean;
   blocked?: boolean;
+  /** true = only tasks parked in Someday, false = none of them. */
+  someday?: boolean;
   limit?: number;
 }
 
@@ -184,6 +186,7 @@ export function listTasks(ctx: ToolContext, args: ListTasksArgs) {
       ...(args.overdue !== undefined ? { overdue: args.overdue } : {}),
       ...(args.text ? { text: args.text } : {}),
       ...(args.blocked !== undefined ? { blocked: args.blocked } : {}),
+      ...(args.someday !== undefined ? { someday: args.someday } : {}),
       includeDone: args.include_done ?? false,
     },
     "due",
