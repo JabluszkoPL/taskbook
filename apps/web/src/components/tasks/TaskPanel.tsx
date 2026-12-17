@@ -25,6 +25,7 @@ import {
   TASK_STATUSES,
   waitingDays,
   type ID,
+  type Person,
 } from "@taskbook/core";
 import { api } from "../../lib/api";
 import {
@@ -230,6 +231,7 @@ function TaskDetailView({
   const copyText = useCopyText();
   const [comment, setComment] = useState("");
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  const talkAbout = useTalkAbout();
 
   useLayoutEffect(() => {
     const el = titleRef.current;
@@ -602,6 +604,7 @@ function TaskDetailView({
                 )
               }
               onRemove={(p) => void act.run(api.removePerson(task.id, p.id))}
+              onTalkAbout={(p) => void talkAbout(task, p)}
             />
           </Prop>
 
@@ -861,6 +864,16 @@ function TaskDetailView({
   );
 }
 
+/** Add a task to the 1:1 list with a person (a talking point linked to it). */
+function useTalkAbout() {
+  const act = useTaskActions();
+  return (task: Pick<TaskView, "id">, person: Pick<Person, "id" | "name">) =>
+    act.run(
+      api.addTalkingPoint(person.id, { taskId: task.id }),
+      `Added to the 1:1 with ${person.name}`,
+    );
+}
+
 /**
  * Who a task waits on: one person picked with the `@` autocomplete (a new
  * name creates them). Picking someone makes the task waiting; removing them
@@ -869,6 +882,7 @@ function TaskDetailView({
 function WaitingOnField({ task, id }: { task: TaskView; id: string }) {
   const app = useAppData();
   const act = useTaskActions();
+  const talkAbout = useTalkAbout();
   const current = task.waitingOn ? app.person(task.waitingOn) : undefined;
   const days =
     task.status === "waiting"
@@ -899,6 +913,7 @@ function WaitingOnField({ task, id }: { task: TaskView; id: string }) {
           if (personId) await setWaitingOn(personId);
         }}
         onRemove={() => void setWaitingOn(null)}
+        onTalkAbout={(p) => void talkAbout(task, p)}
       />
       {days !== null && (
         <span className="waiting-since">

@@ -13,6 +13,7 @@ import {
   normalizeHandle,
   type Checklist,
   type ID,
+  type TalkingPoint,
 } from "@taskbook/core";
 import type {
   ProjectView,
@@ -103,6 +104,38 @@ export function findPerson(store: Store, ref: string): ProjectPerson {
 }
 
 type ProjectPerson = ReturnType<Store["listPeople"]>[number];
+
+/**
+ * A talking point by id, or by its exact text among one person's points
+ * (open ones first; then every discussed one).
+ */
+export function findTalkingPoint(
+  store: Store,
+  ref: string,
+  personRef?: string,
+): TalkingPoint {
+  if (!personRef) {
+    try {
+      return store.getTalkingPoint(ref);
+    } catch {
+      throw new ToolError(
+        `No talking point with id "${ref}". Pass its id from list_talking_points, or the person and its exact text.`,
+      );
+    }
+  }
+  const person = findPerson(store, personRef);
+  const list = store.talkingPoints(person.id, true);
+  const key = normName(ref);
+  const openHit = list.open.some((p) => normName(p.text) === key);
+  return pick(
+    openHit ? list.open : [...list.open, ...list.discussed],
+    ref,
+    "talking point",
+    (p) => p.text,
+    undefined,
+    ` with ${person.name}`,
+  );
+}
 
 /**
  * A task by id, short id (a unique id prefix like the panel's `#3f9c2a71`)

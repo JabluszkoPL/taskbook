@@ -14,6 +14,7 @@ import type {
   AchievementList,
   AddBlockerRequest,
   AddPeopleRequest,
+  AddTalkingPointRequest,
   AgendaView,
   ApiError,
   ApplyChecklistResponse,
@@ -50,6 +51,7 @@ import type {
   SaveChecklistRequest,
   SaveTemplateRequest,
   SearchResults,
+  TalkingPointList,
   SettingsPatch,
   SnapshotInfo,
   TaskDetail,
@@ -60,6 +62,7 @@ import type {
   TimelineView,
   UpdateChecklistRequest,
   UpdatePersonRequest,
+  UpdateTalkingPointRequest,
   UpdateProjectRequest,
   UpdateStageRequest,
   UpdateTaskRequest,
@@ -72,6 +75,7 @@ import {
   type Comment,
   type ID,
   type Person,
+  type TalkingPoint,
   type Settings,
   type Stage,
   type Template,
@@ -112,6 +116,7 @@ const WRITE_TOUCHES: ChangeEntity[] = [
   "people",
   "templates",
   "checklists",
+  "talkingPoints",
   "history",
   "notifications",
 ];
@@ -293,6 +298,20 @@ export const api = {
   updatePerson: (id: ID, req: UpdatePersonRequest) =>
     patch<Person>(`/api/people/${enc(id)}`, req),
   deletePerson: (id: ID) => del(`/api/people/${enc(id)}`),
+
+  /* 1:1 talking points */
+  talkingPoints: (personId: ID) =>
+    get<TalkingPointList>(`/api/people/${enc(personId)}/talking-points`),
+  addTalkingPoint: (personId: ID, req: AddTalkingPointRequest) =>
+    post<TalkingPoint>(`/api/people/${enc(personId)}/talking-points`, req),
+  updateTalkingPoint: (id: ID, req: UpdateTalkingPointRequest) =>
+    patch<TalkingPoint>(`/api/talking-points/${enc(id)}`, req),
+  deleteTalkingPoint: (id: ID) => del(`/api/talking-points/${enc(id)}`),
+  reorderTalkingPoints: (personId: ID, ids: ID[]) =>
+    post<TalkingPointList>(
+      `/api/people/${enc(personId)}/talking-points/reorder`,
+      { ids },
+    ),
 
   /* templates */
   templates: () => get<TemplateSummary[]>("/api/templates"),

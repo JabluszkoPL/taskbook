@@ -117,7 +117,15 @@ export function AppDataProvider({
   const { data, error, reload } = useQuery<Bootstrap>(
     "bootstrap",
     api.bootstrap,
-    ["projects", "tasks", "people", "templates", "settings", "notifications"],
+    [
+      "projects",
+      "tasks",
+      "people",
+      "talkingPoints",
+      "templates",
+      "settings",
+      "notifications",
+    ],
   );
   // A new day changes counts (overdue, due today): refetch in the background.
   const firstDay = useRef(today);

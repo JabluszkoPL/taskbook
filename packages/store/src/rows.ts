@@ -20,6 +20,7 @@ import type {
   Stage,
   Task,
   TaskStatus,
+  TalkingPoint,
   Template,
   TemplateKind,
 } from "@taskbook/core";
@@ -287,6 +288,37 @@ export function checklistFromRow(r: Row): Checklist {
     createdAt: s(r.created_at),
     updatedAt: s(r.updated_at),
   };
+}
+
+export function talkingPointFromRow(r: Row): TalkingPoint {
+  return {
+    id: s(r.id),
+    personId: s(r.person_id),
+    text: s(r.text),
+    taskId: sn(r.task_id),
+    done: n(r.done) === 1,
+    doneAt: sn(r.done_at),
+    sortOrder: n(r.sort_order),
+    createdAt: s(r.created_at),
+    updatedAt: s(r.updated_at),
+  };
+}
+
+export const TALKING_POINT_INSERT =
+  "INSERT INTO talking_points (id, person_id, text, task_id, done, done_at, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+export function talkingPointParams(p: TalkingPoint): SqlValue[] {
+  return [
+    p.id,
+    p.personId,
+    p.text,
+    p.taskId,
+    p.done ? 1 : 0,
+    p.doneAt,
+    p.sortOrder,
+    p.createdAt,
+    p.updatedAt,
+  ];
 }
 
 export const CHECKLIST_INSERT =

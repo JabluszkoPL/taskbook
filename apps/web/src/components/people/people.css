@@ -1,0 +1,215 @@
+/* A person's "Next 1:1": talking points, what is worth raising, discussed. */
+
+.one-on-one .panel-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.point-list {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.point-row {
+  position: relative;
+  padding: 4px 0;
+  border-top: 1px solid var(--row-border);
+  cursor: grab;
+}
+.point-row:first-child {
+  border-top: 0;
+}
+.point-row.dragging {
+  opacity: 0.5;
+}
+.point-row .drag-handle {
+  opacity: 1;
+}
+.point-row.drop-before::before,
+.point-row.drop-after::after,
+.point-list.drop-end::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.point-row.drop-before::before {
+  top: -1px;
+}
+.point-row.drop-after::after {
+  bottom: -1px;
+}
+.point-list.drop-end::after {
+  bottom: 0;
+}
+
+.point-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.point-check {
+  flex: none;
+  margin: 0;
+}
+.point-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.one-on-one input.point-text {
+  width: 100%;
+  border-color: transparent;
+  background: transparent;
+}
+.one-on-one input.point-text:hover {
+  border-color: var(--border);
+}
+.one-on-one input.point-text:focus {
+  border-color: var(--border-strong);
+  background: var(--panel);
+}
+.point-task {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--accent-softer);
+  color: var(--accent-dark);
+  font-size: 12px;
+  cursor: pointer;
+}
+.point-task span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.point-task:hover {
+  background: var(--accent-soft);
+}
+.point-task.closed span {
+  text-decoration: line-through;
+}
+
+.point-add {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--muted);
+}
+.point-add input {
+  flex: 1;
+  min-width: 0;
+}
+
+.point-context {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--row-border);
+}
+.point-context-empty {
+  margin: 0;
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--row-border);
+  font-size: 13px;
+}
+.point-context-group h3 {
+  margin: 0 0 var(--space-1);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.point-context-group ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.point-context-group li {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+}
+.point-context-task {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  width: 100%;
+  padding: 2px 4px;
+  margin-left: -4px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.point-context-task:hover {
+  background: var(--hover);
+}
+.point-context-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.point-due {
+  flex: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.point-blockers {
+  font-size: 12px;
+}
+
+.point-discussed summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+}
+.point-discussed ul {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+.point-discussed li {
+  padding: 4px 0;
+}
+.point-done-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.point-when {
+  flex: none;
+  font-size: 12px;
+}
+
+.people-table .points-count {
+  color: var(--accent-dark);
+  font-weight: 600;
+}
+.point-due.due-overdue {
+  color: var(--danger);
+  font-weight: 600;
+}
+.point-due.due-today {
+  color: var(--accent-dark);
+  font-weight: 600;
+}

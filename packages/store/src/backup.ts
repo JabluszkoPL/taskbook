@@ -22,7 +22,9 @@ import {
   cleanChecklistText,
   findBlockerCycle,
   parseChecklistItems,
+  parseTalkingPointText,
   type BlockerEdge,
+  type TalkingPoint,
 } from "@taskbook/core";
 import { badRequest, type Tx } from "./context";
 import type { SqliteDriver, SqlValue } from "./driver";
@@ -34,6 +36,7 @@ import {
   attachmentFromRow,
   attachmentParams,
   CHECKLIST_INSERT,
+  TALKING_POINT_INSERT,
   checklistFromRow,
   checklistParams,
   commentFromRow,
@@ -46,6 +49,8 @@ import {
   stageParams,
   taskFromRow,
   taskParams,
+  talkingPointFromRow,
+  talkingPointParams,
   templateFromRow,
   toJson,
 } from "./rows";
@@ -96,6 +101,9 @@ export function exportBackup(
     checklists: all("SELECT * FROM checklists ORDER BY created_at, id").map(
       checklistFromRow,
     ),
+    talkingPoints: all(
+      "SELECT * FROM talking_points ORDER BY person_id, done, sort_order, created_at, id",
+    ).map(talkingPointFromRow),
     notifications: all("SELECT * FROM notifications ORDER BY fire_at, id").map(
       notificationFromRow,
     ),
@@ -114,6 +122,7 @@ export function exportBackup(
 }
 
 const TABLES = [
+  "talking_points",
   "history",
   "notifications",
   "comments",
@@ -138,12 +147,18 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
   }
   const db = tx.db;
   const currentMcp = readSettings(db).mcp;
+  // A backup from before 1:1 talking points has none: keep the ones here
+  // (put back below, for the people the backup restores).
+  const currentPoints = d.talkingPoints
+    ? null
+    : db.all<Row>("SELECT * FROM talking_points").map(talkingPointFromRow);
   for (const t of TABLES) db.run(`DELETE FROM ${t}`);
   writeSettings(db, { ...readSettings(db), mcp: currentMcp });
   db.run("DELETE FROM sqlite_sequence WHERE name = 'history'");
 
   const kept: BlockerEdge[] = [];
   let checklistCount: number | null = null;
+  let pointCount = 0;
   try {
     for (const p of d.projects) db.run(PROJECT_INSERT, projectParams(p));
     for (const s of d.stages) {
@@ -270,6 +285,12 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
       }
       checklistCount = ids.size;
     }
+    pointCount = restoreTalkingPoints(
+      tx,
+      d.talkingPoints ?? currentPoints ?? [],
+      new Set(d.people.map((p) => p.id)),
+      taskIds,
+    );
     for (const n of d.notifications) {
       db.run(
         "INSERT INTO notifications (id, task_id, kind, title, body, fire_at, delivered_at, read_at, created_at, dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -346,6 +367,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     comments: d.comments.length,
     templates: d.templates.length,
     ...(checklistCount === null ? {} : { checklists: checklistCount }),
+    ...(d.talkingPoints ? { talkingPoints: pointCount } : {}),
     history: d.history.length,
     notifications: d.notifications.length,
   };
@@ -361,10 +383,61 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     "people",
     "templates",
     "checklists",
+    "talkingPoints",
     "notifications",
     "settings",
     "achievements",
   ] as const)
     tx.touch(e);
   return counts;
+}
+
+/**
+ * Insert talking points from a backup (or the ones kept from before). One
+ * whose person is not restored, without text, or with a repeated id is
+ * dropped; a link to a task that is not restored is cleared. Open points are
+ * numbered again per person in their order. Returns how many went in.
+ */
+function restoreTalkingPoints(
+  tx: Tx,
+  points: readonly TalkingPoint[],
+  peopleIds: Set<string>,
+  taskIds: Set<string>,
+): number {
+  const ids = new Set<string>();
+  const kept: TalkingPoint[] = [];
+  for (const p of points) {
+    if (typeof p !== "object" || p === null) continue;
+    if (typeof p.personId !== "string" || !peopleIds.has(p.personId)) continue;
+    const text = parseTalkingPointText(p.text);
+    if ("error" in text) continue;
+    const id = typeof p.id === "string" && p.id ? p.id : tx.newId();
+    if (ids.has(id)) continue;
+    ids.add(id);
+    const done = p.done === true;
+    const createdAt = typeof p.createdAt === "string" ? p.createdAt : tx.nowIso;
+    kept.push({
+      id,
+      personId: p.personId,
+      text: text.text,
+      taskId:
+        typeof p.taskId === "string" && taskIds.has(p.taskId) ? p.taskId : null,
+      done,
+      doneAt: done
+        ? typeof p.doneAt === "string"
+          ? p.doneAt
+          : createdAt
+        : null,
+      sortOrder: Number(p.sortOrder) || 0,
+      createdAt,
+      updatedAt: typeof p.updatedAt === "string" ? p.updatedAt : createdAt,
+    });
+  }
+  const next = new Map<string, number>();
+  for (const p of [...kept].sort((a, b) => a.sortOrder - b.sortOrder)) {
+    const sortOrder = p.done ? 0 : (next.get(p.personId) ?? 0);
+    if (!p.done) next.set(p.personId, sortOrder + 1);
+    tx.db.run(TALKING_POINT_INSERT, talkingPointParams({ ...p, sortOrder }));
+  }
+  return kept.length;
 }

@@ -172,6 +172,23 @@ export interface Person {
   updatedAt: Instant;
 }
 
+/**
+ * Something to raise at the next 1:1 with a person ("Talk about"). Open
+ * points are ordered by `sortOrder`; a checked one is "discussed" from
+ * `doneAt`. `taskId` links the point to a task (cleared when it is deleted).
+ */
+export interface TalkingPoint {
+  id: ID;
+  personId: ID;
+  text: string;
+  taskId: ID | null;
+  done: boolean;
+  doneAt: Instant | null;
+  sortOrder: number;
+  createdAt: Instant;
+  updatedAt: Instant;
+}
+
 /* ------------------------------ attachments ------------------------------- */
 
 export type AttachmentKind =
@@ -267,6 +284,12 @@ export type HistoryKind =
   | "checklist_changed"
   | "checklist_deleted"
   | "checklist_applied"
+  | "talking_point_added"
+  | "talking_point_changed"
+  | "talking_point_discussed"
+  | "talking_point_reopened"
+  | "talking_point_deleted"
+  | "talking_points_reordered"
   | "project_created"
   | "project_changed"
   | "project_deleted"

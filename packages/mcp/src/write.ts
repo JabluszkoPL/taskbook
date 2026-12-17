@@ -21,6 +21,7 @@ import {
   lookup,
   personSummary,
   projectSummary,
+  talkingPointSummary,
   taskRef,
   taskSummary,
 } from "./format";
@@ -29,6 +30,7 @@ import {
   findPerson,
   findProject,
   findStage,
+  findTalkingPoint,
   findTask,
   findTemplate,
 } from "./resolve";
@@ -743,6 +745,51 @@ export function applyChecklist(
     task: taskRef(ctx.store.taskView(t.id)),
     added: res.taskIds.map((id) => taskSummary(ctx.store.taskView(id), l)),
     skipped: res.skipped,
+  };
+}
+
+export function addTalkingPoint(
+  ctx: ToolContext,
+  args: { person: string; text?: string; task?: string; in_project?: string },
+) {
+  if (!args.text?.trim() && !args.task)
+    throw new ToolError("Give the text, a task, or both.");
+  const person = findPerson(ctx.store, args.person);
+  const task = args.task
+    ? findTask(ctx.store, args.task, args.in_project)
+    : null;
+  const p = ctx.store.addTalkingPoint(
+    person.id,
+    {
+      ...(args.text?.trim() ? { text: args.text } : {}),
+      ...(task ? { taskId: task.id } : {}),
+    },
+    ACTOR,
+  );
+  const list = ctx.store.talkingPoints(person.id);
+  return {
+    added: talkingPointSummary(
+      list.open.find((x) => x.id === p.id) ?? { ...p, task: null },
+    ),
+    person: { id: person.id, name: person.name },
+    openPoints: list.open.length,
+  };
+}
+
+export function completeTalkingPoint(
+  ctx: ToolContext,
+  args: { point: string; person?: string; done?: boolean },
+) {
+  const point = findTalkingPoint(ctx.store, args.point, args.person);
+  const p = ctx.store.updateTalkingPoint(
+    point.id,
+    { done: args.done ?? true },
+    ACTOR,
+  );
+  const list = ctx.store.talkingPoints(p.personId);
+  return {
+    point: { id: p.id, text: p.text, done: p.done, discussedAt: p.doneAt },
+    openPoints: list.open.map(talkingPointSummary),
   };
 }
 

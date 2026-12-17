@@ -9,6 +9,7 @@
 import type {
   AchievementList,
   AddPeopleRequest,
+  AddTalkingPointRequest,
   ApplyChecklistResponse,
   ApplyTemplateRequest,
   ApplyTemplateResponse,
@@ -35,6 +36,7 @@ import type {
   QuickAddResponse,
   SaveChecklistRequest,
   SaveTemplateRequest,
+  TalkingPointList,
   SearchResults,
   SettingsPatch,
   TaskDetail,
@@ -48,6 +50,7 @@ import type {
   UpdateTaskRequest,
   UpdateChecklistRequest,
   UpdateTemplateRequest,
+  UpdateTalkingPointRequest,
   AgendaView,
   BackupFile,
   UnblockedTask,
@@ -73,6 +76,7 @@ import {
   type TaskFilter,
   type TaskSort,
   type Checklist,
+  type TalkingPoint,
   type Template,
 } from "@taskbook/core";
 import {
@@ -162,6 +166,14 @@ import {
   seedExampleChecklist,
   updateChecklist,
 } from "./checklists";
+import {
+  addTalkingPoint,
+  deleteTalkingPoint,
+  reorderTalkingPoints,
+  requireTalkingPoint,
+  talkingPointList,
+  updateTalkingPoint,
+} from "./talkingPoints";
 
 export interface StoreOptions {
   now?: () => Date;
@@ -476,6 +488,18 @@ export class Store {
 
   getPerson(id: ID): PersonDetail {
     return reads.personDetail(this.db, id, this.today());
+  }
+
+  /**
+   * A person's 1:1 talking points: open ones in order, and those checked in
+   * the last 30 days (every checked one with `allDiscussed`).
+   */
+  talkingPoints(personId: ID, allDiscussed = false): TalkingPointList {
+    return talkingPointList(this.db, personId, this.today(), allDiscussed);
+  }
+
+  getTalkingPoint(id: ID): TalkingPoint {
+    return requireTalkingPoint(this.db, id);
   }
 
   listTemplates(): TemplateSummary[] {
@@ -827,6 +851,37 @@ export class Store {
 
   deletePerson(id: ID, actor: Actor = "user"): void {
     this.mutate(actor, (tx) => deletePerson(tx, id));
+  }
+
+  /* -------------------------- 1:1 talking points ------------------------- */
+
+  addTalkingPoint(
+    personId: ID,
+    req: AddTalkingPointRequest,
+    actor: Actor = "user",
+  ): TalkingPoint {
+    return this.mutate(actor, (tx) => addTalkingPoint(tx, personId, req));
+  }
+
+  updateTalkingPoint(
+    id: ID,
+    patch: UpdateTalkingPointRequest,
+    actor: Actor = "user",
+  ): TalkingPoint {
+    return this.mutate(actor, (tx) => updateTalkingPoint(tx, id, patch));
+  }
+
+  deleteTalkingPoint(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => deleteTalkingPoint(tx, id));
+  }
+
+  /** Put a person's open points in this order (every open id, once). */
+  reorderTalkingPoints(
+    personId: ID,
+    ids: ID[],
+    actor: Actor = "user",
+  ): TalkingPoint[] {
+    return this.mutate(actor, (tx) => reorderTalkingPoints(tx, personId, ids));
   }
 
   /* ------------------------------ templates ----------------------------- */

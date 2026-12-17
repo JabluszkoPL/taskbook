@@ -330,6 +330,31 @@ export interface SaveChecklistRequest {
   includeDone?: boolean;
 }
 
+/* ---------------------------- 1:1 talking points --------------------------- */
+
+/** POST /api/people/:id/talking-points */
+export interface AddTalkingPointRequest {
+  /** Required unless taskId is given (then the task's title is the default). */
+  text?: string;
+  /** Link the point to a task. */
+  taskId?: ID;
+}
+
+/** PATCH /api/talking-points/:id */
+export interface UpdateTalkingPointRequest {
+  text?: string;
+  /** Check (discussed) or uncheck; unchecking puts it last of the open ones. */
+  done?: boolean;
+  /** Link to a task, or null to unlink. */
+  taskId?: ID | null;
+}
+
+/** POST /api/people/:id/talking-points/reorder */
+export interface ReorderTalkingPointsRequest {
+  /** Every open point of the person, in the new order. */
+  ids: ID[];
+}
+
 /* --------------------------------- history -------------------------------- */
 
 /** Query string of GET /api/history. */

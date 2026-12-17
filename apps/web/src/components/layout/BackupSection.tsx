@@ -110,6 +110,9 @@ export function BackupSection() {
               {d.checklists
                 ? `${plural(d.checklists.length, "checklist")}, `
                 : ""}
+              {d.talkingPoints
+                ? `${plural(d.talkingPoints.length, "1:1 talking point")}, `
+                : ""}
               {plural(d.history.length, "history event")}.
             </p>
             <div className="settings-actions">

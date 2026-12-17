@@ -63,6 +63,7 @@ export function person(
     createdAt: AT,
     updatedAt: AT,
     openTaskCount: 0,
+    openPointCount: 0,
     ...over,
   };
 }

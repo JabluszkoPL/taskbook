@@ -572,7 +572,17 @@ export function peopleViews(db: SqliteDriver, people: Person[]): PersonView[] {
   )) {
     counts.set(String(r.person_id), Number(r.n));
   }
-  return people.map((p) => ({ ...p, openTaskCount: counts.get(p.id) ?? 0 }));
+  const points = new Map<string, number>();
+  for (const r of db.all<Row>(
+    "SELECT person_id, COUNT(*) AS n FROM talking_points WHERE done = 0 GROUP BY person_id",
+  )) {
+    points.set(String(r.person_id), Number(r.n));
+  }
+  return people.map((p) => ({
+    ...p,
+    openTaskCount: counts.get(p.id) ?? 0,
+    openPointCount: points.get(p.id) ?? 0,
+  }));
 }
 
 export function personDetail(

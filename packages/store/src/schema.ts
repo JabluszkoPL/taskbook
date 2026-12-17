@@ -265,6 +265,26 @@ CREATE TABLE checklists (
 );
 `;
 
+/**
+ * 1:1 talking points (TalkingPoint): what to raise with a person, optionally
+ * linked to a task. They go with their person; a deleted task only unlinks.
+ */
+const V10 = `
+CREATE TABLE talking_points (
+  id          TEXT PRIMARY KEY,
+  person_id   TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  text        TEXT NOT NULL,
+  task_id     TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  done        INTEGER NOT NULL DEFAULT 0,
+  done_at     TEXT,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE INDEX idx_talking_points_person ON talking_points(person_id, done, sort_order);
+CREATE INDEX idx_talking_points_task ON talking_points(task_id);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -275,6 +295,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 7, name: "stage dates", up: V7 },
   { version: 8, name: "task blockers", up: V8 },
   { version: 9, name: "checklists", up: V9 },
+  { version: 10, name: "talking points", up: V10 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

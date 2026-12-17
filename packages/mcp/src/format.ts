@@ -3,7 +3,12 @@
  * and links - what a model needs to answer and to make the next call,
  * without the noise of every stored field.
  */
-import type { PersonView, ProjectView, TaskView } from "@taskbook/contracts";
+import type {
+  PersonView,
+  ProjectView,
+  TalkingPointView,
+  TaskView,
+} from "@taskbook/contracts";
 import {
   attachmentHref,
   attachmentLabel,
@@ -169,6 +174,17 @@ export function personSummary(p: PersonView) {
     ...(p.email ? { email: p.email } : {}),
     ...(p.note ? { note: p.note } : {}),
     openTasks: p.openTaskCount,
+    ...(p.openPointCount ? { openTalkingPoints: p.openPointCount } : {}),
+  };
+}
+
+/** A 1:1 talking point for a model. */
+export function talkingPointSummary(p: TalkingPointView) {
+  return {
+    id: p.id,
+    text: p.text,
+    ...(p.task ? { task: taskRef(p.task) } : {}),
+    ...(p.done ? { discussedAt: p.doneAt } : {}),
   };
 }
 

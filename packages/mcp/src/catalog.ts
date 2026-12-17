@@ -257,6 +257,21 @@ const ENTRIES: ToolEntry[] = [
     (ctx) => read.listPeople(ctx),
   ),
   readTool(
+    "list_talking_points",
+    "List 1:1 talking points",
+    'A person\'s 1:1 list ("Talk about"): open talking points in the order to raise them (id, text, linked task), plus what is worth raising: tasks waiting on them, their blocked tasks and their tasks due within 7 days or overdue. include_discussed adds points checked off in the last 30 days.',
+    obj(
+      {
+        person: str("The person: id, @handle or exact name."),
+        include_discussed: bool(
+          "Also list points discussed (checked off) in the last 30 days.",
+        ),
+      },
+      ["person"],
+    ),
+    (ctx, args) => read.listTalkingPoints(ctx, args),
+  ),
+  readTool(
     "list_templates",
     "List templates",
     "Templates with id, name, kind (project = several stages, stage = one list), description and size.",
@@ -704,6 +719,39 @@ const ENTRIES: ToolEntry[] = [
     (ctx, args) => write.applyChecklist(ctx, args),
   ),
   writeTool(
+    "add_talking_point",
+    "Add a 1:1 talking point",
+    "Add something to raise at the next 1:1 with a person, last on their list. Optionally link a task (its title is the text when none is given); a task already on their open list is refused.",
+    obj(
+      {
+        person: str("The person: id, @handle or exact name."),
+        text: text("What to talk about."),
+        task: TASK,
+        in_project: IN_PROJECT,
+      },
+      ["person"],
+    ),
+    (ctx, args) => write.addTalkingPoint(ctx, args),
+  ),
+  writeTool(
+    "complete_talking_point",
+    "Check off a 1:1 talking point",
+    "Mark a talking point discussed (it leaves the open list and shows under Discussed for 30 days), or done: false to put it back on the list.",
+    obj(
+      {
+        point: str(
+          "The point's id (from list_talking_points), or its exact text together with person.",
+        ),
+        person: str(
+          "The person whose point it is: id, @handle or exact name. Needed when point is text.",
+        ),
+        done: bool("false puts the point back on the open list. Default true."),
+      },
+      ["point"],
+    ),
+    (ctx, args) => write.completeTalkingPoint(ctx, args),
+  ),
+  writeTool(
     "upsert_person",
     "Create or update a person",
     "Update the person given by person (id, @handle or name), or create a new one when person is omitted.",
@@ -780,7 +828,7 @@ export function runTool(
 }
 
 /** Shown to the model once per session. */
-export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: projects (with ordered stages and links), tasks (status todo / doing / waiting / done / cancelled, due date and time, reminders, people, links to Slack / Jira / pages, subtasks, repeat rules, comments), templates and checklists (reusable lists of subtasks: apply_checklist).
+export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: projects (with ordered stages and links), tasks (status todo / doing / waiting / done / cancelled, due date and time, reminders, people, links to Slack / Jira / pages, subtasks, repeat rules, comments), templates, checklists (reusable lists of subtasks: apply_checklist) and per-person 1:1 lists of talking points (list_talking_points).
 
 - Arguments that name a project, stage, task, person, template or checklist take its id or its exact name (case-insensitive; people also by @handle). An ambiguous name is refused with the candidates' ids. Ids are safest; the list and get tools return them.
 - Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. Every task has a due date (today when none is given); it can be moved, never removed. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.

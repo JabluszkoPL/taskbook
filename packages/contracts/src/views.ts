@@ -22,6 +22,7 @@ import type {
   Stage,
   StageSpan,
   Task,
+  TalkingPoint,
   TaskRef,
   TemplateKind,
 } from "@taskbook/core";
@@ -109,6 +110,25 @@ export interface ProjectView extends Project {
 
 export interface PersonView extends Person {
   openTaskCount: number;
+  /** Open 1:1 talking points ("Talk about"). */
+  openPointCount: number;
+}
+
+/** A 1:1 talking point with the task it links to (when it still exists). */
+export interface TalkingPointView extends TalkingPoint {
+  task: TaskRef | null;
+}
+
+/** GET /api/people/:id/talking-points */
+export interface TalkingPointList {
+  personId: ID;
+  /** Open points, in the order they will be raised. */
+  open: TalkingPointView[];
+  /**
+   * Checked points, newest first: by default those checked within the last
+   * 30 days (Warsaw dates); every one with `?discussed=all`.
+   */
+  discussed: TalkingPointView[];
 }
 
 export interface PersonDetail {

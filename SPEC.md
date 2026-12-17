@@ -106,7 +106,18 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
 - **Person**: display name, handle (`@jess`, unique, from the name), optional
   Slack handle, email, note. Created automatically from a new `@mention`;
   mentions in a task's title or notes link the person to the task. No real
-  Slack/Google integration.
+  Slack/Google integration. Deleting a person removes them from every task
+  and deletes their talking points (the confirmation says so).
+- **Talking point** (1:1 agenda, "Talk about"): something to raise at the
+  next 1:1 with a person: text (single-spaced, up to 1000 characters),
+  created time, done + done time, optional linked task (the task's title is
+  the default text; a task already on that person's open list is refused;
+  deleting the task only unlinks the point). Open points (at most 200 per
+  person) keep their order; checking one off makes it "discussed", shown for
+  30 days (Warsaw dates); unchecking puts it last of the open ones. Every
+  change is in history (on the person, and on the linked task). Backups keep
+  points; restoring a backup from before them keeps the points already
+  there for the people it restores.
 - **Attachment** (on a task or a project): kind `slack_channel` (name like
   `#alpha-beta-test`, optional URL), `slack_message` (permalink, optional
   channel, author, quoted text), `jira` (key ->
@@ -134,7 +145,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   stage / project, person added / removed, attachment added / removed, Jira
   status changed, blocker added / removed, unblocked, comment,
   deleted, template applied, checklist created / changed / deleted /
-  applied, project created / changed, stage renamed or its
+  applied, talking point added / changed / discussed / reopened / deleted /
+  reordered, project created / changed, stage renamed or its
   start / end date set, changed or cleared). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
   catches up a repeating task), time, before/after summary.
@@ -203,8 +215,17 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   one, adds the comment "Nudged" and moves the follow-up date 2 working days
   on), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
   person, status, has due, text search; sort), Projects (cards with counts and
-  next deadline and the current stage), Timeline (below), Project page, People (person page = what waits on them
-  and their open tasks),
+  next deadline and the current stage), Timeline (below), Project page, People (the list shows each
+  person's open task and open 1:1 point counts; the person page starts with
+  "Next 1:1" - open talking points: add with Enter, check off, edit in place,
+  reorder by drag or the up / down buttons and Alt+Up / Alt+Down, delete; a
+  point's linked task opens on click - then "worth raising": tasks waiting on
+  them, their blocked open tasks and their other open tasks due within 7
+  days or overdue, each once and opening on click; "Copy agenda" copies
+  Markdown (the points as a checklist, then those three lists) for pasting
+  into chat or a doc; checked points sit under a collapsed "Discussed (n)"
+  for 30 days, uncheck to put one back. Then what waits on them and their
+  open tasks),
   Templates (tabs Templates and Checklists: `/templates/checklists` lists
   checklist cards with their first items; a checklist's page
   `/templates/checklists/:id` edits its name and items - add (Enter, or
@@ -235,7 +256,9 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   waited),
   due date + time picker, quick postpone buttons (+1 day, +1 week, next
   Monday, pick date; weekend-aware), reminder, project + stage selectors,
-  people chips with `@` autocomplete (add / remove, create new person),
+  people chips with `@` autocomplete (add / remove, create new person; each
+  chip, and the "Waiting on" one, has "Add to 1:1 with <name>", which adds
+  the task as a talking point linked to it),
   attachments (paste-to-add with auto-detect), notes with `@` autocomplete,
   draft (plain text, with a Copy button), "Blocked by" (blockers with their
   status, open on click, remove; add one by searching a title or short id;
@@ -386,7 +409,11 @@ of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
 text, blocked, include_done, limit), `get_task` (with comments, attachments,
 blocked by, blocking, history),
-`list_people`, `list_templates`, `get_template`, `list_checklists` (with
+`list_people` (with open task and open talking point counts),
+`list_talking_points` (person; open points in order with their linked task,
+what is worth raising - waiting on them, blocked, due within 7 days or
+overdue - and with `include_discussed` the points discussed in the last 30
+days), `list_templates`, `get_template`, `list_checklists` (with
 their items), `get_history` (scope task /
 project / all, since, limit), `list_notifications`, `list_jira_links` (each
 Jira ticket linked from an open task or live project, with its stored status
@@ -404,6 +431,8 @@ project; `""` clears), `add_comment`, `create_project`, `update_project`
 `create_project_from_template`, `save_template_from_project`,
 `create_checklist` (from items, or from a task's subtasks), `apply_checklist`
 (checklist, task; says what was added and skipped),
+`add_talking_point` (person, text and / or task), `complete_talking_point`
+(point id, or exact text with person; `done: false` puts it back),
 `upsert_person`, `import_markdown` (`dry_run` default true).
 
 Tool descriptions are concise and say what is returned. Results are compact

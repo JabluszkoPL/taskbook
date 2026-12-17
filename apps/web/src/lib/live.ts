@@ -19,6 +19,7 @@ export const ALL_ENTITIES: ChangeEntity[] = [
   "people",
   "templates",
   "checklists",
+  "talkingPoints",
   "history",
   "notifications",
   "settings",

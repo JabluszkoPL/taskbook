@@ -6,6 +6,7 @@ import {
   addDays,
   addMonths,
   spanOverlaps,
+  oneOnOneContext,
   timelineRange,
   type ID,
   type TaskStatus,
@@ -19,6 +20,7 @@ import {
   projectSummary,
   taskRef,
   spanSummary,
+  talkingPointSummary,
   taskSummary,
   templateDetail,
 } from "./format";
@@ -321,6 +323,38 @@ export function getTemplate(ctx: ToolContext, args: { template: string }) {
   return templateDetail(
     ctx.store.getTemplate(findTemplate(ctx.store, args.template).id),
   );
+}
+
+/**
+ * A person's 1:1 list: open talking points in order, what is worth raising
+ * (tasks waiting on them, their blocked tasks, their tasks due within 7 days
+ * or overdue) and, on request, points discussed in the last 30 days.
+ */
+export function listTalkingPoints(
+  ctx: ToolContext,
+  args: { person: string; include_discussed?: boolean },
+) {
+  const person = findPerson(ctx.store, args.person);
+  const list = ctx.store.talkingPoints(person.id);
+  const detail = ctx.store.getPerson(person.id);
+  const context = oneOnOneContext(
+    detail.openTasks,
+    detail.waitingOn,
+    ctx.store.today(),
+  );
+  const l = lookup(ctx.store);
+  return {
+    person: { id: person.id, name: person.name, handle: `@${person.handle}` },
+    open: list.open.map(talkingPointSummary),
+    ...(args.include_discussed
+      ? { discussed: list.discussed.map(talkingPointSummary) }
+      : {}),
+    worthRaising: {
+      waitingOn: context.waitingOn.map((t) => taskSummary(t, l)),
+      blocked: context.blocked.map((t) => taskSummary(t, l)),
+      dueSoon: context.dueSoon.map((t) => taskSummary(t, l)),
+    },
+  };
 }
 
 export function listChecklists(ctx: ToolContext) {

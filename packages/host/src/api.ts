@@ -21,6 +21,9 @@ import type {
   UpdateChecklistRequest,
   ApplyChecklistRequest,
   SaveChecklistRequest,
+  AddTalkingPointRequest,
+  ReorderTalkingPointsRequest,
+  UpdateTalkingPointRequest,
   Health,
   ImportMarkdownRequest,
   McpInfo,
@@ -348,6 +351,30 @@ export function buildApi(deps: ApiDeps): Router {
   );
   r.delete("/api/people/:id", (c) => {
     store.deletePerson(c.params.id);
+    return undefined;
+  });
+
+  /* ------------------------- 1:1 talking points ------------------------- */
+  r.get("/api/people/:id/talking-points", (c) =>
+    store.talkingPoints(c.params.id, qStr(c.query, "discussed") === "all"),
+  );
+  r.post("/api/people/:id/talking-points", (c) =>
+    created(
+      store.addTalkingPoint(c.params.id, body<AddTalkingPointRequest>(c)),
+    ),
+  );
+  r.post("/api/people/:id/talking-points/reorder", (c) => {
+    store.reorderTalkingPoints(
+      c.params.id,
+      body<ReorderTalkingPointsRequest>(c).ids,
+    );
+    return store.talkingPoints(c.params.id);
+  });
+  r.patch("/api/talking-points/:id", (c) =>
+    store.updateTalkingPoint(c.params.id, body<UpdateTalkingPointRequest>(c)),
+  );
+  r.delete("/api/talking-points/:id", (c) => {
+    store.deleteTalkingPoint(c.params.id);
     return undefined;
   });
 

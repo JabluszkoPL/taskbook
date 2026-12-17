@@ -23,6 +23,7 @@ export type ChangeEntity =
   | "people"
   | "templates"
   | "checklists"
+  | "talkingPoints"
   | "history"
   | "notifications"
   | "settings"
