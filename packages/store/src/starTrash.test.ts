@@ -1,0 +1,147 @@
+/**
+ * Where the trash, undo and the priority star / readiness / health meet:
+ * trashed tasks count for nothing, star changes can be undone, and backups
+ * keep both.
+ */
+import type { Store } from "./store";
+import { makeTestStore } from "./testing";
+
+let store: Store;
+
+beforeEach(() => {
+  store = makeTestStore().store;
+});
+
+/** Run a write through `undoable` and return its token. */
+function token(write: () => unknown): string {
+  const { token: t } = store.undoable(write);
+  if (!t) throw new Error("no undo token");
+  return t;
+}
+
+describe("trashed tasks in readiness and health", () => {
+  it("leave a stage's readiness and the project's health", () => {
+    const p = store.createProject({ name: "Alpha", stages: ["Pre"] });
+    const [pre] = p.stages;
+    store.updateStage(pre.id, { endDate: "2026-12-12" });
+    const late = store.createTask({
+      title: "late",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-10",
+    });
+    const done = store.createTask({
+      title: "done",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-01",
+    });
+    store.completeTask(done.id);
+    const waiting = store.createTask({
+      title: "waiting",
+      projectId: p.id,
+      dueDate: "2026-12-20",
+    });
+    store.updateTask(waiting.id, { status: "waiting" });
+    const before = store.getProject(p.id);
+    expect(before.readiness[0]).toMatchObject({ done: 1, open: 1 });
+    expect(before.health?.level).toBe("off_track");
+
+    store.deleteTask(late.id);
+    store.deleteTask(done.id);
+    store.deleteTask(waiting.id);
+    const after = store.getProject(p.id);
+    expect(after.readiness[0]).toMatchObject({
+      done: 0,
+      open: 0,
+      total: 0,
+      percent: null,
+      warnings: [],
+    });
+    expect(after.health).toMatchObject({ level: "on_track", reasons: [] });
+    const tl = store.timeline().projects.find((x) => x.id === p.id)!;
+    expect(tl.health).toEqual(after.health);
+  });
+
+  it("a trashed blocker blocks nothing for health", () => {
+    const p = store.createProject({ name: "Alpha" });
+    const blocked = store.createTask({
+      title: "blocked",
+      projectId: p.id,
+      dueDate: "2026-12-20",
+    });
+    const blocker = store.createTask({
+      title: "blocker",
+      projectId: p.id,
+      dueDate: "2026-12-21",
+    });
+    store.addBlocker(blocked.id, blocker.id);
+    // Linked long ago, so a live blocker would count.
+    store.db.run("UPDATE task_blockers SET created_at = ?", [
+      "2026-12-01T09:00:00.000Z",
+    ]);
+    expect(store.getProject(p.id).health?.level).toBe("at_risk");
+    store.deleteTask(blocker.id);
+    expect(store.getProject(p.id).health?.level).toBe("on_track");
+  });
+});
+
+describe("starred tasks in the trash", () => {
+  it("are left out of starred-first lists", () => {
+    const a = store.createTask({ title: "a", starred: true });
+    const b = store.createTask({ title: "b" });
+    store.deleteTask(a.id);
+    expect(
+      store.listTasks({ starred: true }, "starred").map((t) => t.id),
+    ).toEqual([]);
+    expect(store.listTasks({}, "starred").map((t) => t.id)).toContain(b.id);
+  });
+});
+
+describe("undoing a star", () => {
+  it("takes back a single toggle", () => {
+    const id = store.createTask({ title: "a" }).id;
+    store.undo([token(() => store.updateTask(id, { starred: true }))]);
+    expect(store.taskView(id).starred).toBe(false);
+    store.updateTask(id, { starred: true });
+    store.undo([token(() => store.updateTask(id, { starred: false }))]);
+    expect(store.taskView(id).starred).toBe(true);
+  });
+
+  it("takes back a bulk star as one change, leaving stars it did not set", () => {
+    const a = store.createTask({ title: "a" }).id;
+    const b = store.createTask({ title: "b", starred: true }).id;
+    const t = token(() =>
+      store.bulk({ ids: [a, b], action: "star", starred: true }),
+    );
+    expect(store.taskView(a).starred).toBe(true);
+    store.undo([t]);
+    expect(store.taskView(a).starred).toBe(false);
+    expect(store.taskView(b).starred).toBe(true);
+  });
+
+  it("refuses when the star changed since", () => {
+    const id = store.createTask({ title: "a" }).id;
+    const t = token(() => store.updateTask(id, { starred: true }));
+    store.updateTask(id, { starred: false });
+    store.updateTask(id, { starred: true });
+    expect(() => store.undo([t])).toThrow(/changed since/);
+  });
+});
+
+describe("backups", () => {
+  it("keep a trashed task's star and when it was trashed", () => {
+    const task = store.createTask({ title: "Hot", starred: true });
+    store.deleteTask(task.id);
+    const backup = JSON.parse(JSON.stringify(store.exportBackup("1")));
+    const row = backup.data.tasks.find((r: { id: string }) => r.id === task.id);
+    expect(row).toMatchObject({ starred: true });
+    expect(typeof row.deletedAt).toBe("string");
+
+    const other = makeTestStore().store;
+    other.restoreBackup(backup);
+    expect(other.trash().items.map((i) => i.task.id)).toEqual([task.id]);
+    other.restoreTask(task.id);
+    expect(other.taskView(task.id).starred).toBe(true);
+  });
+});

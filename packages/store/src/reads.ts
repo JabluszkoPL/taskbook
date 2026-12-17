@@ -215,7 +215,7 @@ export function readinessInputs(
   for (const r of db.all<Row>(
     `SELECT id, project_id, stage_id, title, status, due_date FROM tasks
       WHERE stage_id IS NOT NULL AND parent_id IS NULL AND status IN ${OPEN}
-        AND project_id IN (SELECT value FROM json_each(?))`,
+        AND ${LIVE} AND project_id IN (SELECT value FROM json_each(?))`,
     [ids],
   )) {
     const pid = String(r.project_id);
@@ -233,7 +233,7 @@ export function readinessInputs(
   for (const r of db.all<Row>(
     `SELECT stage_id, COUNT(*) AS n FROM tasks
       WHERE stage_id IS NOT NULL AND parent_id IS NULL AND status = 'done'
-        AND project_id IN (SELECT value FROM json_each(?))
+        AND ${LIVE} AND project_id IN (SELECT value FROM json_each(?))
       GROUP BY stage_id`,
     [ids],
   )) {
@@ -278,7 +278,7 @@ export function healthData(
   for (const r of db.all<Row>(
     `SELECT id, project_id, title, status, due_date, waiting_since FROM tasks
       WHERE status IN ${OPEN} AND (due_date < ? OR status = 'waiting')
-        AND project_id IN (SELECT value FROM json_each(?))`,
+        AND ${LIVE} AND project_id IN (SELECT value FROM json_each(?))`,
     [today, ids],
   )) {
     const pid = String(r.project_id);
@@ -300,6 +300,7 @@ export function healthData(
        JOIN tasks t ON t.id = b.task_id
        JOIN tasks o ON o.id = b.blocked_by_id
       WHERE t.status IN ${OPEN} AND o.status IN ${OPEN}
+        AND t.deleted_at IS NULL AND o.deleted_at IS NULL
         AND t.project_id IN (SELECT value FROM json_each(?))
       GROUP BY t.id`,
     [ids],

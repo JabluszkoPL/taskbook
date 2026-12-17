@@ -34,6 +34,7 @@ function setupToday(path = "/") {
     "POST /api/tasks/bulk": (req) => ({
       ids: (req.body as { ids: string[] }).ids,
     }),
+    "POST /api/undo": () => ({ status: 204 }),
   });
 }
 
@@ -60,6 +61,38 @@ describe("priority star", () => {
     expect(server.called("PATCH /api/tasks/t1")[0]!.body).toEqual({
       starred: true,
     });
+  });
+
+  it("says so with Undo, which takes the star back", async () => {
+    const { user, server } = setupToday();
+    await screen.findByText("Fix crash");
+    await user.click(screen.getByRole("button", { name: 'Star "Fix crash"' }));
+    const toast = (await screen.findByText("Starred: Fix crash")).closest(
+      ".toast",
+    ) as HTMLElement;
+    await user.click(within(toast).getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(server.called("POST /api/undo").map((c) => c.body)).toEqual([
+        { tokens: ["undo-1"] },
+      ]),
+    );
+  });
+
+  it("Cmd+Z takes back a bulk star from *", async () => {
+    const { user, server } = setupToday();
+    await screen.findByText("Fix crash");
+    await user.keyboard("{Meta>}");
+    await user.click(screen.getByText("Fix crash"));
+    await user.click(screen.getByText("Ship build"));
+    await user.keyboard("{/Meta}");
+    await screen.findByRole("region", { name: "Bulk actions" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: "*" });
+    await screen.findByText("Starred 2 tasks");
+    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    await waitFor(() =>
+      expect(server.called("POST /api/undo")).toHaveLength(1),
+    );
   });
 
   it("toggles from the row menu", async () => {

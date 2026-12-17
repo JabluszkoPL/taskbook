@@ -291,8 +291,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   no question asked: a toast "Moved to trash: <title>" has Undo (and Cmd+Z
   restores it, see Undo). A task in the trash is
   left out everywhere else: lists and views, counts, search and Cmd+K,
-  notifications and digests, achievements, stage spans, project cards,
-  People pages, and it blocks nothing (its links are kept). A repeating task
+  notifications and digests, achievements, stage spans, stage readiness
+  and project health, project cards, People pages, and it blocks nothing (its links are kept). A repeating task
   moved to the trash makes no next occurrence. The **Trash** view (`/trash`,
   sidebar below History, and Cmd+K) lists trashed tasks newest first with
   their project, when they were trashed and when they go for good, with
