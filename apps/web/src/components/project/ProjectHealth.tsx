@@ -83,6 +83,7 @@ export function HealthBadge({
         }
         items={items}
         width={300}
+        menuClassName="health-menu"
       />
       {quiet}
     </span>

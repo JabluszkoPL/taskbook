@@ -786,6 +786,12 @@ input.stage-title-input:hover {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
+/* Long task titles end in an ellipsis instead of scrolling sideways. */
+.health-menu .menu-item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .health-quiet {
   font-size: 12px;
   color: var(--muted);

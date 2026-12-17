@@ -52,13 +52,13 @@ function pick<T extends { id: string }>(
   );
 }
 
+/**
+ * The project `ref` names (id or exact name). Matches against the plain
+ * projects, then builds the view (counts, readiness, health) of that one.
+ */
 export function findProject(store: Store, ref: string): ProjectView {
-  return pick(
-    store.listProjects({ includeArchived: true }),
-    ref,
-    "project",
-    (p) => p.name,
-  );
+  const p = pick(store.projectsWithStages(), ref, "project", (x) => x.name);
+  return store.getProject(p.id);
 }
 
 export function findStage(

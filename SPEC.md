@@ -79,17 +79,19 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   Inbox) is "On track", "At risk" or "Off track" (success / warning /
   danger tones), the first rule that matches:
 
-  | Level     | When                                                                                                                                                                                       |
-  | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-  | Off track | a stage has ended with tasks still open (its "Ended" warning), or 3 or more open tasks are overdue                                                                                         |
-  | At risk   | 1 or 2 open tasks are overdue, a stage is slipping, an open task has been blocked by an open task for more than 3 days, or a task has been waiting for more than 7 days                    |
-  | On track  | none of these                                                                                                                                                                              |
+  | Level     | When                                                                                                                                                                    |
+  | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Off track | a stage with its own end date has ended with tasks still open (its "Ended" warning), or 3 or more open tasks are overdue                                                |
+  | At risk   | 1 or 2 open tasks are overdue, a stage is slipping, an open task has been blocked by an open task for more than 3 days, or a task has been waiting for more than 7 days |
+  | On track  | none of these                                                                                                                                                           |
 
   Each reason lists its tasks ("Beta ended 4 days ago, 2 open", "3 tasks
   overdue", "Beta slipping: 2 tasks due after it ends", "1 task blocked for
   over 3 days", "1 task waiting for over 7 days"). Overdue counts every open
   task due before today, subtasks and waiting ones (a passed follow-up date)
-  included. A stage that only ends soon ("Ends in 2 days") does not count.
+  included. A stage that only ends soon ("Ends in 2 days") does not count,
+  nor does one whose end comes from its tasks' due dates having "ended":
+  that end is its last due date, so its open tasks are simply overdue.
   Blocked time runs from the oldest link to a still-open blocker. A project
   with no change for 14 days or more (no history event other than the
   system's, such as a recurring roll-over or a Jira status refresh) is also

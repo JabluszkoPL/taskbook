@@ -145,6 +145,13 @@ describe("project health", () => {
         .getAllByRole("menuitem")
         .map((m) => m.textContent),
     ).toEqual(["Fix crash · 2 days ago", "Sign contract · Sun"]);
+    // Each task is described by the reason it is listed under.
+    expect(
+      within(menu).getByRole("menuitem", { name: "Fix crash · 2 days ago" }),
+    ).toHaveAccessibleDescription("Pre-production ended 2 days ago, 1 open");
+    expect(
+      within(menu).getByRole("menuitem", { name: "Sign contract · Sun" }),
+    ).toHaveAccessibleDescription("1 task waiting for over 7 days");
     await user.click(
       within(menu).getByRole("menuitem", { name: "Fix crash · 2 days ago" }),
     );

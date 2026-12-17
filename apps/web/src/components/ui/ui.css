@@ -832,7 +832,8 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--text);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .menu-sep {
   height: 1px;

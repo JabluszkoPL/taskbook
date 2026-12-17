@@ -2594,6 +2594,15 @@ describe("stage dates", () => {
 });
 
 describe("project health", () => {
+  it("lists plain projects with their stages for lookups", () => {
+    const p = store.createProject({ name: "Alpha", stages: ["Pre", "Beta"] });
+    const all = store.projectsWithStages();
+    expect(all.map((x) => x.name)).toEqual(["Inbox", "Alpha"]);
+    expect(all[1].stages.map((s) => s.name)).toEqual(["Pre", "Beta"]);
+    expect(all[1]).not.toHaveProperty("health");
+    expect(store.projectNames().get(p.id)).toBe("Alpha");
+  });
+
   it("is on track for a fresh project and null when not active", () => {
     const p = store.createProject({ name: "Alpha", stages: ["Pre"] });
     expect(store.getProject(p.id).health).toEqual({
@@ -2616,6 +2625,8 @@ describe("project health", () => {
     t.setNow("2026-11-20T09:00:00.000Z");
     const p = store.createProject({ name: "Alpha", stages: ["Pre", "Beta"] });
     const [pre] = p.stages;
+    // Only a stage with its own end date is off track for having ended.
+    store.updateStage(pre.id, { endDate: "2026-12-12" });
     const late = store.createTask({
       title: "late",
       projectId: p.id,
@@ -2699,6 +2710,12 @@ describe("project health", () => {
       "waiting",
     ]);
     expect(after.quietDays).toBeNull();
+
+    // With a derived end, the open task is only overdue: at risk.
+    store.updateStage(pre.id, { endDate: null });
+    const derived = store.getProject(p.id).health!;
+    expect(derived.level).toBe("at_risk");
+    expect(derived.reasons.map((r) => r.kind)).toEqual(["overdue", "waiting"]);
   });
 });
 

@@ -908,17 +908,10 @@ describe("stage dates and the timeline", () => {
 
   it("get_project and list_projects carry project health", () => {
     const p = run("get_project", { project: "Alpha" });
+    // Pre's end is derived from its tasks: they are only overdue.
     expect(p.health).toEqual({
-      level: "Off track",
+      level: "At risk",
       reasons: [
-        {
-          text: "Pre ended 24 days ago, 2 open",
-          severity: "Off track",
-          tasks: [
-            { id: expect.any(String), title: "Kickoff", due: "2026-11-05" },
-            { id: expect.any(String), title: "Brief", due: "2026-11-20" },
-          ],
-        },
         {
           text: "2 tasks overdue",
           severity: "At risk",
@@ -933,8 +926,20 @@ describe("stage dates and the timeline", () => {
       (x: { name: string }) => x.name === "Alpha",
     );
     expect(listed.health).toEqual({
+      level: "At risk",
+      reasons: ["2 tasks overdue"],
+    });
+    // With its own end date, Pre has ended with tasks open: off track.
+    run("update_project", {
+      project: "Alpha",
+      stage_dates: [{ stage: "Pre", end_date: "2026-11-20" }],
+    });
+    expect(run("get_project", { project: "Alpha" }).health).toMatchObject({
       level: "Off track",
-      reasons: ["Pre ended 24 days ago, 2 open", "2 tasks overdue"],
+      reasons: [
+        { text: "Pre ended 24 days ago, 2 open", severity: "Off track" },
+        { text: "2 tasks overdue", severity: "At risk" },
+      ],
     });
     // The Inbox has none.
     expect(
@@ -961,7 +966,7 @@ describe("stage dates and the timeline", () => {
         id: expect.any(String),
         name: "Alpha",
         status: "active",
-        health: "Off track",
+        health: "At risk",
         stages: [
           {
             id: expect.any(String),

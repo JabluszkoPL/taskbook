@@ -414,6 +414,14 @@ export class Store {
     return new Map(reads.allProjects(this.db).map((p) => [p.id, p.name]));
   }
 
+  /**
+   * Every project (archived ones too) with its stages, without counts,
+   * readiness or health: for resolving names and naming stages.
+   */
+  projectsWithStages(): (Project & { stages: Stage[] })[] {
+    return reads.projectsWithStages(this.db);
+  }
+
   getProject(id: ID): ProjectView {
     return reads.projectViews(
       this.db,

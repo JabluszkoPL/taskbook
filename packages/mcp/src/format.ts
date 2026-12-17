@@ -14,6 +14,8 @@ import {
   type Attachment,
   type ProjectHealth,
   type HistoryEvent,
+  type Project,
+  type Stage,
   type TaskRef,
   type StageReadiness,
   type StageSpan,
@@ -22,14 +24,13 @@ import {
 import type { Store } from "@taskbook/store";
 
 export interface Lookup {
-  project(id: string): ProjectView | undefined;
+  /** A project with its stages (no counts, readiness or health). */
+  project(id: string): (Project & { stages: Stage[] }) | undefined;
   person(id: string): PersonView | undefined;
 }
 
 export function lookup(store: Store): Lookup {
-  const projects = new Map(
-    store.listProjects({ includeArchived: true }).map((p) => [p.id, p]),
-  );
+  const projects = new Map(store.projectsWithStages().map((p) => [p.id, p]));
   const people = new Map(store.listPeople().map((p) => [p.id, p]));
   return {
     project: (id) => projects.get(id),

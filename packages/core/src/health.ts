@@ -5,9 +5,11 @@
  * reasons behind it, each listing its tasks.
  *
  * Rules (the first that matches wins):
- *  - Off track: a stage has ended with tasks still open (readiness
- *    `ended`), or {@link HEALTH_OVERDUE_OFF_TRACK} or more tasks are
- *    overdue.
+ *  - Off track: a stage with its own end date has ended with tasks still
+ *    open (readiness `ended`), or {@link HEALTH_OVERDUE_OFF_TRACK} or more
+ *    tasks are overdue. A stage whose end is derived from its tasks ends on
+ *    its last due date, so "ended with tasks open" there only means its open
+ *    tasks are overdue: the overdue reason covers it.
  *  - At risk: a task is overdue, a stage is slipping (readiness
  *    `slipping`), a task has been blocked for more than
  *    {@link HEALTH_BLOCKED_DAYS} days, or a task has been waiting for more
@@ -60,8 +62,11 @@ export interface HealthTaskSince extends ReadinessTaskRef {
 }
 
 export interface HealthInputs {
-  /** The project's stages, for their names. */
-  stages: readonly Pick<Stage, "id" | "name">[];
+  /**
+   * The project's stages: their names, and their own end dates (only a
+   * stage with one can be off track for having ended).
+   */
+  stages: readonly Pick<Stage, "id" | "name" | "endDate">[];
   /** Its stages' readiness (core readiness.ts). */
   readiness: readonly StageReadiness[];
   /** Open tasks due before today (subtasks included). */
@@ -106,13 +111,14 @@ export function projectHealth(
   inputs: HealthInputs,
   today: IsoDate,
 ): ProjectHealth {
-  const names = new Map(inputs.stages.map((s) => [s.id, s.name]));
+  const stages = new Map(inputs.stages.map((s) => [s.id, s]));
   const ended: HealthReason[] = [];
   const slipping: HealthReason[] = [];
   for (const r of inputs.readiness) {
-    const name = names.get(r.stageId) ?? "A stage";
+    const stage = stages.get(r.stageId);
+    const name = stage?.name ?? "A stage";
     for (const w of r.warnings) {
-      if (w.kind === "ended")
+      if (w.kind === "ended" && stage?.endDate)
         ended.push({
           kind: "stage_ended",
           level: "off_track",

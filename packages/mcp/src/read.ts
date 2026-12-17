@@ -256,9 +256,7 @@ export function listJiraLinks(
       .listTasks({ includeDone: args.include_done ?? false })
       .map((t) => [t.id, t]),
   );
-  const projects = new Map(
-    ctx.store.listProjects({ includeArchived: true }).map((p) => [p.id, p]),
-  );
+  const projects = ctx.store.projectNames();
   const tickets = new Map<
     string,
     {
@@ -282,7 +280,7 @@ export function listJiraLinks(
         }
       : {
           attachment: a.id,
-          project: projects.get(a.projectId ?? "")?.name ?? a.projectId,
+          project: projects.get(a.projectId ?? "") ?? a.projectId,
         };
     let t = tickets.get(a.key);
     if (!t) {

@@ -124,6 +124,26 @@ export function inboxProject(db: SqliteDriver): Project {
   return projectFromRow(r);
 }
 
+/**
+ * Every project (Inbox first, then sort order) with its stages in order,
+ * and nothing derived: two queries, for callers that only resolve or name
+ * projects and stages.
+ */
+export function projectsWithStages(
+  db: SqliteDriver,
+): (Project & { stages: Stage[] })[] {
+  const stages = new Map<ID, Stage[]>();
+  for (const r of db.all<Row>(
+    "SELECT * FROM stages ORDER BY sort_order, created_at",
+  )) {
+    const st = stageFromRow(r);
+    const list = stages.get(st.projectId);
+    if (list) list.push(st);
+    else stages.set(st.projectId, [st]);
+  }
+  return allProjects(db).map((p) => ({ ...p, stages: stages.get(p.id) ?? [] }));
+}
+
 export function stagesOf(db: SqliteDriver, projectId: ID): Stage[] {
   return db
     .all<Row>(
@@ -305,7 +325,7 @@ export function healthData(
  */
 function healthOf(
   p: Project,
-  stages: Pick<Stage, "id" | "name">[],
+  stages: Pick<Stage, "id" | "name" | "endDate">[],
   readiness: StageReadiness[],
   data: HealthData,
   today: IsoDate,

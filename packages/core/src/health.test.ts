@@ -37,8 +37,9 @@ const readiness = (
 
 const inputs = (over: Partial<HealthInputs> = {}): HealthInputs => ({
   stages: [
-    { id: "a", name: "Alpha" },
-    { id: "b", name: "Beta" },
+    { id: "a", name: "Alpha", endDate: "2026-12-13" },
+    { id: "b", name: "Beta", endDate: "2026-12-10" },
+    { id: "c", name: "Gamma", endDate: null },
   ],
   readiness: [],
   overdue: [],
@@ -111,6 +112,25 @@ describe("projectHealth", () => {
       TODAY,
     );
     expect(yesterday.reasons[0]!.text).toBe("Alpha ended yesterday, 1 open");
+  });
+
+  it("leaves a stage with a derived end to the overdue reason", () => {
+    // Gamma has no end date of its own: it ended on its last due date, so
+    // its open task is simply overdue.
+    const late = task("2026-12-13");
+    const h = projectHealth(
+      inputs({
+        readiness: [
+          readiness("c", [{ kind: "ended", days: 1, tasks: [late] }]),
+        ],
+        overdue: [late],
+      }),
+      TODAY,
+    );
+    expect(h.level).toBe("at_risk");
+    expect(h.reasons.map((r) => [r.kind, r.text])).toEqual([
+      ["overdue", "1 task overdue"],
+    ]);
   });
 
   it("is at risk when a stage is slipping, but not when it only ends soon", () => {

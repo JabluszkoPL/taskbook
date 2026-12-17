@@ -74,21 +74,21 @@ for today: it can go up or down. The web app celebrates every 5th one.
 
 ## Projects and stages
 
-| Method | Path                                 | Body                    | Returns             | Notes                                                                                                 |
-| ------ | ------------------------------------ | ----------------------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order; `stages`, `links`, `counts`, `nextDue`, `currentStageId`, `readiness`, `health` |
-| POST   | `/api/projects`                      | `CreateProjectRequest`  | `ProjectView` (201) | `stages: string[]` creates them in order                                                              |
-| POST   | `/api/projects/reorder`              | `ReorderRequest {ids}`  | `ProjectView[]`     | listed ids first in that order; Inbox stays first                                                     |
-| GET    | `/api/projects/:id`                  |                         | `ProjectView`       |                                                                                                       |
-| PATCH  | `/api/projects/:id`                  | `UpdateProjectRequest`  | `ProjectView`       | name, color, emoji, description, status (`active` / `paused` / `archived`; not for Inbox)             |
-| DELETE | `/api/projects/:id`                  |                         | 204                 | deletes its tasks too (history stays); Inbox refused. The UI should prefer archiving                  |
-| GET    | `/api/projects/:id/history`          | query as `/api/history` | `HistoryPage`       | the project's activity                                                                                |
-| POST   | `/api/projects/:id/stages`           | `CreateStageRequest`    | `Stage` (201)       | `index` to insert at a position; optional `startDate` / `endDate`                                     |
-| POST   | `/api/projects/:id/stages/reorder`   | `ReorderRequest`        | `Stage[]`           |                                                                                                       |
-| PATCH  | `/api/stages/:id`                    | `UpdateStageRequest`    | `Stage`             | name, note, `startDate`, `endDate` (`null` clears; end before start is a `400`)                       |
-| DELETE | `/api/stages/:id`                    |                         | 204                 | its tasks stay in the project without a stage                                                         |
-| POST   | `/api/projects/:id/links`            | `AttachmentInput`       | `Attachment` (201)  | a project link (Confluence, Jira epic, Slack channel, URL). Remove with `DELETE /api/attachments/:id` |
-| POST   | `/api/projects/:id/save-as-template` | `SaveTemplateRequest`   | `Template` (201)    | whole project (`kind: project`) or one `stageId` (`kind: stage`); offsets from `anchorDate`           |
+| Method | Path                                 | Body                    | Returns             | Notes                                                                                                                 |
+| ------ | ------------------------------------ | ----------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order; `stages`, `links`, `counts`, `nextDue`, `currentStageId`, `readiness`, `health`         |
+| POST   | `/api/projects`                      | `CreateProjectRequest`  | `ProjectView` (201) | `stages: string[]` creates them in order                                                                              |
+| POST   | `/api/projects/reorder`              | `ReorderRequest {ids}`  | `ProjectView[]`     | listed ids first in that order; Inbox stays first                                                                     |
+| GET    | `/api/projects/:id`                  |                         | `ProjectView`       |                                                                                                                       |
+| PATCH  | `/api/projects/:id`                  | `UpdateProjectRequest`  | `ProjectView`       | name, color, emoji, description, status (`active` / `paused` / `archived`; not for Inbox)                             |
+| DELETE | `/api/projects/:id`                  |                         | 204                 | deletes its tasks too (history stays); Inbox refused. The UI should prefer archiving                                  |
+| GET    | `/api/projects/:id/history`          | query as `/api/history` | `HistoryPage`       | the project's activity                                                                                                |
+| POST   | `/api/projects/:id/stages`           | `CreateStageRequest`    | `Stage` (201)       | `index` to insert at a position; optional `startDate` / `endDate`                                                     |
+| POST   | `/api/projects/:id/stages/reorder`   | `ReorderRequest`        | `Stage[]`           |                                                                                                                       |
+| PATCH  | `/api/stages/:id`                    | `UpdateStageRequest`    | `Stage`             | name, note, `startDate`, `endDate` (`null` clears; end before start is a `400`)                                       |
+| DELETE | `/api/stages/:id`                    |                         | 204                 | its tasks stay in the project without a stage                                                                         |
+| POST   | `/api/projects/:id/links`            | `AttachmentInput`       | `Attachment` (201)  | a project link (Confluence, Jira epic, Slack channel, URL). Remove with `DELETE /api/attachments/:id`                 |
+| POST   | `/api/projects/:id/save-as-template` | `SaveTemplateRequest`   | `Template` (201)    | whole project (`kind: project`) or one `stageId` (`kind: stage`); offsets from `anchorDate`                           |
 | GET    | `/api/timeline?from=&to=`            | query `TimelineQuery`   | `TimelineView`      | active and paused projects (no Inbox, nothing archived); each project has `health`, each stage `span` and `readiness` |
 
 A stage may have its own `startDate` / `endDate` (inclusive `YYYY-MM-DD`,
@@ -119,8 +119,9 @@ An active project's **health** (`ProjectHealth { level, reasons, quietDays
 }`, core `health.ts`) is on `ProjectView.health` and
 `TimelineProject.health`; `null` for paused and archived projects and the
 Inbox. `level` is `on_track`, `at_risk` or `off_track`: off track when a
-stage has ended with tasks open (readiness `ended`) or 3 or more open tasks
-are overdue; at risk when 1 or 2 are overdue, a stage is `slipping`, an open
+stage with its own `endDate` has ended with tasks open (readiness `ended`;
+a derived end is its last due date, so there the overdue reason covers it)
+or 3 or more open tasks are overdue; at risk when 1 or 2 are overdue, a stage is `slipping`, an open
 task has been blocked by an open task for more than 3 days (counted from
 the oldest such link) or waiting for more than 7 days; else on track.
 `reasons` (`{ kind, level, text, stageId, tasks }`, `kind` one of
