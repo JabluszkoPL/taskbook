@@ -293,10 +293,13 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   is in focus. When the time is up the host ends it on the second and fires a
   `focus_end` notification "Focus done: <title>" (click opens the task), and
   every window asks what next until one answers: "Mark done", "+5 min" (a
-  new 5-minute session on the task) or "Dismiss"; with celebration sound on,
-  a visible window plays the soft chime once. A session that ran out more
-  than 15 minutes ago (the app was not running) ends without a notification
-  or the question. Stopping early logs the time; under a minute is dropped.
+  new 5-minute session on the task; both only while the task is open) or
+  "Dismiss"; with celebration sound on, a visible window plays the soft
+  chime once. A session that ran out before the app started (it was not
+  running) ends without a notification or the question; after the Mac slept
+  with the app running, both come on waking. A session whose time ran out
+  but that the host has not ended yet (just after waking) ends as completed,
+  dated when it ran out, before any pause, stop, +5 or new start. Stopping early logs the time; under a minute is dropped.
   The session stops (logged) when its task is completed or cancelled, and
   goes with it when the task is deleted. Time is logged per session
   (`focus_sessions`: task, start, end, seconds) with a history event

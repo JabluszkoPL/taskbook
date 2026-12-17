@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ChangeEvent } from "@taskbook/contracts";
 import { StoreError } from "./context";
 import type { Store } from "./store";
@@ -106,9 +109,9 @@ describe("focus sessions", () => {
   it("finishes when the time is up, and asks what next", () => {
     store.startFocus(taskId);
     at(24);
-    expect(store.finishDueFocus(60_000)).toBeNull();
+    expect(store.finishDueFocus()).toBeNull();
     at(25, 20);
-    const done = store.finishDueFocus(15 * 60_000)!;
+    const done = store.finishDueFocus()!;
     expect(done.late).toBe(false);
     expect(done.session).toMatchObject({
       seconds: 1500,
@@ -122,23 +125,98 @@ describe("focus sessions", () => {
     expect(focusEvents().map((e) => [e.summary, e.actor])).toEqual([
       ["Focused 25 min", "system"],
     ]);
-    expect(store.finishDueFocus(60_000)).toBeNull();
+    expect(store.finishDueFocus()).toBeNull();
     store.dismissFocus();
     expect(store.focusState().finished).toBeNull();
   });
 
-  it("a session that ran out long ago ends without asking", () => {
+  it("a Mac that slept with the app running still gets asked", () => {
     store.startFocus(taskId);
     at(300);
-    expect(store.finishDueFocus(15 * 60_000)?.late).toBe(true);
-    expect(store.focusState()).toMatchObject({ active: null, finished: null });
+    const done = store.finishDueFocus()!;
+    expect(done.late).toBe(false);
+    expect(store.focusState().finished?.taskId).toBe(taskId);
+    // The history event is dated when the time ran out, not when it was seen.
+    expect(focusEvents()[0].at).toBe(new Date(T0 + 25 * 60_000).toISOString());
+  });
+
+  it("a session that ran out before the app started ends without asking", () => {
+    const dir = mkdtempSync(join(tmpdir(), "taskbook-focus-"));
+    try {
+      const file = join(dir, "db.sqlite");
+      const first = makeTestStore(TEST_NOW, file);
+      const id = first.store.createTask({ title: "A" }).id;
+      first.store.startFocus(id);
+      first.store.close();
+      const later = new Date(T0 + 300 * 60_000).toISOString();
+      const second = makeTestStore(later, file).store;
+      expect(second.finishDueFocus()?.late).toBe(true);
+      expect(second.focusState()).toMatchObject({
+        active: null,
+        finished: null,
+      });
+      second.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  describe("a session whose time is up but not yet ended (asleep)", () => {
+    beforeEach(() => {
+      store.startFocus(taskId);
+      at(40);
+    });
+    const asked = () => store.focusState().finished?.taskId;
+    const logged = () => focusEvents().map((e) => e.after);
+
+    it("pause ends it as completed instead", () => {
+      expect(store.pauseFocus().active).toBeNull();
+      expect(asked()).toBe(taskId);
+      expect(logged()).toEqual([
+        { seconds: 1500, plannedMinutes: 25, completed: true },
+      ]);
+    });
+
+    it("resume ends it too", () => {
+      expect(store.resumeFocus().active).toBeNull();
+      expect(asked()).toBe(taskId);
+    });
+
+    it("stop logs it as completed", () => {
+      expect(store.stopFocus()).toMatchObject({
+        completed: true,
+        seconds: 1500,
+      });
+      expect(asked()).toBe(taskId);
+    });
+
+    it("+5 min starts a new session after it, crediting only the plan", () => {
+      const next = store.extendFocus().active!;
+      expect(next).toMatchObject({
+        plannedMinutes: 5,
+        remainingSeconds: 300,
+        running: true,
+      });
+      expect(logged()).toEqual([
+        { seconds: 1500, plannedMinutes: 25, completed: true },
+      ]);
+    });
+
+    it("start ends it as completed before the new one", () => {
+      const other = store.createTask({ title: "Next" }).id;
+      store.startFocus(other);
+      expect(logged()).toEqual([
+        { seconds: 1500, plannedMinutes: 25, completed: true },
+      ]);
+      expect(store.focusState().active?.taskId).toBe(other);
+    });
   });
 
   it("+5 min extends the active session, or starts one after it finished", () => {
     store.startFocus(taskId);
     expect(store.extendFocus().active?.plannedMinutes).toBe(30);
     at(30);
-    store.finishDueFocus(60_000);
+    store.finishDueFocus();
     const next = store.extendFocus().active!;
     expect(next).toMatchObject({ taskId, plannedMinutes: 5, running: true });
     expect(store.focusState().finished).toBeNull();
@@ -172,6 +250,14 @@ describe("focus sessions", () => {
       title: "Write the spec v2",
       running: true,
     });
+  });
+
+  it("deleting the task in focus tells listeners about focus", () => {
+    store.startFocus(taskId);
+    const seen: ChangeEvent[] = [];
+    store.onChange((e) => seen.push(e));
+    store.deleteTask(taskId);
+    expect(seen[0].entities).toContain("focus");
   });
 
   it("tells listeners about focus changes", () => {

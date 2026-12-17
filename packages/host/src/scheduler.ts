@@ -23,8 +23,9 @@
  *
  * Each tick also ends a focus session whose time is up (the host ticks at
  * that moment too, see {@link NotificationScheduler.tickNow}) with a
- * `focus_end` notification "Focus done: <title>"; one that ran out while
- * the app was not running ends quietly.
+ * `focus_end` notification "Focus done: <title>"; one that ran out before
+ * the host started (the app was not running) ends quietly. A Mac that slept
+ * with the app running still gets it, when it wakes.
  *
  * Settings: each kind can be turned off; "quiet weekends" silences due
  * notifications on Saturday and Sunday (explicit reminders still fire).
@@ -43,8 +44,6 @@ import type { Notifier } from "./notifier";
 
 export const TICK_MS = 30_000;
 export const CATCH_UP_MS = 24 * 60 * 60 * 1000;
-/** A focus session that ran out longer ago than this ends without a word. */
-export const FOCUS_LATE_MS = 15 * 60 * 1000;
 
 export interface SchedulerOptions {
   store: Store;
@@ -168,7 +167,7 @@ export class NotificationScheduler {
   /** End a focus session whose time is up; its notification, if any is due. */
   private finishFocus(): NewNotification | null {
     const { store } = this.options;
-    const done = store.finishDueFocus(FOCUS_LATE_MS);
+    const done = store.finishDueFocus();
     if (!done || done.late) return null;
     const project = store
       .listProjects({ includeArchived: true })

@@ -78,13 +78,15 @@ export function MiniFocus({ onOpen }: { onOpen: (taskId: ID) => void }) {
           <Icon name="check" size={13} />
         </IconButton>
       )}
-      <button
-        type="button"
-        className="mini-focus-more"
-        onClick={() => void focus.extend()}
-      >
-        +5 min
-      </button>
+      {finished.taskOpen && (
+        <button
+          type="button"
+          className="mini-focus-more"
+          onClick={() => void focus.extend()}
+        >
+          +5 min
+        </button>
+      )}
       <IconButton label="Dismiss" onClick={() => void focus.dismiss()}>
         <Icon name="x" size={13} />
       </IconButton>

@@ -179,6 +179,21 @@ describe("focus end", () => {
     });
   });
 
+  it("a Mac that slept with the app running still notifies when it wakes", async () => {
+    const r = recorder();
+    await start({ notifier: r.notifier });
+    const id = await newTask("Long one");
+    await api("POST", "/api/focus", { taskId: id });
+    later(180);
+    const fired = await host.scheduler.tick();
+    expect(fired.map((n) => [n.kind, n.fireAt])).toEqual([
+      ["focus_end", new Date(T0 + 25 * 60_000).toISOString()],
+    ]);
+    expect(
+      (await api<FocusState>("GET", "/api/focus")).data.finished?.taskId,
+    ).toBe(id);
+  });
+
   it("ends on the second, without waiting for a tick", async () => {
     // A clock that moves with real time, shifted by `offset`.
     let offset = 0;

@@ -281,6 +281,12 @@ describe("focus: when the time is up", () => {
     const { user, server } = setup("/", state({ finished }));
     const card = await screen.findByRole("region", { name: "Focus done" });
     expect(card).toHaveTextContent("Write the spec");
+    // Announced through a live region that was there before it appeared.
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((el) => el.textContent === "Focus done: Write the spec"),
+    ).toBe(true);
     expect(card).toHaveTextContent("25 min focused");
     await user.click(within(card).getByRole("button", { name: "Mark done" }));
     await waitFor(() =>
@@ -349,6 +355,8 @@ describe("focus: when the time is up", () => {
     expect(within(card).queryByRole("button", { name: "Mark done" })).toBe(
       null,
     );
+    expect(within(card).queryByRole("button", { name: "+5 min" })).toBe(null);
+    expect(within(card).getByRole("button", { name: "Dismiss" })).toBeTruthy();
   });
 });
 

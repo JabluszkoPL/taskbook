@@ -49,6 +49,7 @@ import {
   nativeTheme,
   net,
   Notification as NativeNotification,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -110,6 +111,7 @@ import {
   trayClickAction,
   trayLabel,
   focusTrayLabel,
+  type TrayFocus,
   URL_SCHEME,
   type DeepLinkEvent,
   type PortHolder,
@@ -716,9 +718,7 @@ function refreshTray(): void {
   const label = trayLabel(counts);
   const focus = trayFocusLabel();
   tray.setTitle(focus?.title ?? label.title, { fontType: "monospacedDigit" });
-  tray.setToolTip(
-    focus ? `Taskbook - ${focus.summary}` : label.tooltip,
-  );
+  tray.setToolTip(focus?.tooltip ?? label.tooltip);
   syncFocusTicker(focus?.running ?? false);
   // Not set as the context menu: a left click opens Mini Today instead.
   trayMenu = Menu.buildFromTemplate([
@@ -733,16 +733,19 @@ function refreshTray(): void {
   ]);
 }
 
-/** The menu-bar label of the host's active focus session, if any. */
+/** The host's active focus session as of the last refreshTray. */
+let trayFocus: TrayFocus | null = null;
+
+/** Read the host's active focus session and label it for the menu bar. */
 function trayFocusLabel(): ReturnType<typeof focusTrayLabel> | null {
   if (!host) return null;
   try {
-    const active = host.store.focusState().active;
-    return active ? focusTrayLabel(active, Date.now()) : null;
+    trayFocus = host.store.focusState().active;
   } catch (err) {
     log(`focus state failed: ${(err as Error).message}`);
-    return null;
+    trayFocus = null;
   }
+  return trayFocus ? focusTrayLabel(trayFocus, Date.now()) : null;
 }
 
 /** Focus actions at the top of the menu, straight on the host's store. */
@@ -768,18 +771,17 @@ function focusMenuItems(
   ];
 }
 
-// While a session runs the title counts down every second; only the title
-// changes then (the menu is rebuilt on changes and once a minute).
+// While a session runs the title and tooltip count down every second from
+// the session read by refreshTray (the menu is rebuilt on changes and once a
+// minute; the host's change when the time is up refreshes it all).
 let focusTicker: NodeJS.Timeout | null = null;
 function syncFocusTicker(running: boolean): void {
   if (running && !focusTicker) {
     focusTicker = setInterval(() => {
-      const focus = trayFocusLabel();
-      if (!tray || !focus?.running) {
-        refreshTray();
-        return;
-      }
+      if (!tray || !trayFocus?.running) return;
+      const focus = focusTrayLabel(trayFocus, Date.now());
       tray.setTitle(focus.title, { fontType: "monospacedDigit" });
+      tray.setToolTip(focus.tooltip);
     }, 1000);
     focusTicker.unref();
   } else if (!running && focusTicker) {
@@ -1422,6 +1424,13 @@ async function boot(): Promise<void> {
     if (!fromPopover(event)) return;
     hidePopover();
     showWindow();
+  });
+
+  // Node's timers do not count sleep: on wake, end a focus session whose
+  // time ran out meanwhile (and notify) at once, not at the next tick.
+  powerMonitor.on("resume", () => {
+    void host?.scheduler.tickNow().catch(() => {});
+    refreshTraySoon();
   });
 
   host.store.onChange((event) => {

@@ -210,7 +210,8 @@ describe("focusTrayLabel", () => {
   it("shows the time left and a short title while running", () => {
     expect(focusTrayLabel(running, now)).toEqual({
       title: "18:42 · Write the release…",
-      summary: "Focus: Write the release notes for beta · 18:42 left",
+      tooltip: "Taskbook - Focus: Write the release notes for beta · 18:42 left",
+      summary: "Focus: Write the release notes for beta",
       running: true,
     });
     // It counts from endsAt, rounding up until the very end.
@@ -224,7 +225,9 @@ describe("focusTrayLabel", () => {
     const paused = { ...running, running: false, endsAt: null, remainingSeconds: 605 };
     expect(focusTrayLabel(paused, now + 99_000)).toEqual({
       title: "Paused 10:05 · Write the release…",
-      summary: "Focus: Write the release notes for beta · 10:05 left (paused)",
+      tooltip:
+        "Taskbook - Focus: Write the release notes for beta · 10:05 left (paused)",
+      summary: "Focus (paused): Write the release notes for beta",
       running: false,
     });
   });

@@ -111,7 +111,11 @@ const WRITE_TOUCHES: ChangeEntity[] = [
   "notifications",
 ];
 
-/** A focus change: the session, and the history it logs on its task. */
+/**
+ * Starting or stopping a session may log one (history on its task, the
+ * panel's total); pause, resume and +5 only change the session. (The host's
+ * SSE change says what really changed either way.)
+ */
 const FOCUS_TOUCHES: ChangeEntity[] = ["focus", "tasks", "history"];
 
 async function request<T>(
@@ -324,12 +328,12 @@ export const api = {
   focus: () => get<FocusState>("/api/focus"),
   startFocus: (taskId: ID, minutes?: number) =>
     post<FocusState>("/api/focus", { taskId, minutes }, FOCUS_TOUCHES),
-  pauseFocus: () => post<FocusState>("/api/focus/pause", {}, FOCUS_TOUCHES),
-  resumeFocus: () => post<FocusState>("/api/focus/resume", {}, FOCUS_TOUCHES),
+  pauseFocus: () => post<FocusState>("/api/focus/pause", {}, ["focus"]),
+  resumeFocus: () => post<FocusState>("/api/focus/resume", {}, ["focus"]),
   stopFocus: () => post<FocusState>("/api/focus/stop", {}, FOCUS_TOUCHES),
   /** "+5 min": the active session, or a new one after a finished one. */
   extendFocus: (minutes?: number) =>
-    post<FocusState>("/api/focus/extend", { minutes }, FOCUS_TOUCHES),
+    post<FocusState>("/api/focus/extend", { minutes }, ["focus"]),
   dismissFocus: () => post<FocusState>("/api/focus/dismiss", {}, ["focus"]),
 
   /* settings and MCP */

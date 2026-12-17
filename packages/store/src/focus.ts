@@ -6,6 +6,10 @@
  * instead. A session whose time ran out keeps `prompt` set while the
  * window asks what next ("Mark done", "+5 min", "Dismiss").
  *
+ * A session whose time is up is settled (ended as completed, at the moment
+ * it ran out) before any other focus change, even when the host has not
+ * noticed yet (a Mac waking from sleep): {@link settleDueFocus}.
+ *
  * The active session ends by itself when its task closes (done, cancelled)
  * or goes away (deleting the task deletes its sessions): see
  * {@link endFocusOfClosedTasks}, which the store runs in every change.
@@ -156,6 +160,7 @@ function endSession(
   const task = getTask(tx.db, s.taskId);
   if (task)
     tx.record({
+      at: endIso,
       kind: "task_focused",
       entity: "task",
       entityId: task.id,
@@ -185,6 +190,7 @@ export function startFocus(
   taskId: unknown,
   minutes: unknown,
   defaultMinutes: number,
+  openedAt: number,
 ): FocusSession {
   if (typeof taskId !== "string" || !taskId)
     throw badRequest("taskId must be a task id.");
@@ -194,6 +200,7 @@ export function startFocus(
       `"${task.title}" is ${task.status}: reopen it to focus on it.`,
     );
   const planned = minutesArg(minutes, defaultMinutes);
+  settleDueFocus(tx, openedAt);
   const current = activeFocus(tx.db);
   if (current) endSession(tx, current, tx.nowIso, false);
   clearPrompt(tx);
@@ -216,16 +223,24 @@ export function startFocus(
   return s;
 }
 
-function requireActive(tx: Tx): FocusSession {
+/**
+ * The active session, after settling one whose time is up. Null when that
+ * ended it; refused when there was none at all.
+ */
+function activeAfterSettling(tx: Tx, openedAt: number): FocusSession | null {
+  if (settleDueFocus(tx, openedAt)) return null;
   const s = activeFocus(tx.db);
   if (!s) throw badRequest("No focus session is running.");
   return s;
 }
 
-/** Pause the active session (a paused one stays as it is). */
-export function pauseFocus(tx: Tx): FocusSession {
-  const s = requireActive(tx);
-  if (!s.resumedAt) return s;
+/**
+ * Pause the active session (a paused one stays as it is). Null when its
+ * time had run out: then it ended instead.
+ */
+export function pauseFocus(tx: Tx, openedAt: number): FocusSession | null {
+  const s = activeAfterSettling(tx, openedAt);
+  if (!s || !s.resumedAt) return s;
   const seconds = focusElapsed(s, tx.now.getTime());
   tx.db.run(
     "UPDATE focus_sessions SET seconds = ?, resumed_at = NULL, paused_at = ? WHERE id = ?",
@@ -236,9 +251,9 @@ export function pauseFocus(tx: Tx): FocusSession {
 }
 
 /** Resume a paused session (a running one stays as it is). */
-export function resumeFocus(tx: Tx): FocusSession {
-  const s = requireActive(tx);
-  if (s.resumedAt) return s;
+export function resumeFocus(tx: Tx, openedAt: number): FocusSession | null {
+  const s = activeAfterSettling(tx, openedAt);
+  if (!s || s.resumedAt) return s;
   tx.db.run(
     "UPDATE focus_sessions SET resumed_at = ?, paused_at = NULL WHERE id = ?",
     [tx.nowIso, s.id],
@@ -249,9 +264,12 @@ export function resumeFocus(tx: Tx): FocusSession {
 
 /**
  * Stop the active session early and log it. Returns it, or null when
- * nothing was running or it was under a minute (dropped).
+ * nothing was running or it was under a minute (dropped). One whose time
+ * had run out ends as completed.
  */
-export function stopFocus(tx: Tx): FocusSession | null {
+export function stopFocus(tx: Tx, openedAt: number): FocusSession | null {
+  const settled = settleDueFocus(tx, openedAt);
+  if (settled) return settled.session;
   const s = activeFocus(tx.db);
   if (!s) return null;
   return endSession(tx, s, tx.nowIso, false);
@@ -265,8 +283,11 @@ export function extendFocus(
   tx: Tx,
   minutes: unknown,
   defaultMinutes: number,
+  openedAt: number,
 ): FocusSession {
   const add = minutesArg(minutes, FOCUS_EXTEND_MINUTES);
+  // Time already up: it ends, and +5 starts a new session after it.
+  settleDueFocus(tx, openedAt);
   const s = activeFocus(tx.db);
   if (s) {
     const planned = Math.min(FOCUS_MAX_MINUTES, s.plannedMinutes + add);
@@ -281,7 +302,7 @@ export function extendFocus(
     "SELECT task_id FROM focus_sessions WHERE prompt = 1 ORDER BY ended_at DESC LIMIT 1",
   );
   if (!p) throw badRequest("No focus session to extend.");
-  return startFocus(tx, p.task_id, add, defaultMinutes);
+  return startFocus(tx, p.task_id, add, defaultMinutes, openedAt);
 }
 
 /** Stop asking about a finished session. */
@@ -291,17 +312,19 @@ export function dismissFocus(tx: Tx): void {
 
 /**
  * End the running session if its time is up, as completed at the moment it
- * ran out. It keeps asking (`prompt`) unless that moment is more than
- * `promptWithinMs` ago (the app was not running). Returns it, or null.
+ * ran out. It keeps asking (`prompt`) unless that moment came before
+ * `openedAt`, when this store was opened (the app was not running then):
+ * `late`. A Mac that slept with the app running is not late. Returns it,
+ * or null.
  */
-export function finishDueFocus(
+export function settleDueFocus(
   tx: Tx,
-  promptWithinMs: number,
+  openedAt: number,
 ): { session: FocusSession; task: Task; late: boolean } | null {
   const s = activeFocus(tx.db);
   const endsAt = s ? focusEndsAt(s) : null;
   if (!s || endsAt === null || endsAt > tx.now.getTime()) return null;
-  const late = tx.now.getTime() - endsAt > promptWithinMs;
+  const late = endsAt < openedAt;
   const task = getTask(tx.db, s.taskId);
   const ended = endSession(tx, s, new Date(endsAt).toISOString(), true, !late);
   if (!ended || !task) return null;
@@ -318,6 +341,14 @@ export function endFocusOfClosedTasks(tx: Tx, taskIds: ReadonlySet<ID>): void {
   if (!s || !taskIds.has(s.taskId)) return;
   if (focusTaskGone(getTask(tx.db, s.taskId)))
     endSession(tx, s, tx.nowIso, false);
+}
+
+/** The active session's task, to see after a change whether it went. */
+export function activeFocusTaskId(db: SqliteDriver): ID | null {
+  const r = db.get<{ task_id: string }>(
+    "SELECT task_id FROM focus_sessions WHERE ended_at IS NULL LIMIT 1",
+  );
+  return r ? String(r.task_id) : null;
 }
 
 /** Restore ended sessions from a backup; bad rows are skipped. Returns the count. */

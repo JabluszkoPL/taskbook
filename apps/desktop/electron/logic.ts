@@ -170,7 +170,12 @@ export interface TrayFocus {
 export interface FocusTrayLabel {
   /** Next to the menu-bar icon: time left and a short task title. */
   title: string;
-  /** The disabled first line of the menu. */
+  /** The icon's tooltip, with the time left. */
+  tooltip: string;
+  /**
+   * The disabled first line of the menu: no time, since an open menu does
+   * not change.
+   */
   summary: string;
   running: boolean;
 }
@@ -196,9 +201,11 @@ export function focusTrayLabel(
   const left = clockText(focusSecondsLeft(focus, nowMs));
   const name = shortTitle(focus.title) || "Focus";
   const full = focus.title.replace(/\s+/g, " ").trim() || "a task";
+  const paused = focus.running ? "" : " (paused)";
   return {
     title: `${focus.running ? "" : "Paused "}${left} · ${name}`,
-    summary: `Focus: ${full} · ${left} left${focus.running ? "" : " (paused)"}`,
+    tooltip: `Taskbook - Focus: ${full} · ${left} left${paused}`,
+    summary: `Focus${paused}: ${full}`,
     running: focus.running,
   };
 }

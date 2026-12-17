@@ -232,8 +232,9 @@ A session that ends is logged: a `focus_sessions` row (seconds) and a
 carries `focusedSeconds`, their sum. When the time is up the host ends it
 (on the second, and at the latest on the next scheduler tick) and fires a
 `focus_end` notification "Focus done: <title>" (click opens the task); one
-that ran out over 15 minutes ago (the app was not running) ends quietly. The
-session also ends when its task is completed, cancelled or deleted. Changes
+that ran out before the host started (the app was not running) ends quietly.
+Pause, resume, stop, extend and a new start first end a session whose time
+is up as completed, at the moment it ran out. The session also ends when its task is completed, cancelled or deleted. Changes
 carry the `focus` entity.
 
 ## Achievements
