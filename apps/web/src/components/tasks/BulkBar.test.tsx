@@ -43,7 +43,7 @@ describe("bulk actions", () => {
     });
   });
 
-  it("moves the selection to the trash, and Undo restores each", async () => {
+  it("moves the selection to the trash, and Undo restores them", async () => {
     const tasks = ["One", "Two"].map((title, i) =>
       task({ id: `t${i}`, title, dueDate: TODAY, sortOrder: i }),
     );
@@ -59,8 +59,7 @@ describe("bulk actions", () => {
       "POST /api/tasks/bulk": (req) => ({
         ids: (req.body as { ids: string[] }).ids,
       }),
-      "POST /api/trash/:id/restore": (_req, { id }) =>
-        tasks.find((t) => t.id === id),
+      "POST /api/undo": () => ({ status: 204 }),
     });
     await screen.findByText("One");
     await user.keyboard("{Meta>}");
@@ -79,8 +78,12 @@ describe("bulk actions", () => {
       await screen.findByText("Moved 2 tasks to trash"),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Undo" }));
+    // One undo takes the whole bulk back.
     await waitFor(() =>
-      expect(server.called("POST /api/trash/:id/restore")).toHaveLength(2),
+      expect(server.called("POST /api/undo")[0]?.body).toEqual({
+        tokens: ["undo-1"],
+      }),
     );
+    expect(await screen.findByText("Restored 2 tasks")).toBeInTheDocument();
   });
 });

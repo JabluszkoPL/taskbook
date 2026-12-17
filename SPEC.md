@@ -234,7 +234,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   it).
 - **Trash**: deleting a task (row menu, task panel, bulk, MCP
   `delete_task`) moves it to the trash with its subtasks (`deletedAt`), with
-  no question asked: a toast "Moved to trash" has Undo. A task in the trash is
+  no question asked: a toast "Moved to trash: <title>" has Undo (and Cmd+Z
+  restores it, see Undo). A task in the trash is
   left out everywhere else: lists and views, counts, search and Cmd+K,
   notifications and digests, achievements, stage spans, project cards,
   People pages, and it blocks nothing (its links are kept). A repeating task
@@ -250,6 +251,29 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   30 days, at start and on every scheduler tick (history "deleted forever", actor `system`). History: "moved to
   trash", "restored", "deleted forever". Backups carry trashed tasks with
   `deletedAt`.
+- **Undo**: completing or reopening a task, changing its status, deleting it
+  (to the trash), moving it to another project or stage, changing its due
+  date or postponing it, and every bulk action, made in this window, show a
+  toast that says what happened ("Done: <title>", "Moved 3 tasks to Alpha /
+  Beta", "Postponed to 15 Dec: <title>") with **Undo** for 6 s. Only the
+  newest such toast shows (it takes the older one's place); other toasts
+  (Unblocked, Done by your AI assistant) stack with it. Undo, or `Cmd+Z`
+  (`Ctrl+Z`) while focus is not in a text field, takes the change back;
+  the window keeps its last 20 such changes and `Cmd+Z` takes back the
+  newest one left, toast or not ("Nothing to undo" when none). A toast says
+  what was undone ("Undone: ...", "Restored: <title>"). The host undoes a
+  whole change at once (a bulk action is one undo): fields go back to what
+  they were, tasks moved to the trash come back with their subtasks. It
+  refuses, and says so, when a task has changed since (a later edit of the
+  same field), was moved to the trash again or deleted for good. Undoing
+  the completion of a repeating task reopens it and also removes the next
+  occurrence that completion created, but only when nothing has touched
+  that occurrence (or its subtasks) since: no edit, comment, postpone,
+  completion or trash. A touched occurrence stays, and the task is just
+  reopened (completing it again then makes no second occurrence). A change
+  that changed nothing (postponing to the date it has) offers no Undo; a
+  reorder within a list neither says anything nor can be undone. The undo
+  is itself a change, logged in history.
 - **Done tasks in lists**: a task marked done in a list stays in place,
   checked. By default (Settings -> General -> Done tasks: "Hide after a
   countdown") it shows a subtle highlight that shrinks right to left as a
@@ -263,6 +287,7 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,
   view; run actions.
 - **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
+  `Cmd+Z` undo the last change (see Undo),
   `Esc` close panel, `[` collapse / expand the sidebar.
 - **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
   the palette) shrinks it to icons only (project emoji / dots, the Today

@@ -323,6 +323,7 @@ function ShortcutList() {
     ["Space, ⌘-click, ⇧-click", "Select tasks for bulk actions"],
     ["F2 or double-click", "Rename a task in place"],
     ["Esc", "Clear the selection, then close the panel"],
+    ["⌘Z", "Undo the last change (done, status, move, date, delete, bulk)"],
     ["[", "Collapse or expand the sidebar"],
   ];
   return (

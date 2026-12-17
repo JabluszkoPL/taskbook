@@ -157,13 +157,15 @@ describe("task panel: lifecycle", () => {
   it("closes quietly after deleting the task from the panel itself", async () => {
     const { user, server } = setup({
       "DELETE /api/tasks/:id": () => ({ status: 204 }),
-      "POST /api/trash/:id/restore": () => T,
+      "POST /api/undo": () => ({ status: 204 }),
     });
     await user.click(
       await screen.findByRole("button", { name: "Delete task" }),
     );
     // No question: it goes to the trash, and the toast can undo it.
-    expect(await screen.findByText("Moved to trash")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Moved to trash: Send the retro form"),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Task details" }),
@@ -175,7 +177,7 @@ describe("task panel: lifecycle", () => {
     // The toast's Undo brings it back.
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() =>
-      expect(server.called("POST /api/trash/t1/restore")).toHaveLength(1),
+      expect(server.called("POST /api/undo")).toHaveLength(1),
     );
   });
 

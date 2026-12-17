@@ -32,10 +32,12 @@ import type {
   UpdateStageRequest,
   UpdateTaskRequest,
   UpdateTemplateRequest,
+  UndoRequest,
   ApplyTemplateRequest,
   CreateProjectFromTemplateRequest,
   AddPeopleRequest,
 } from "@taskbook/contracts";
+import { UNDO_HEADER } from "@taskbook/contracts";
 import {
   TASK_SORTS,
   TASK_STATUSES,
@@ -187,6 +189,16 @@ export function buildApi(deps: ApiDeps): Router {
   const { store } = deps;
   const r = new Router();
 
+  /**
+   * A write the page can take back: its undo token goes out in the
+   * `Taskbook-Undo` header (when what it changed can be undone).
+   */
+  const undoable = <T>(c: RouteContext, write: () => T): T => {
+    const { result, token } = store.undoable(write);
+    if (token) c.res.setHeader(UNDO_HEADER, token);
+    return result;
+  };
+
   /* ------------------------------- general ------------------------------ */
   r.get("/api/health", (): Health => ({
     ok: true,
@@ -276,15 +288,17 @@ export function buildApi(deps: ApiDeps): Router {
     const res = store.quickAdd(req);
     return req.dryRun ? res : created(res);
   });
-  r.post("/api/tasks/bulk", (c): BulkResponse => ({
-    ids: store.bulk(body<BulkRequest>(c)),
-  }));
+  r.post("/api/tasks/bulk", (c): BulkResponse =>
+    undoable(c, () => ({ ids: store.bulk(body<BulkRequest>(c)) })),
+  );
   r.get("/api/tasks/:id", (c) => store.getTask(c.params.id));
   r.patch("/api/tasks/:id", (c) =>
-    store.updateTask(c.params.id, body<UpdateTaskRequest>(c)),
+    undoable(c, () =>
+      store.updateTask(c.params.id, body<UpdateTaskRequest>(c)),
+    ),
   );
   r.delete("/api/tasks/:id", (c) => {
-    store.deleteTask(c.params.id);
+    undoable(c, () => store.deleteTask(c.params.id));
     return undefined;
   });
   /* -------------------------------- trash ------------------------------- */
@@ -300,15 +314,26 @@ export function buildApi(deps: ApiDeps): Router {
     store.taskView(c.params.id);
     return store.history({ ...historyFilter(c.query), taskId: c.params.id });
   });
-  r.post("/api/tasks/:id/complete", (c) => store.completeTask(c.params.id));
-  r.post("/api/tasks/:id/reopen", (c) => store.reopenTask(c.params.id));
+  r.post("/api/tasks/:id/complete", (c) =>
+    undoable(c, () => store.completeTask(c.params.id)),
+  );
+  r.post("/api/tasks/:id/reopen", (c) =>
+    undoable(c, () => store.reopenTask(c.params.id)),
+  );
   r.post("/api/tasks/:id/postpone", (c) =>
-    store.postponeTask(c.params.id, body<PostponeRequest>(c)),
+    undoable(c, () =>
+      store.postponeTask(c.params.id, body<PostponeRequest>(c)),
+    ),
   );
   r.post("/api/tasks/:id/nudge", (c) => store.nudgeTask(c.params.id));
   r.post("/api/tasks/:id/move", (c) =>
-    store.moveTask(c.params.id, body<MoveTaskRequest>(c)),
+    undoable(c, () => store.moveTask(c.params.id, body<MoveTaskRequest>(c))),
   );
+  /* -------------------------------- undo -------------------------------- */
+  r.post("/api/undo", (c) => {
+    store.undo(body<UndoRequest>(c).tokens);
+    return undefined;
+  });
   r.post("/api/tasks/:id/people", (c) =>
     store.addPeople(c.params.id, body<AddPeopleRequest>(c)),
   );

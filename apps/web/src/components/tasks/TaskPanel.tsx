@@ -433,9 +433,10 @@ function TaskDetailView({
               id={`${id}-status`}
               value={task.status}
               onChange={(e) =>
-                void update({
-                  status: e.target.value as (typeof TASK_STATUSES)[number],
-                })
+                void act.setStatus(
+                  task.id,
+                  e.target.value as (typeof TASK_STATUSES)[number],
+                )
               }
             >
               {TASK_STATUSES.map((s) => (
@@ -466,7 +467,7 @@ function TaskDetailView({
                   v ? checkDate(v) : "Every task needs a due date."
                 }
                 onReject={(m) => toast(m, { isError: true })}
-                onCommit={(v) => void update({ dueDate: v })}
+                onCommit={(v) => void act.setDue(task.id, v)}
               />
               <DraftInput
                 type="time"

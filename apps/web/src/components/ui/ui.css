@@ -758,12 +758,20 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-3);
+  max-width: min(560px, calc(100vw - 40px));
+}
+.toast-message {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .toast-error {
   background: var(--danger);
   color: #fff;
 }
 .toast-action {
+  flex: none;
   border: none;
   background: transparent;
   color: inherit;

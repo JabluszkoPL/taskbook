@@ -227,6 +227,28 @@ when the kind cannot be undone (core's `undoPlan` returns null), `409` when
 the entity changed since or is gone. Undoing a completion of a repeating
 task reopens it; the next occurrence it created stays.
 
+## Undo
+
+The page's undo (toast Undo and Cmd+Z, SPEC "Undo") takes back a whole
+write, not one event. These writes answer with a **`Taskbook-Undo`**
+header (`UNDO_HEADER` in contracts) when what they changed can be undone:
+`PATCH /api/tasks/:id`, `DELETE /api/tasks/:id`, `POST /api/tasks/bulk` and
+`POST /api/tasks/:id/complete`, `/reopen`, `/postpone`, `/move`. The value
+is an opaque token naming the history events the write made (a write that
+changed nothing, or only things that cannot be undone, such as a reorder,
+gets none).
+
+`POST /api/undo` with `UndoRequest { tokens }` -> 204. Takes back the writes
+behind the tokens, newest (last) first, in one transaction recorded as a new
+change: changed fields go back (core `changeUndo`, the same per-field rules
+as history undo, folded per task), tasks the write moved to the trash come
+back with their subtasks, and a repeating task whose completion is undone
+also loses the next occurrence that completion created, unless something
+touched that occurrence (or its subtasks) since; then only the task
+reopens. `409` (nothing undone) when a field has changed since, a task was
+trashed again or deleted for good, or the token's history is gone (pruned,
+or replaced by a backup restore); `400` for something that is not a token.
+
 ## Achievements
 
 `GET /api/achievements` -> `AchievementList { achievements, stats }`. Every

@@ -204,6 +204,14 @@ export interface BulkResponse {
   ids: ID[];
 }
 
+/**
+ * `POST /api/undo`: take back the writes behind these tokens (from the
+ * `Taskbook-Undo` response header), newest first, as one change.
+ */
+export interface UndoRequest {
+  tokens: string[];
+}
+
 /** DELETE /api/trash and DELETE /api/trash/:id: tasks deleted for good. */
 export interface EmptyTrashResponse {
   deleted: number;

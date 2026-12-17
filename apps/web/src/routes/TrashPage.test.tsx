@@ -131,7 +131,7 @@ describe("deleting a task", () => {
     const { user, server } = renderApp("/tasks", {
       "GET /api/tasks": () => [SURVEY],
       "DELETE /api/tasks/:id": () => ({ status: 204 }),
-      "POST /api/trash/:id/restore": () => SURVEY,
+      "POST /api/undo": () => ({ status: 204 }),
     });
     await user.click(
       await screen.findByRole("button", {
@@ -143,11 +143,18 @@ describe("deleting a task", () => {
       expect(server.called("DELETE /api/tasks/t-survey")).toHaveLength(1),
     );
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(await screen.findByText("Moved to trash")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Moved to trash: Send the survey"),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() =>
-      expect(server.called("POST /api/trash/t-survey/restore")).toHaveLength(1),
+      expect(server.called("POST /api/undo")[0]?.body).toEqual({
+        tokens: ["undo-1"],
+      }),
     );
+    expect(
+      await screen.findByText("Restored: Send the survey"),
+    ).toBeInTheDocument();
   });
 
   it("finds the Trash in the command palette", async () => {

@@ -147,6 +147,7 @@ import {
   trashList,
   trashTask,
 } from "./trash";
+import { historySeq, undoChanges, undoToken } from "./undo";
 import {
   applyTemplate,
   createProjectFromTemplate,
@@ -252,6 +253,25 @@ export class Store {
       else if (plan.entity === "stage") updateStage(tx, plan.id, patch);
       else updatePerson(tx, plan.id, patch);
     });
+  }
+
+  /**
+   * Run writes the page may want to take back (`write` must not await):
+   * returns its result and a token for {@link undo}, or null when nothing
+   * it changed can be undone (see undo.ts).
+   */
+  undoable<T>(write: () => T): { result: T; token: string | null } {
+    const from = historySeq(this.db);
+    const result = write();
+    return { result, token: undoToken(this.db, from) };
+  }
+
+  /**
+   * Undo the changes behind tokens from {@link undoable}, newest first, as
+   * one new change. Refused (nothing undone) when one has changed since.
+   */
+  undo(tokens: readonly string[], actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => undoChanges(tx, tokens));
   }
 
   /** Every task has a due date: give undated ones today (see tasks.ts). */

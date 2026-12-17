@@ -1,8 +1,12 @@
 /**
  * A fake host for component tests: `fetch` is replaced by a small router.
- * Each route returns a JSON body (or `{ status, body }`); every request is
- * recorded so tests can assert what the UI sent.
+ * Each route returns a JSON body (or `{ status, body, headers }`); every
+ * request is recorded so tests can assert what the UI sent. Like the host,
+ * a successful write answers with an undo token (`undo-<n>` in the
+ * Taskbook-Undo header) unless the reply sets that header itself (to ""
+ * for none); `POST /api/undo` gets none.
  */
+import { UNDO_HEADER } from "@taskbook/contracts";
 import { vi } from "vitest";
 
 export interface FakeRequest {
@@ -12,7 +16,9 @@ export interface FakeRequest {
   body: unknown;
 }
 
-type Reply = unknown | { status: number; body?: unknown };
+type Reply =
+  | unknown
+  | { status: number; body?: unknown; headers?: Record<string, string> };
 export type Handler = (
   req: FakeRequest,
   params: Record<string, string>,
@@ -41,6 +47,7 @@ function match(pattern: string, path: string): Record<string, string> | null {
 export function fakeServer(routes: Record<string, Handler>): FakeServer {
   const table = new Map(Object.entries(routes));
   const calls: FakeRequest[] = [];
+  let undoTokens = 0;
   const find = (method: string, path: string) => {
     for (const [route, handler] of table) {
       const [m, p] = route.split(" ");
@@ -83,15 +90,27 @@ export function fakeServer(routes: Record<string, Handler>): FakeServer {
         typeof reply === "object" &&
         "status" in reply &&
         typeof (reply as { status: unknown }).status === "number"
-          ? (reply as { status: number; body?: unknown })
+          ? (reply as {
+              status: number;
+              body?: unknown;
+              headers?: Record<string, string>;
+            })
           : null;
       const status = explicit ? explicit.status : 200;
       const payload = explicit ? explicit.body : reply;
+      const headers: Record<string, string> = {};
+      if (method !== "GET" && status < 300 && url.pathname !== "/api/undo")
+        headers[UNDO_HEADER] = `undo-${++undoTokens}`;
+      Object.assign(headers, explicit?.headers);
+      if (!headers[UNDO_HEADER]) delete headers[UNDO_HEADER];
       if (status === 204 || payload === undefined)
-        return new Response(null, { status: status === 200 ? 204 : status });
+        return new Response(null, {
+          status: status === 200 ? 204 : status,
+          headers,
+        });
       return new Response(JSON.stringify(payload), {
         status,
-        headers: { "content-type": "application/json" },
+        headers: { ...headers, "content-type": "application/json" },
       });
     }),
   );

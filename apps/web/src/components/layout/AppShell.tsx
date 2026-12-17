@@ -14,6 +14,7 @@ import { useTaskPanel } from "../../lib/panel";
 import { useSelection } from "../../lib/selection";
 import { toggleSidebar } from "../../lib/sidebar";
 import { useTaskActions } from "../../lib/taskActions";
+import { useUndo } from "../../lib/undo";
 import { achievements } from "../../lib/achievements";
 import { AchievementHost } from "../achievements/AchievementHost";
 import { unblockedMessages, unblockedToAnnounce } from "../../lib/unblocked";
@@ -45,8 +46,17 @@ export function AppShell() {
 
   // Latest values for the long-lived listeners below.
   const toast = useToast();
-  const latest = useRef({ openTask, closeTask, taskId, selection, act, toast });
-  latest.current = { openTask, closeTask, taskId, selection, act, toast };
+  const undo = useUndo();
+  const latest = useRef({
+    openTask,
+    closeTask,
+    taskId,
+    selection,
+    act,
+    toast,
+    undo,
+  });
+  latest.current = { openTask, closeTask, taskId, selection, act, toast, undo };
 
   useEffect(() => connectLive(), []);
 
@@ -127,6 +137,19 @@ export function AppShell() {
         return;
       }
       if (e.defaultPrevented || dialogOpen()) return;
+      // Cmd+Z (Ctrl+Z): take back the last change made here. In a text
+      // field it stays the field's own undo (a select has none).
+      if (
+        mod &&
+        !e.altKey &&
+        !e.shiftKey &&
+        e.key.toLowerCase() === "z" &&
+        (!isEditable(e.target) || (e.target as Element).tagName === "SELECT")
+      ) {
+        e.preventDefault();
+        void latest.current.undo.undoLast();
+        return;
+      }
       if (e.key === "Escape") {
         if (isEditable(e.target)) {
           (e.target as HTMLElement).blur();

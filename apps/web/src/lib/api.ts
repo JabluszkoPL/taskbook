@@ -62,7 +62,9 @@ import type {
   UpdateStageRequest,
   UpdateTaskRequest,
   UpdateTemplateRequest,
+  UndoRequest,
 } from "@taskbook/contracts";
+import { UNDO_HEADER } from "@taskbook/contracts";
 import {
   isClosed,
   type Attachment,
@@ -112,12 +114,38 @@ const WRITE_TOUCHES: ChangeEntity[] = [
   "notifications",
 ];
 
+/** Where {@link withUndo} collects undo tokens while its writes are sent. */
+let undoSink: string[] | null = null;
+
+/**
+ * Send writes and collect the undo tokens the host hands back for them
+ * (header `Taskbook-Undo`, on writes it can take back): give them to
+ * `api.undo` to revert the lot. `send` must start its requests right away
+ * (before any await), as every `api` call does.
+ */
+export async function withUndo<T>(
+  send: () => Promise<T>,
+): Promise<{ value: T; tokens: string[] }> {
+  const tokens: string[] = [];
+  const outer = undoSink;
+  undoSink = tokens;
+  let sent: Promise<T>;
+  try {
+    sent = send();
+  } finally {
+    undoSink = outer;
+  }
+  return { value: await sent, tokens };
+}
+
 async function request<T>(
   method: string,
   path: string,
   body?: unknown,
   touches: ChangeEntity[] = WRITE_TOUCHES,
 ): Promise<T> {
+  // Taken before the first await: the withUndo() this call was made in.
+  const sink = undoSink;
   let res: Response;
   try {
     res = await fetch(path, {
@@ -147,6 +175,8 @@ async function request<T>(
     }
     throw new ApiRequestError(res.status, code, message);
   }
+  const token = res.headers.get(UNDO_HEADER);
+  if (token) sink?.push(token);
   if (method !== "GET") invalidate(touches);
   if (res.status === 204) return undefined as T;
   const text = await res.text();
@@ -319,6 +349,9 @@ export const api = {
   history: (query: HistoryQuery = {}) =>
     get<HistoryPage>("/api/history", { ...query }),
   undoHistory: (id: ID) => post<void>(`/api/history/${enc(id)}/undo`),
+  /** Take back the writes behind tokens from {@link withUndo}. */
+  undo: (tokens: string[]) =>
+    post<void>("/api/undo", { tokens } satisfies UndoRequest),
   markRead: (id: ID) =>
     post<void>(`/api/notifications/${enc(id)}/read`, undefined, [
       "notifications",
