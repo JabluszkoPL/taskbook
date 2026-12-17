@@ -1,5 +1,5 @@
 import { projectColor, projectIcon } from "../../lib/projectLook";
-import { Icon } from "../ui/Icon";
+import { ProjectIcon } from "./ProjectIcon";
 
 /**
  * A project's mark in a list: its icon in its colour, its emoji, or a dot in
@@ -24,7 +24,7 @@ export function ProjectMark({
         style={style}
         aria-hidden="true"
       >
-        <Icon name={icon} size={size} />
+        <ProjectIcon name={icon} size={size} />
       </span>
     );
   if (project.emoji)

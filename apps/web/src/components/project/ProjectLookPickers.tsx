@@ -5,7 +5,9 @@ import {
   projectIcon,
 } from "../../lib/projectLook";
 import { DraftInput } from "../ui/DraftField";
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
+import { ProjectIcon } from "./ProjectIcon";
+import type { ProjectIconName } from "./projectGlyphs";
 
 const HEX = /^#[0-9a-f]{6}$/i;
 
@@ -88,13 +90,13 @@ export function ColorPicker({
 }
 
 /** "mapPin" -> "Map pin", for labels. */
-function iconLabel(name: IconName): string {
+function iconLabel(name: ProjectIconName): string {
   const words = name.replace(/([A-Z])/g, " $1").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /**
- * A project's mark: no icon, one of the line icons (drawn in the project's
+ * A project's mark: no icon, one of the two-tone icons (drawn in the project's
  * colour), or an emoji typed in. All three are kept in the `emoji` field.
  */
 export function IconPicker({
@@ -132,7 +134,7 @@ export function IconPicker({
             className={"icon-choice" + (icon === name ? " on" : "")}
             onClick={() => onChange(name)}
           >
-            <Icon name={name} size={16} />
+            <ProjectIcon name={name} size={18} />
           </button>
         ))}
       </div>

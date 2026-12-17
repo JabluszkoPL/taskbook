@@ -1,4 +1,7 @@
-import type { IconName } from "../components/ui/Icon";
+import {
+  PROJECT_GLYPHS,
+  type ProjectIconName,
+} from "../components/project/projectGlyphs";
 
 /**
  * How a project looks: its colour and its mark (a line icon or an emoji).
@@ -20,50 +23,13 @@ export const PROJECT_COLORS = [
 ];
 
 /** Icons a project can take, in the order the picker shows them. */
-export const PROJECT_ICONS: readonly IconName[] = [
-  "folder",
-  "inbox",
-  "briefcase",
-  "rocket",
-  "target",
-  "flag",
-  "star",
-  "heart",
-  "zap",
-  "sparkle",
-  "trophy",
-  "home",
-  "users",
-  "user",
-  "book",
-  "fileText",
-  "clipboard",
-  "calendar",
-  "clock",
-  "chart",
-  "trend",
-  "layers",
-  "box",
-  "code",
-  "wrench",
-  "monitor",
-  "globe",
-  "mapPin",
-  "shield",
-  "leaf",
-  "coffee",
-  "music",
-  "image",
-  "message",
-  "bell",
-  "cloud",
-];
+export const PROJECT_ICONS = Object.keys(PROJECT_GLYPHS) as ProjectIconName[];
 
 const ICONS = new Set<string>(PROJECT_ICONS);
 
 /** The line icon a project's `emoji` field names, or null for an emoji. */
-export function projectIcon(emoji: string): IconName | null {
-  return ICONS.has(emoji) ? (emoji as IconName) : null;
+export function projectIcon(emoji: string): ProjectIconName | null {
+  return ICONS.has(emoji) ? (emoji as ProjectIconName) : null;
 }
 
 /** Categorical colours in tokens.css (`--cat-0` .. `--cat-9`). */

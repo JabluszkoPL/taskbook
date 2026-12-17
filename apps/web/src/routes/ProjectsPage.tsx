@@ -15,6 +15,7 @@ import { Button } from "../components/ui/Button";
 import { EmptyState } from "../components/ui/EmptyState";
 import { Icon } from "../components/ui/Icon";
 import { IconTile } from "../components/ui/IconTile";
+import { ProjectIcon } from "../components/project/ProjectIcon";
 import { Page, PageHeader } from "../components/ui/Page";
 import "../components/project/project.css";
 
@@ -126,12 +127,11 @@ export function ProjectTile({
   const icon = projectIcon(project.emoji);
   if (project.emoji && !icon)
     return <IconTile text={project.emoji} color={color} size={size} />;
+  const name = icon ?? (project.isInbox ? "inbox" : "folder");
   return (
-    <IconTile
-      icon={icon ?? (project.isInbox ? "inbox" : "folder")}
-      color={color}
-      size={size}
-    />
+    <IconTile color={color} size={size}>
+      {(px) => <ProjectIcon name={name} size={px} />}
+    </IconTile>
   );
 }
 

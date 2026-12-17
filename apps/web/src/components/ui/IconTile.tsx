@@ -5,13 +5,21 @@ interface IconTileProps {
   icon?: IconName;
   /** Text instead of an icon, e.g. an initial. */
   text?: string;
+  /** A ready-drawn glyph instead, e.g. a project's icon; sized by the tile. */
+  children?: (px: number) => ReactNode;
   /** Tile tint; defaults to the accent. Any CSS colour. */
   color?: string | null;
   size?: "sm" | "md" | "lg";
 }
 
 /** A rounded, tinted square holding an icon: a project's or tracker's mark. */
-export function IconTile({ icon, text, color, size = "md" }: IconTileProps) {
+export function IconTile({
+  icon,
+  text,
+  color,
+  size = "md",
+  children,
+}: IconTileProps) {
   const px = size === "lg" ? 26 : size === "sm" ? 15 : 19;
   return (
     <span
@@ -19,7 +27,7 @@ export function IconTile({ icon, text, color, size = "md" }: IconTileProps) {
       style={color ? { ["--tile" as string]: color } : undefined}
       aria-hidden="true"
     >
-      {icon ? <Icon name={icon} size={px} /> : text}
+      {children ? children(px) : icon ? <Icon name={icon} size={px} /> : text}
     </span>
   );
 }
