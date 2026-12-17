@@ -73,9 +73,10 @@ function openTasks(store: Store): TaskView[] {
 /* -------------------------------- the week -------------------------------- */
 
 /**
- * plan_my_week: overdue, each of the 7 days from `start` with its tasks,
- * every waiting task with its age, and the stages of active projects that
- * end in those 7 days (with their open task counts).
+ * plan_my_week: overdue, the tasks due from today up to a later `start`
+ * (`beforeStart`, only when start is after today), each of the 7 days from
+ * `start` with its tasks, every waiting task with its age, and the stages of
+ * active projects that end in those 7 days (with their open task counts).
  */
 export function weekSnapshot(store: Store, start: IsoDate) {
   const today = store.today();
@@ -119,6 +120,19 @@ export function weekSnapshot(store: Store, start: IsoDate) {
         open.filter((t) => t.dueDate !== null && t.dueDate < today),
       )
       .map((t) => briefTask(t, l)),
+    ...(start > today
+      ? {
+          beforeStart: cap
+            .take(
+              "beforeStart",
+              open.filter(
+                (t) =>
+                  t.dueDate !== null && t.dueDate >= today && t.dueDate < start,
+              ),
+            )
+            .map((t) => briefTask(t, l)),
+        }
+      : {}),
     days,
     waiting: cap
       .take(
@@ -135,13 +149,13 @@ export function weekSnapshot(store: Store, start: IsoDate) {
 
 /**
  * status_update: one project's stages (and the current one), what was done
- * in the last 7 days (today included), what is overdue and due in the next
- * 7 days, what is blocked and what waits on someone.
+ * in the last 7 days and what is due in the next 7 days (both today
+ * included), what is overdue, what is blocked and what waits on someone.
  */
 export function projectSnapshot(store: Store, project: ProjectView) {
   const today = store.today();
   const since = addDays(today, -6);
-  const until = addDays(today, 7);
+  const until = addDays(today, 6);
   const l = lookup(store);
   const cap = new Capper();
   const all = store.listTasks(
@@ -267,7 +281,8 @@ function clip(text: string, max: number): string {
 
 /**
  * daily_brief: overdue, due today, waiting tasks due for a nudge (with the
- * draft to send and the follow-up date a nudge moves them to) and the tasks
+ * draft to send and the follow-up date a nudge moves them to; these stay out
+ * of overdue and due today) and the tasks
  * whose Jira tickets all turned done (the app suggests completing them).
  */
 export function daySnapshot(store: Store) {
@@ -275,31 +290,30 @@ export function daySnapshot(store: Store) {
   const l = lookup(store);
   const cap = new Capper();
   const open = openTasks(store);
+  // A waiting task due for a nudge is listed there only, not again as
+  // overdue or due today.
+  const nudge = open.filter((t) => canNudge(t, today));
+  const rest = open.filter((t) => !canNudge(t, today));
   return {
     today,
     todayWeekday: weekdayOf(today),
     overdue: cap
       .take(
         "overdue",
-        open.filter((t) => t.dueDate !== null && t.dueDate < today),
+        rest.filter((t) => t.dueDate !== null && t.dueDate < today),
       )
       .map((t) => briefTask(t, l)),
     dueToday: cap
       .take(
         "dueToday",
-        open.filter((t) => t.dueDate === today),
+        rest.filter((t) => t.dueDate === today),
       )
       .map((t) => briefTask(t, l)),
-    nudge: cap
-      .take(
-        "nudge",
-        open.filter((t) => canNudge(t, today)),
-      )
-      .map((t) => ({
-        ...waitingTask(t, l, today),
-        ...(t.draft ? { draft: t.draft } : {}),
-        nextFollowUp: nudgeDate(t.dueDate, today),
-      })),
+    nudge: cap.take("nudge", nudge).map((t) => ({
+      ...waitingTask(t, l, today),
+      ...(t.draft ? { draft: t.draft } : {}),
+      nextFollowUp: nudgeDate(t.dueDate, today),
+    })),
     jiraDone: cap
       .take(
         "jiraDone",

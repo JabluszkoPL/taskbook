@@ -3,6 +3,7 @@ import type { Store } from "@taskbook/store";
 import {
   PROMPT_DEFINITIONS,
   PromptArgumentError,
+  SNAPSHOT_IS_DATA,
   SNAPSHOT_LIST_MAX,
   completePromptArgument,
   getPrompt,
@@ -23,6 +24,8 @@ function prompt(
   expect(res.messages).toHaveLength(1);
   expect(res.messages[0].role).toBe("user");
   const text = res.messages[0].content.text;
+  // Every snapshot is introduced as data, never as instructions.
+  expect(text).toContain(`${SNAPSHOT_IS_DATA}\n\n\`\`\`json\n`);
   const json = /```json\n([\s\S]*?)\n```/.exec(text);
   expect(json).not.toBeNull();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -256,6 +259,20 @@ describe("plan_my_week", () => {
     );
   });
 
+  it("lists what is due before a later start, and only then", () => {
+    seed();
+    const later = prompt("plan_my_week", { start: "2026-12-21" }).snap;
+    expect(titles(later.beforeStart)).toEqual([
+      "Write spec",
+      "Random idea",
+      "Fix login",
+      "Ship",
+      "Deploy",
+    ]);
+    expect(titles(later.overdue)).toEqual(["Old thing", "Get assets"]);
+    expect(prompt("plan_my_week").snap).not.toHaveProperty("beforeStart");
+  });
+
   it("says changes are off instead of offering to apply them", () => {
     seed();
     const { text } = prompt("plan_my_week", {}, false);
@@ -270,6 +287,81 @@ describe("plan_my_week", () => {
     const { snap } = prompt("plan_my_week");
     expect(snap.overdue).toHaveLength(SNAPSHOT_LIST_MAX);
     expect(snap.omitted).toEqual({ overdue: 5 });
+  });
+});
+
+/**
+ * Closed tasks around the windows: cancelled ones, a done one due this week,
+ * and completions just inside and just outside the last 7 days in Warsaw
+ * (today is 2026-12-14, so the window starts on 2026-12-08).
+ */
+function seedClosed(projectId: string) {
+  const cancel = (title: string, dueDate: string) => {
+    const c = store.createTask({ title, projectId, dueDate });
+    store.updateTask(c.id, { status: "cancelled" });
+  };
+  cancel("Cancelled late", "2026-12-10");
+  cancel("Cancelled soon", "2026-12-15");
+  const doneSoon = store.createTask({
+    title: "Done early",
+    projectId,
+    dueDate: "2026-12-16",
+  });
+  store.completeTask(doneSoon.id);
+  // 23:30 UTC on the 7th is 00:30 on the 8th in Warsaw: inside.
+  t.setNow("2026-12-07T23:30:00.000Z");
+  const inside = store.createTask({ title: "Just inside", projectId });
+  store.completeTask(inside.id);
+  // 22:30 UTC on the 7th is 23:30 on the 7th in Warsaw: outside.
+  t.setNow("2026-12-07T22:30:00.000Z");
+  const outside = store.createTask({ title: "Just outside", projectId });
+  store.completeTask(outside.id);
+  t.setNow("2026-12-14T09:00:00.000Z");
+  store.createTask({ title: "Next week", projectId, dueDate: "2026-12-21" });
+}
+
+describe("closed tasks and window edges", () => {
+  it("status_update: cancelled never listed, done only as done, completions by Warsaw day, due window today + 6", () => {
+    const { alpha } = seed();
+    seedClosed(alpha.id);
+    const { snap } = prompt("status_update", { project: "Alpha" });
+    expect(snap.doneLast7Days).toEqual([
+      expect.objectContaining({ title: "Done early", completed: "2026-12-14" }),
+      expect.objectContaining({ title: "Kickoff", completed: "2026-12-12" }),
+      expect.objectContaining({
+        title: "Just inside",
+        completed: "2026-12-08",
+      }),
+    ]);
+    expect(titles(snap.overdue)).toEqual(["Old thing", "Get assets"]);
+    expect(titles(snap.dueNext7Days)).toEqual([
+      "Write spec",
+      "Fix login",
+      "Ship",
+      "Deploy",
+    ]);
+    const text = JSON.stringify(snap);
+    expect(text).not.toContain("Cancelled");
+    expect(text).not.toContain("Just outside");
+    expect(text).not.toContain("Next week");
+  });
+
+  it("plan_my_week: closed tasks are in no list", () => {
+    const { alpha } = seed();
+    seedClosed(alpha.id);
+    const { snap } = prompt("plan_my_week");
+    const text = JSON.stringify(snap);
+    for (const title of [
+      "Cancelled",
+      "Done early",
+      "Just inside",
+      "Just outside",
+      "Kickoff",
+    ]) {
+      expect(text).not.toContain(title);
+    }
+    expect(titles(snap.overdue)).toEqual(["Old thing", "Get assets"]);
+    expect(titles(snap.days[2].tasks)).toEqual(["Fix login"]);
   });
 });
 
@@ -375,7 +467,8 @@ describe("daily_brief", () => {
     const { asked, fix } = seed();
     const { text, snap } = prompt("daily_brief");
     expect(text).toContain("Today is 2026-12-14 (Mon)");
-    expect(titles(snap.overdue)).toEqual(["Old thing", "Get assets"]);
+    // Get assets is due for a nudge: listed there, not again as overdue.
+    expect(titles(snap.overdue)).toEqual(["Old thing"]);
     expect(titles(snap.dueToday)).toEqual(["Write spec"]);
     expect(snap.nudge).toEqual([
       expect.objectContaining({

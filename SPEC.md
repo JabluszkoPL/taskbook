@@ -406,19 +406,20 @@ Tool descriptions are concise and say what is returned. Results are compact
 JSON with task ids, titles, due, status, project, people and links.
 
 Prompts (`prompts/list` / `prompts/get`, whenever MCP is enabled; read only,
-each one user message with today's date, a JSON snapshot with task ids, and
-the request; the model changes things only through the write tools after the
+each one user message with today's date, a JSON snapshot with task ids
+introduced as the user's data (never instructions), and the request; the model changes things only through the write tools after the
 user agrees, and with writes off asks for a list to apply by hand):
 `plan_my_week` (optional `start`, a date or words like "next monday", default
-today: overdue, each of the 7 days, waiting with their age, stages ending
+today: overdue, tasks due before a later start, each of the 7 days, waiting
+with their age, stages ending
 that week; asks for a balanced plan and a table of moves), `status_update`
 (required `project`, completed from live project names: stages and the
-current one, done in the last 7 days, overdue, due in the next 7 days,
-blocked, waiting; asks for a short Slack-ready Markdown update and offers to
+current one, done in the last 7 days and due in the next 7 days (both today
+included), overdue, blocked, waiting; asks for a short Slack-ready Markdown update and offers to
 save it as a task draft), `triage_inbox` (Inbox tasks, live projects with
 their stages; asks for a project, stage and date per task), `daily_brief`
 (overdue, today, waiting tasks due for a nudge with their draft and next
-follow-up date, Jira done suggestions). Lists are cut at 60 with the rest
+follow-up date, listed only there, Jira done suggestions). Lists are cut at 60 with the rest
 counted. Settings > AI assistants lists them with a copy button for each
 Claude Code command (`/mcp__taskbook__<name>`).
 

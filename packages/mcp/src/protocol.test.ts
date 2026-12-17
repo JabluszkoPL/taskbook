@@ -376,5 +376,24 @@ describe("prompts over the protocol", () => {
         withPrompts(),
       ),
     ).toMatchObject({ error: { code: RPC_ERRORS.invalidParams } });
+    // A missing ref, an unknown ref type or an unknown prompt is refused.
+    const refused = vi.fn(() => ["Alpha"]);
+    for (const ref of [
+      undefined,
+      { type: "ref/other" },
+      { type: "ref/prompt", name: "nope" },
+      { type: "ref/prompt" },
+    ]) {
+      expect(
+        await handleMcpMessage(
+          rpc("completion/complete", {
+            ...(ref ? { ref } : {}),
+            argument: { name: "project", value: "" },
+          }),
+          withPrompts({ completePromptArgument: refused }),
+        ),
+      ).toMatchObject({ error: { code: RPC_ERRORS.invalidParams } });
+    }
+    expect(refused).not.toHaveBeenCalled();
   });
 });

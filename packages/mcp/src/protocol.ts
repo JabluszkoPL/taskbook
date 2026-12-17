@@ -314,11 +314,30 @@ export async function handleMcpMessage(
           "completion/complete needs argument.name and argument.value.",
         );
       }
+      if (ref.type === "ref/prompt") {
+        const prompts = hooks.listPrompts?.() ?? [];
+        if (
+          typeof ref.name !== "string" ||
+          !prompts.some((p) => p.name === ref.name)
+        ) {
+          return fail(
+            id,
+            RPC_ERRORS.invalidParams,
+            `Unknown prompt: ${String(ref.name)}`,
+          );
+        }
+      } else if (ref.type !== "ref/resource") {
+        return fail(
+          id,
+          RPC_ERRORS.invalidParams,
+          "completion/complete needs ref of type ref/prompt or ref/resource.",
+        );
+      }
       // Only prompt arguments complete; Taskbook has no resources.
       const values =
-        ref.type === "ref/prompt" && typeof ref.name === "string"
+        ref.type === "ref/prompt"
           ? hooks.completePromptArgument(
-              ref.name,
+              ref.name as string,
               argument.name,
               argument.value,
             )
