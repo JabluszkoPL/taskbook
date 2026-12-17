@@ -9,6 +9,7 @@ import { ProjectBoard } from "../components/project/ProjectBoard";
 import { ProjectCalendar } from "../components/project/ProjectCalendar";
 import { ProjectList } from "../components/project/ProjectList";
 import { ProjectSettings } from "../components/project/ProjectSettings";
+import { HealthBadge } from "../components/project/ProjectHealth";
 import { HistoryFeed } from "../components/history/HistoryList";
 import { AttachmentChip } from "../components/tasks/bits";
 import { Badge } from "../components/ui/Badge";
@@ -145,6 +146,7 @@ function ProjectHeader({ project }: { project: ProjectView }) {
               {project.status}
             </Badge>
           )}
+          <HealthBadge health={project.health} name={project.name} />
           <span>
             {plural(project.counts.open, "open task")}
             {project.counts.overdue > 0 &&

@@ -26,6 +26,7 @@ import {
   isIsoDate,
   matchesFilter,
   normName,
+  projectHealth,
   projectReadiness,
   sortTasks,
   spanOverlaps,
@@ -33,13 +34,16 @@ import {
   warsawToInstant,
   type Attachment,
   type DateRange,
+  type HealthTaskSince,
   type ID,
   idPrefix,
   idStartsWith,
   type IsoDate,
   type Person,
   type Project,
+  type ProjectHealth,
   type ReadinessTask,
+  type ReadinessTaskRef,
   type Stage,
   type StageReadiness,
   type StageSpan,
@@ -212,6 +216,118 @@ export function readinessInputs(
   return { open, done };
 }
 
+/**
+ * What core's project health needs beyond readiness, for the given
+ * projects: open overdue tasks, open tasks blocked by an open task (with
+ * when the oldest such link was made), waiting tasks (with since when), and
+ * the time of the last change (the newest history event not made by the
+ * system, so a recurring roll-over or a Jira status refresh does not count).
+ * A few indexed queries, so bootstrap stays cheap.
+ */
+export interface HealthData {
+  overdue: Map<ID, ReadinessTaskRef[]>;
+  blocked: Map<ID, HealthTaskSince[]>;
+  waiting: Map<ID, HealthTaskSince[]>;
+  lastChangeAt: Map<ID, string>;
+}
+
+export function healthData(
+  db: SqliteDriver,
+  projectIds: ID[],
+  today: IsoDate,
+): HealthData {
+  const data: HealthData = {
+    overdue: new Map(),
+    blocked: new Map(),
+    waiting: new Map(),
+    lastChangeAt: new Map(),
+  };
+  if (projectIds.length === 0) return data;
+  const ids = JSON.stringify(projectIds);
+  const add = <T>(map: Map<ID, T[]>, key: ID, item: T) => {
+    const list = map.get(key);
+    if (list) list.push(item);
+    else map.set(key, [item]);
+  };
+  for (const r of db.all<Row>(
+    `SELECT id, project_id, title, status, due_date, waiting_since FROM tasks
+      WHERE status IN ${OPEN} AND (due_date < ? OR status = 'waiting')
+        AND project_id IN (SELECT value FROM json_each(?))`,
+    [today, ids],
+  )) {
+    const pid = String(r.project_id);
+    const ref = {
+      id: String(r.id),
+      title: String(r.title),
+      dueDate: String(r.due_date),
+    };
+    if (ref.dueDate < today) add(data.overdue, pid, ref);
+    if (r.status === "waiting")
+      add(data.waiting, pid, {
+        ...ref,
+        since: r.waiting_since === null ? null : String(r.waiting_since),
+      });
+  }
+  for (const r of db.all<Row>(
+    `SELECT t.id, t.project_id, t.title, t.due_date, MIN(b.created_at) AS since
+       FROM task_blockers b
+       JOIN tasks t ON t.id = b.task_id
+       JOIN tasks o ON o.id = b.blocked_by_id
+      WHERE t.status IN ${OPEN} AND o.status IN ${OPEN}
+        AND t.project_id IN (SELECT value FROM json_each(?))
+      GROUP BY t.id`,
+    [ids],
+  )) {
+    add(data.blocked, String(r.project_id), {
+      id: String(r.id),
+      title: String(r.title),
+      dueDate: String(r.due_date),
+      since: String(r.since),
+    });
+  }
+  for (const r of db.all<Row>(
+    `SELECT value AS id,
+            (SELECT at FROM history
+              WHERE project_id = value AND actor <> 'system'
+              ORDER BY seq DESC LIMIT 1) AS at
+       FROM json_each(?)`,
+    [ids],
+  )) {
+    if (r.at !== null) data.lastChangeAt.set(String(r.id), String(r.at));
+  }
+  return data;
+}
+
+/**
+ * An active project's health (core health.ts); null for paused and
+ * archived projects and the Inbox. A project without history counts from
+ * its creation.
+ */
+function healthOf(
+  p: Project,
+  stages: Pick<Stage, "id" | "name">[],
+  readiness: StageReadiness[],
+  data: HealthData,
+  today: IsoDate,
+): ProjectHealth | null {
+  if (p.isInbox || p.status !== "active") return null;
+  return projectHealth(
+    {
+      stages,
+      readiness,
+      overdue: data.overdue.get(p.id) ?? [],
+      blocked: data.blocked.get(p.id) ?? [],
+      waiting: data.waiting.get(p.id) ?? [],
+      lastChangeAt: data.lastChangeAt.get(p.id) ?? p.createdAt,
+    },
+    today,
+  );
+}
+
+/** The projects health is worked out for: active ones, not the Inbox. */
+const healthIds = (projects: Project[]) =>
+  projects.filter((p) => !p.isInbox && p.status === "active").map((p) => p.id);
+
 /** Each stage's readiness, in stage order, from spans already worked out. */
 function readinessOf(
   projectId: ID,
@@ -265,6 +381,7 @@ export function timeline(
   const ids = projects.map((p) => p.id);
   const ranges = stageTaskRanges(db, ids);
   const inputs = readinessInputs(db, ids);
+  const health = healthData(db, healthIds(projects), today);
   const stages = new Map<ID, Stage[]>();
   for (const r of db.all<Row>(
     "SELECT * FROM stages WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
@@ -292,6 +409,13 @@ export function timeline(
         emoji: p.emoji,
         color: p.color,
         status: p.status,
+        health: healthOf(
+          p,
+          all,
+          all.map((s) => s.readiness),
+          health,
+          today,
+        ),
         currentStageId: currentStageId(all, today),
         stages: ranged
           ? all.filter((s) => spanOverlaps(s.span, query.from, query.to))
@@ -349,6 +473,7 @@ export function projectViews(
     db,
     projects.filter((p) => p.status !== "archived").map((p) => p.id),
   );
+  const health = healthData(db, healthIds(projects), today);
   const links = new Map<string, ReturnType<typeof attachmentFromRow>[]>();
   for (const r of db.all<Row>(
     "SELECT * FROM attachments WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
@@ -365,6 +490,10 @@ export function projectViews(
       id: s.id,
       span: stageSpan(s, ranges.get(s.id)),
     }));
+    const readiness =
+      p.status === "archived"
+        ? []
+        : readinessOf(p.id, own, spanned, inputs, today);
     return {
       ...p,
       stages: own,
@@ -385,10 +514,8 @@ export function projectViews(
           }
         : null,
       currentStageId: currentStageId(spanned, today),
-      readiness:
-        p.status === "archived"
-          ? []
-          : readinessOf(p.id, own, spanned, inputs, today),
+      readiness,
+      health: healthOf(p, own, readiness, health, today),
     };
   });
 }

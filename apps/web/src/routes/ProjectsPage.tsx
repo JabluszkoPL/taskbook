@@ -16,6 +16,7 @@ import { EmptyState } from "../components/ui/EmptyState";
 import { Icon } from "../components/ui/Icon";
 import { IconTile } from "../components/ui/IconTile";
 import { ProjectIcon } from "../components/project/ProjectIcon";
+import { HealthBadge } from "../components/project/ProjectHealth";
 import { Page, PageHeader } from "../components/ui/Page";
 import "../components/project/project.css";
 
@@ -184,6 +185,7 @@ function ProjectCard({ project: p }: { project: ProjectView }) {
             {p.status}
           </Badge>
         )}
+        <HealthBadge health={p.health} name={p.name} />
       </div>
       <dl className="project-stats">
         <div>

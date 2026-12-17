@@ -131,9 +131,7 @@ export function findTask(
   );
   if (preferOpen && open.length >= 1 && open.length < hits.length) hits = open;
   if (hits.length === 1) return hits[0];
-  const projects = new Map(
-    store.listProjects({ includeArchived: true }).map((p) => [p.id, p.name]),
-  );
+  const projects = store.projectNames();
   if (hits.length > 1) {
     throw new ToolError(
       `${hits.length} tasks are titled "${ref}". Pass one of these ids instead: ${hits

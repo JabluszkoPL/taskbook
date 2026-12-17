@@ -906,6 +906,42 @@ describe("stage dates and the timeline", () => {
     ]);
   });
 
+  it("get_project and list_projects carry project health", () => {
+    const p = run("get_project", { project: "Alpha" });
+    expect(p.health).toEqual({
+      level: "Off track",
+      reasons: [
+        {
+          text: "Pre ended 24 days ago, 2 open",
+          severity: "Off track",
+          tasks: [
+            { id: expect.any(String), title: "Kickoff", due: "2026-11-05" },
+            { id: expect.any(String), title: "Brief", due: "2026-11-20" },
+          ],
+        },
+        {
+          text: "2 tasks overdue",
+          severity: "At risk",
+          tasks: [
+            { id: expect.any(String), title: "Kickoff", due: "2026-11-05" },
+            { id: expect.any(String), title: "Brief", due: "2026-11-20" },
+          ],
+        },
+      ],
+    });
+    const listed = run("list_projects").find(
+      (x: { name: string }) => x.name === "Alpha",
+    );
+    expect(listed.health).toEqual({
+      level: "Off track",
+      reasons: ["Pre ended 24 days ago, 2 open", "2 tasks overdue"],
+    });
+    // The Inbox has none.
+    expect(
+      run("list_projects").find((x: { inbox?: boolean }) => x.inbox).health,
+    ).toBeUndefined();
+  });
+
   it("get_timeline lists stages in a range", () => {
     run("update_project", {
       project: "Alpha",
@@ -925,6 +961,7 @@ describe("stage dates and the timeline", () => {
         id: expect.any(String),
         name: "Alpha",
         status: "active",
+        health: "Off track",
         stages: [
           {
             id: expect.any(String),

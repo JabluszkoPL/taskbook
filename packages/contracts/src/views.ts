@@ -17,6 +17,7 @@ import type {
   IsoDate,
   Person,
   Project,
+  ProjectHealth,
   ProjectStatus,
   Settings,
   Stage,
@@ -111,6 +112,12 @@ export interface ProjectView extends Project {
    * warnings about its end; see core readiness.ts), in stage order.
    */
   readiness: StageReadiness[];
+  /**
+   * On track / at risk / off track with the reasons and their tasks, and a
+   * quiet note (see core health.ts). Null for paused and archived projects
+   * and the Inbox.
+   */
+  health: ProjectHealth | null;
 }
 
 export interface PersonView extends Person {
@@ -214,6 +221,8 @@ export interface TimelineProject {
   emoji: string;
   color: string;
   status: ProjectStatus;
+  /** As on ProjectView: null for paused projects. */
+  health: ProjectHealth | null;
   /** The stage running today, or null. */
   currentStageId: ID | null;
   /** In stage order. */

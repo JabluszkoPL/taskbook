@@ -54,6 +54,7 @@ export function project(
     nextDue: null,
     currentStageId: null,
     readiness: [],
+    health: null,
     ...over,
   };
 }

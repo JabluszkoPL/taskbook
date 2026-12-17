@@ -76,7 +76,7 @@ for today: it can go up or down. The web app celebrates every 5th one.
 
 | Method | Path                                 | Body                    | Returns             | Notes                                                                                                 |
 | ------ | ------------------------------------ | ----------------------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order; `stages`, `links`, `counts`, `nextDue`, `currentStageId`, `readiness`   |
+| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order; `stages`, `links`, `counts`, `nextDue`, `currentStageId`, `readiness`, `health` |
 | POST   | `/api/projects`                      | `CreateProjectRequest`  | `ProjectView` (201) | `stages: string[]` creates them in order                                                              |
 | POST   | `/api/projects/reorder`              | `ReorderRequest {ids}`  | `ProjectView[]`     | listed ids first in that order; Inbox stays first                                                     |
 | GET    | `/api/projects/:id`                  |                         | `ProjectView`       |                                                                                                       |
@@ -89,7 +89,7 @@ for today: it can go up or down. The web app celebrates every 5th one.
 | DELETE | `/api/stages/:id`                    |                         | 204                 | its tasks stay in the project without a stage                                                         |
 | POST   | `/api/projects/:id/links`            | `AttachmentInput`       | `Attachment` (201)  | a project link (Confluence, Jira epic, Slack channel, URL). Remove with `DELETE /api/attachments/:id` |
 | POST   | `/api/projects/:id/save-as-template` | `SaveTemplateRequest`   | `Template` (201)    | whole project (`kind: project`) or one `stageId` (`kind: stage`); offsets from `anchorDate`           |
-| GET    | `/api/timeline?from=&to=`            | query `TimelineQuery`   | `TimelineView`      | active and paused projects (no Inbox, nothing archived); each stage has `span` and `readiness`        |
+| GET    | `/api/timeline?from=&to=`            | query `TimelineQuery`   | `TimelineView`      | active and paused projects (no Inbox, nothing archived); each project has `health`, each stage `span` and `readiness` |
 
 A stage may have its own `startDate` / `endDate` (inclusive `YYYY-MM-DD`,
 either may be absent, end on or after start). A change is logged in the
@@ -114,6 +114,21 @@ open `tasks` behind it (`{ id, title, dueDate }`, earliest due first):
 `ending` (`days` 0-3: the end is that close and tasks are open), `ended`
 (`days` since the end, open tasks remain) and `slipping` (the stage has its
 own end date and open tasks are due after it).
+
+An active project's **health** (`ProjectHealth { level, reasons, quietDays
+}`, core `health.ts`) is on `ProjectView.health` and
+`TimelineProject.health`; `null` for paused and archived projects and the
+Inbox. `level` is `on_track`, `at_risk` or `off_track`: off track when a
+stage has ended with tasks open (readiness `ended`) or 3 or more open tasks
+are overdue; at risk when 1 or 2 are overdue, a stage is `slipping`, an open
+task has been blocked by an open task for more than 3 days (counted from
+the oldest such link) or waiting for more than 7 days; else on track.
+`reasons` (`{ kind, level, text, stageId, tasks }`, `kind` one of
+`stage_ended`, `overdue`, `slipping`, `blocked`, `waiting`; off-track ones
+first) each list their tasks (`{ id, title, dueDate }`, earliest due
+first). `quietDays` is the number of days since the last change (the newest
+history event not made by the system; the project's creation when there is
+none) once it reaches 14, else `null`; it does not change the level.
 
 ## Tasks
 

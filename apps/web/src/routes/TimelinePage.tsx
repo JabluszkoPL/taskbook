@@ -25,6 +25,7 @@ import { projectColor } from "../lib/projectLook";
 import { useQuery } from "../lib/useQuery";
 import { ProjectMark } from "../components/project/ProjectMark";
 import { ReadinessAlert } from "../components/project/StageReadiness";
+import { HealthBadge } from "../components/project/ProjectHealth";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Callout } from "../components/ui/Callout";
@@ -279,6 +280,7 @@ function ProjectRows({
               paused
             </Badge>
           )}
+          <HealthBadge health={p.health} name={p.name} small />
         </div>
         <div className="tl-track">
           {p.stages.length === 0 && (

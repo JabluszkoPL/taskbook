@@ -2593,6 +2593,115 @@ describe("stage dates", () => {
   });
 });
 
+describe("project health", () => {
+  it("is on track for a fresh project and null when not active", () => {
+    const p = store.createProject({ name: "Alpha", stages: ["Pre"] });
+    expect(store.getProject(p.id).health).toEqual({
+      level: "on_track",
+      reasons: [],
+      quietDays: null,
+    });
+    expect(store.getProject(store.inbox().id).health).toBeNull();
+    store.updateProject(p.id, { status: "paused" });
+    expect(store.getProject(p.id).health).toBeNull();
+    expect(store.timeline().projects[0]).toMatchObject({
+      id: p.id,
+      health: null,
+    });
+    store.updateProject(p.id, { status: "archived" });
+    expect(store.getProject(p.id).health).toBeNull();
+  });
+
+  it("works out overdue, blocked, waiting, ended stages and quiet", () => {
+    t.setNow("2026-11-20T09:00:00.000Z");
+    const p = store.createProject({ name: "Alpha", stages: ["Pre", "Beta"] });
+    const [pre] = p.stages;
+    const late = store.createTask({
+      title: "late",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-12",
+    });
+    const blocked = store.createTask({
+      title: "blocked",
+      projectId: p.id,
+      dueDate: "2026-12-20",
+    });
+    const blocker = store.createTask({
+      title: "blocker",
+      projectId: p.id,
+      dueDate: "2026-12-21",
+    });
+    store.addBlocker(blocked.id, blocker.id);
+    const waiting = store.createTask({
+      title: "waiting",
+      projectId: p.id,
+      dueDate: "2026-12-22",
+    });
+    store.updateTask(waiting.id, { status: "waiting" });
+    // A system change (a recurring roll-over, a Jira refresh) is not one.
+    t.setNow(TEST_NOW);
+    store.db.run(
+      "INSERT INTO history (id, at, actor, kind, entity, project_id, summary) VALUES ('sys', ?, 'system', 'task_updated', 'task', ?, 'x')",
+      [TEST_NOW, p.id],
+    );
+
+    const view = store.getProject(p.id);
+    const ref = (x: { id: string; title: string; dueDate: string }) => ({
+      id: x.id,
+      title: x.title,
+      dueDate: x.dueDate,
+    });
+    expect(view.health).toEqual({
+      level: "off_track",
+      reasons: [
+        {
+          kind: "stage_ended",
+          level: "off_track",
+          text: "Pre ended 2 days ago, 1 open",
+          stageId: pre.id,
+          tasks: [ref(late)],
+        },
+        {
+          kind: "overdue",
+          level: "at_risk",
+          text: "1 task overdue",
+          stageId: null,
+          tasks: [ref(late)],
+        },
+        {
+          kind: "blocked",
+          level: "at_risk",
+          text: "1 task blocked for over 3 days",
+          stageId: null,
+          tasks: [ref(blocked)],
+        },
+        {
+          kind: "waiting",
+          level: "at_risk",
+          text: "1 task waiting for over 7 days",
+          stageId: null,
+          tasks: [ref(waiting)],
+        },
+      ],
+      quietDays: 24,
+    } satisfies typeof view.health);
+    expect(
+      store.timeline().projects.find((x) => x.id === p.id)!.health,
+    ).toEqual(view.health);
+
+    // Closing the blocker unblocks; any change ends the quiet.
+    store.completeTask(blocker.id);
+    const after = store.getProject(p.id).health!;
+    expect(after.reasons.map((r) => r.kind)).toEqual([
+      "stage_ended",
+      "overdue",
+      "waiting",
+    ]);
+    expect(after.quietDays).toBeNull();
+  });
+});
+
 describe("Jira site", () => {
   const links = (taskId: string) =>
     store

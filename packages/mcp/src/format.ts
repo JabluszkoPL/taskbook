@@ -8,8 +8,11 @@ import {
   attachmentHref,
   attachmentLabel,
   describeRecurrence,
+  healthLabel,
+  quietText,
   stageWarningText,
   type Attachment,
+  type ProjectHealth,
   type HistoryEvent,
   type TaskRef,
   type StageReadiness,
@@ -162,6 +165,7 @@ export function projectSummary(p: ProjectView) {
         }
       : {}),
     ...(current ? { currentStage: current.name } : {}),
+    ...(p.health ? { health: healthSummaryJson(p.health) } : {}),
     ...stageReadinessLines(p),
     open: p.counts.open,
     overdue: p.counts.overdue,
@@ -175,6 +179,33 @@ export function projectSummary(p: ProjectView) {
         }
       : null,
     ...(p.links.length ? { links: p.links.map(link) } : {}),
+  };
+}
+
+/**
+ * A project's health for a model: the level ("On track", "At risk", "Off
+ * track"), the reasons as lines and the quiet note. With `withTasks`, each
+ * reason also lists its tasks.
+ */
+export function healthSummaryJson(h: ProjectHealth, withTasks = false) {
+  return {
+    level: healthLabel(h.level),
+    ...(h.reasons.length
+      ? {
+          reasons: withTasks
+            ? h.reasons.map((r) => ({
+                text: r.text,
+                severity: healthLabel(r.level),
+                tasks: r.tasks.map((t) => ({
+                  id: t.id,
+                  title: t.title,
+                  due: t.dueDate,
+                })),
+              }))
+            : h.reasons.map((r) => r.text),
+        }
+      : {}),
+    ...(h.quietDays !== null ? { quiet: quietText(h.quietDays) } : {}),
   };
 }
 

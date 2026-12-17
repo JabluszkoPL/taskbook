@@ -764,3 +764,36 @@ input.stage-title-input:hover {
 .blueprint-details textarea {
   width: 100%;
 }
+
+/* Project health: a toned dot and label, a menu of reasons when there are
+   any, and a muted "Quiet" note. */
+.health {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+}
+.health-btn {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+.health-btn:hover {
+  filter: brightness(0.97);
+}
+.health-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.health-quiet {
+  font-size: 12px;
+  color: var(--muted);
+}
+.health-sm .badge {
+  padding: 0 7px;
+  font-size: 11px;
+}
+.health-sm .health-quiet {
+  font-size: 11px;
+}

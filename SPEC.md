@@ -75,6 +75,28 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   "Ended N days ago, M open" once the end has passed with tasks open;
   "Slipping: K due after the stage ends" when the stage has its own end date
   and open tasks are due after it. Archived projects show no readiness.
+- **Project health**: every active project (not paused, archived or the
+  Inbox) is "On track", "At risk" or "Off track" (success / warning /
+  danger tones), the first rule that matches:
+
+  | Level     | When                                                                                                                                                                                       |
+  | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+  | Off track | a stage has ended with tasks still open (its "Ended" warning), or 3 or more open tasks are overdue                                                                                         |
+  | At risk   | 1 or 2 open tasks are overdue, a stage is slipping, an open task has been blocked by an open task for more than 3 days, or a task has been waiting for more than 7 days                    |
+  | On track  | none of these                                                                                                                                                                              |
+
+  Each reason lists its tasks ("Beta ended 4 days ago, 2 open", "3 tasks
+  overdue", "Beta slipping: 2 tasks due after it ends", "1 task blocked for
+  over 3 days", "1 task waiting for over 7 days"). Overdue counts every open
+  task due before today, subtasks and waiting ones (a passed follow-up date)
+  included. A stage that only ends soon ("Ends in 2 days") does not count.
+  Blocked time runs from the oldest link to a still-open blocker. A project
+  with no change for 14 days or more (no history event other than the
+  system's, such as a recurring roll-over or a Jira status refresh) is also
+  **Quiet**: a note beside the level that does not change it. The health
+  shows as a toned dot and label on Projects cards, in the project page
+  header and on Timeline project rows; with reasons it is a button whose
+  menu lists each reason over its tasks (picking one opens it).
 - **Task**: title, notes (plain text / light markdown), draft (optional text
   prepared ahead to paste somewhere else, such as a Slack message or a reply:
   it shows on the task's row and board card as a chip that copies
@@ -199,12 +221,12 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   one, adds the comment "Nudged" and moves the follow-up date 2 working days
   on), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
   person, status, has due, text search; sort), Projects (cards with counts and
-  next deadline and the current stage), Timeline (below), Project page, People (person page = what waits on them
+  next deadline, the current stage and the health badge), Timeline (below), Project page, People (person page = what waits on them
   and their open tasks),
   Templates, History (global activity feed, filter by project / date),
   Achievements, Notifications, Settings.
-- **Project page**: header (emoji, name, status, links and Slack attachments
-  as chips, description), tabs **List** (grouped by stage, drag to reorder and
+- **Project page**: header (emoji, name, status, health, links and Slack
+  attachments as chips, description), tabs **List** (grouped by stage, drag to reorder and
   to move between stages, collapse stages, done items hidden behind "Show
   done"; each stage header shows its readiness as a slim bar with the
   percent, and its warnings as toned badges whose menu lists the tasks behind
@@ -217,7 +239,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   refused) and its readiness bar, save as template, archive).
 - **Timeline** (`/timeline`, sidebar and Cmd+K): one row group per active
   project (paused ones behind a "Show paused" toggle; archived and the Inbox
-  never), each stage a horizontal bar over week columns, a today line, and a
+  never; each project's name has its health badge), each stage a
+  horizontal bar over week columns, a today line, and a
   range of three months from the start of last month with previous / next
   month and Today buttons. Bars from the stage's own dates are solid; spans
   derived from task due dates are lighter and dashed (only the derived end,
@@ -374,9 +397,9 @@ history with actor `mcp`. Tools:
 
 Read: `get_agenda` (overdue, today, next N days, waiting with who and
 since when), `list_projects` (with stage dates, the current stage and
-each stage's readiness and warnings),
-`get_project` (stages with their dates, spans, readiness and warnings with
-their tasks, the current stage, open tasks, links, recent history),
+each stage's readiness and warnings, and the health of active projects),
+`get_project` (health with each reason's tasks, stages with their dates,
+spans, readiness and warnings with their tasks, the current stage, open tasks, links, recent history),
 `get_timeline` (stage spans and readiness of active, or
 also paused, projects in a date range; default three months from the start
 of last month), `list_tasks`

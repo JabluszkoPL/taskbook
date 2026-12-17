@@ -85,9 +85,7 @@ export class NotificationScheduler {
       d: Date,
       which: "dueChangedAt" | "reminderChangedAt",
     ) => Date.parse(times.get(t.id)?.[which] ?? t.createdAt) > d.getTime();
-    const projects = new Map(
-      store.listProjects({ includeArchived: true }).map((p) => [p.id, p.name]),
-    );
+    const projects = store.projectNames();
     const out: NewNotification[] = [];
     const tasks = store.openTasks();
 

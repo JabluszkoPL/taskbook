@@ -5,6 +5,7 @@ import {
   TIMELINE_MONTHS,
   addDays,
   addMonths,
+  healthLabel,
   spanOverlaps,
   timelineRange,
   type ID,
@@ -17,6 +18,7 @@ import {
   lookup,
   personSummary,
   projectSummary,
+  healthSummaryJson,
   readinessSummary,
   taskRef,
   spanSummary,
@@ -78,6 +80,7 @@ export function getProject(
   } = projectSummary(p);
   return {
     ...summary,
+    ...(p.health ? { health: healthSummaryJson(p.health, true) } : {}),
     description: p.description,
     stages: p.stages.map((s) => {
       const r = readiness.get(s.id);
@@ -135,6 +138,7 @@ export function getTimeline(
       id: p.id,
       name: p.name,
       status: p.status,
+      ...(p.health ? { health: healthLabel(p.health.level) } : {}),
       ...(current ? { currentStage: current.name } : {}),
       stages: stages.map((s) => ({
         id: s.id,

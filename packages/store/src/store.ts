@@ -406,6 +406,14 @@ export class Store {
     return reads.projectViews(this.db, projects, this.today());
   }
 
+  /**
+   * Every project's name by id (archived ones too), without counts,
+   * readiness or health: for callers that only name projects.
+   */
+  projectNames(): Map<ID, string> {
+    return new Map(reads.allProjects(this.db).map((p) => [p.id, p.name]));
+  }
+
   getProject(id: ID): ProjectView {
     return reads.projectViews(
       this.db,

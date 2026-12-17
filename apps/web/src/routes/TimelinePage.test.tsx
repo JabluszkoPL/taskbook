@@ -30,6 +30,7 @@ const ALPHA_ROW: TimelineProject = {
   emoji: "🚀",
   color: "",
   status: "active",
+  health: { level: "on_track", reasons: [], quietDays: null },
   currentStageId: "s-beta",
   stages: [
     {
@@ -64,6 +65,7 @@ const PAUSED_ROW: TimelineProject = {
   emoji: "",
   color: "",
   status: "paused",
+  health: null,
   currentStageId: null,
   stages: [
     {

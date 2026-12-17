@@ -827,6 +827,13 @@
   opacity: 0.45;
   cursor: default;
 }
+.menu-heading {
+  padding: 6px 10px 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+}
 .menu-sep {
   height: 1px;
   background: var(--row-border);
