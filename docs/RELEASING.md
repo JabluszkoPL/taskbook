@@ -23,11 +23,12 @@ That push changes `package.json` on `main`, which runs
 
 Up to v0.1.19 the app was one universal build (`-universal.dmg`,
 `-universal-mac.zip`), which carries Electron twice: about 200 MB to download
-against about 100 MB for one chip. v0.1.20 also carries a universal
-`-mac.zip`, built with
+against about 100 MB for one chip. v0.1.20 and v0.1.21 also carry a
+universal `-mac.zip` (keep adding it while any app in use is older than
+v0.1.20), built with
 `pnpm --filter @taskbook/desktop exec electron-builder --mac zip --universal
 --config electron-builder.yml -c.mac.artifactName='${productName}-${version}-universal-mac.${ext}'
--c.extraMetadata.version=0.1.20`, because apps up to v0.1.19 install only a
+-c.extraMetadata.version=<v>`, because apps up to v0.1.19 install only a
 `-mac.zip`. An older app that finds a later release without one opens the
 release page instead of updating itself.
 
