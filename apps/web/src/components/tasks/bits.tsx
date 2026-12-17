@@ -59,12 +59,9 @@ export function StarButton({
         (task.starred ? " on" : "") +
         (className ? ` ${className}` : "")
       }
+      // One name; aria-pressed says whether it is on.
       aria-pressed={task.starred}
-      aria-label={
-        task.starred
-          ? `Remove star from "${task.title}"`
-          : `Star "${task.title}"`
-      }
+      aria-label={`Star "${task.title}"`}
       title={task.starred ? "Remove star (*)" : "Star: do it first (*)"}
       onClick={(e) => {
         e.stopPropagation();

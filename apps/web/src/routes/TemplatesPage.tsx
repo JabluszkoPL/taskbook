@@ -600,11 +600,8 @@ function BlueprintRow({
         </td>
         <td className="row-actions">
           <IconButton
-            label={
-              task.starred
-                ? `Remove star from task ${index + 1}`
-                : `Star task ${index + 1}`
-            }
+            label={`Star task ${index + 1}`}
+            title={task.starred ? "Remove star" : "Star"}
             className={"star-btn" + (task.starred ? " on" : "")}
             aria-pressed={task.starred === true}
             onClick={() =>

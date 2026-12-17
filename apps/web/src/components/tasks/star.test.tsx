@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { TaskView } from "@taskbook/contracts";
+import { starAllNext } from "../../lib/taskActions";
 import { renderApp } from "../../test/render";
 import { detail, task, TODAY } from "../../test/fixtures";
 
@@ -49,7 +50,7 @@ describe("priority star", () => {
     const { user, server } = setupToday();
     await screen.findByText("Fix crash");
     expect(
-      screen.getByRole("button", { name: 'Remove star from "Ship build"' }),
+      screen.getByRole("button", { name: 'Star "Ship build"' }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(row("Ship build")).toHaveClass("starred");
     await user.click(screen.getByRole("button", { name: 'Star "Fix crash"' }));
@@ -117,6 +118,42 @@ describe("priority star", () => {
       starred: true,
     });
     expect(await screen.findByText("Starred 2 tasks")).toBeInTheDocument();
+  });
+
+  it("* unstars the selected rows when every one is starred", async () => {
+    const both = [TWO, { ...ONE, starred: true }];
+    const { user, server } = renderApp("/", {
+      "GET /api/agenda": agenda(both),
+      // Nothing changed: the toast says so.
+      "POST /api/tasks/bulk": () => ({ ids: [] }),
+    });
+    await screen.findByText("Fix crash");
+    await user.keyboard("{Meta>}");
+    await user.click(screen.getByText("Fix crash"));
+    await user.click(screen.getByText("Ship build"));
+    await user.keyboard("{/Meta}");
+    await screen.findByRole("region", { name: "Bulk actions" });
+    (document.activeElement as HTMLElement | null)?.blur();
+    fireEvent.keyDown(document.body, { key: "*" });
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/bulk")[0]?.body).toEqual({
+        ids: ["t1", "t2"],
+        action: "star",
+        starred: false,
+      }),
+    );
+    expect(await screen.findByText("None were starred")).toBeInTheDocument();
+  });
+
+  it("* typed in quick add is text, not the shortcut", async () => {
+    const { user, server } = setupToday();
+    await screen.findByText("Fix crash");
+    const input = screen.getByRole("textbox", { name: "Quick add a task" });
+    await user.click(input);
+    await user.keyboard("a*b");
+    expect(input).toHaveValue("a*b");
+    expect(server.called("PATCH /api/tasks/t1")).toEqual([]);
+    expect(server.called("POST /api/tasks/bulk")).toEqual([]);
   });
 
   it("stars and unstars from the bulk bar", async () => {
@@ -259,7 +296,8 @@ describe("priority star in lists", () => {
     });
     await user.click(
       await screen.findByRole("button", {
-        name: 'Remove star from "Starred card"',
+        name: 'Star "Starred card"',
+        pressed: true,
       }),
     );
     await waitFor(() =>
@@ -267,6 +305,87 @@ describe("priority star in lists", () => {
         starred: false,
       }),
     );
+  });
+});
+
+describe("starAllNext", () => {
+  it("stars unless every task already has a star", () => {
+    expect(starAllNext([false, false])).toBe(true);
+    expect(starAllNext([true, false])).toBe(true);
+    expect(starAllNext([true, true])).toBe(false);
+    expect(starAllNext([true])).toBe(false);
+  });
+});
+
+describe("priority star while dragging in the project List", () => {
+  const plain = task({
+    id: "p",
+    title: "Plain row",
+    projectId: "alpha",
+    stageId: "s-pre",
+    sortOrder: 0,
+  });
+  const hot = task({
+    id: "h",
+    title: "Hot row",
+    projectId: "alpha",
+    stageId: "s-pre",
+    sortOrder: 1,
+    starred: true,
+  });
+  const hot2 = task({
+    id: "h2",
+    title: "Hot two",
+    projectId: "alpha",
+    stageId: "s-pre",
+    sortOrder: 2,
+    starred: true,
+  });
+  const dataTransfer = {
+    setData: () => {},
+    getData: () => "",
+    types: [] as string[],
+    effectAllowed: "",
+    dropEffect: "",
+  };
+  const li = (title: string) =>
+    screen.getByRole("listitem", { name: new RegExp(title) });
+
+  it("shows an unstarred row landing first after the starred ones", async () => {
+    const { server } = renderApp("/projects/alpha", {
+      "GET /api/tasks": () => [plain, hot, hot2],
+      "POST /api/tasks/:id/move": () => plain,
+    });
+    await screen.findByText("Plain row");
+    fireEvent.dragStart(li("Plain row"), { dataTransfer });
+    fireEvent.dragOver(li("Hot row"), { dataTransfer });
+    expect(li("Hot row")).not.toHaveClass("drop-before");
+    expect(li("Hot row")).not.toHaveClass("drop-after");
+    // The only plain row is the one dragged: the line goes after the last
+    // starred row.
+    expect(li("Hot two")).toHaveClass("drop-after");
+    fireEvent.drop(li("Hot row"), { dataTransfer });
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/p/move")).toHaveLength(1),
+    );
+  });
+
+  it("shows a starred row landing after the last starred one", async () => {
+    const other = task({
+      id: "o",
+      title: "Other plain",
+      projectId: "alpha",
+      stageId: "s-pre",
+      sortOrder: 3,
+    });
+    renderApp("/projects/alpha", {
+      "GET /api/tasks": () => [plain, hot, hot2, other],
+    });
+    await screen.findByText("Plain row");
+    fireEvent.dragStart(li("Hot row"), { dataTransfer });
+    fireEvent.dragOver(li("Other plain"), { dataTransfer });
+    expect(li("Other plain")).not.toHaveClass("drop-after");
+    expect(li("Hot two")).toHaveClass("drop-after");
   });
 });
 
@@ -291,9 +410,10 @@ describe("priority star in templates", () => {
     await user.click(
       await screen.findByRole("button", { name: "Star task 1" }),
     );
-    expect(
-      screen.getByRole("button", { name: "Remove star from task 1" }),
-    ).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: "Star task 1" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(server.called("PATCH /api/templates/tpl")).toHaveLength(1),

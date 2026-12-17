@@ -194,9 +194,29 @@ export function ProjectList({
     group: Group,
     row: TaskView,
     nextId: ID | null,
+    visible: TaskView[],
   ) => {
     if (!acceptTaskDrop(e)) return;
     e.stopPropagation();
+    const dragged = tasks.find((t) => t.id === draggedTask());
+    if (dragged && dragged.starred !== row.starred) {
+      // Starred tasks lead the stage: the row lands at the edge of the
+      // rows with its own star, so the line shows that edge.
+      const firstPlain = visible.find((t) => !t.starred && t.id !== dragged.id);
+      const lastStarred = visible
+        .filter((t) => t.starred && t.id !== dragged.id)
+        .at(-1);
+      const edge = dragged.starred ? lastStarred : firstPlain;
+      const at = edge ?? lastStarred ?? firstPlain;
+      if (!at) return;
+      setOver({
+        group: group.key,
+        before: firstPlain?.id ?? null,
+        row: at.id,
+        pos: at === firstPlain ? "before" : "after",
+      });
+      return;
+    }
     const top = upperHalf(e);
     setOver({
       group: group.key,
@@ -339,6 +359,7 @@ export function ProjectList({
                                     group,
                                     t,
                                     visible[i + 1]?.id ?? null,
+                                    visible,
                                   ),
                               }
                             : undefined

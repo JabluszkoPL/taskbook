@@ -665,6 +665,24 @@ describe("quick add: star", () => {
     expect(r.tokens.some((t) => t.kind === "star")).toBe(false);
   });
 
+  it.each([
+    "Check https://example.com!",
+    "See https://example.com/x?a=1! tomorrow",
+    "Read https://example.com/a! now",
+  ])("leaves a ! glued to a URL alone: %s", (line) => {
+    const r = parse(line);
+    expect(r.starred).toBe(false);
+    expect(r.tokens.some((t) => t.kind === "star")).toBe(false);
+    expect(r.attachments).toHaveLength(1);
+  });
+
+  it("stars with a standalone ! next to a URL, keeping the link", () => {
+    const r = parse("Read https://example.com/a ! now");
+    expect(r.starred).toBe(true);
+    expect(r.attachments.map((a) => a.url)).toEqual(["https://example.com/a"]);
+    expect(r.title).toBe("Read now");
+  });
+
   it("keeps a later standalone ! in the title (the first wins)", () => {
     const r = parse("Fix ! now !");
     expect(r.starred).toBe(true);

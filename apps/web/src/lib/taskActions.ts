@@ -166,10 +166,16 @@ export function useTaskActions() {
         const res = await run(
           api.bulk({ ids: [...ids], action: "star", starred }),
         );
-        if (res)
+        if (res) {
+          const n = res.ids.length;
           toast(
-            `${starred ? "Starred" : "Unstarred"} ${ids.length} task${ids.length === 1 ? "" : "s"}`,
+            n === 0
+              ? starred
+                ? "Already starred"
+                : "None were starred"
+              : `${starred ? "Starred" : "Unstarred"} ${n} task${n === 1 ? "" : "s"}`,
           );
+        }
         return res;
       },
       setDue: (id: ID, dueDate: IsoDate) =>
