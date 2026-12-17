@@ -1,8 +1,8 @@
 import { useState } from "react";
 import {
   addDays,
+  isWeekend,
   nextMonday,
-  skipWeekendForward,
   type IsoDate,
   type PostponeBy,
 } from "@taskbook/core";
@@ -106,13 +106,24 @@ export function ScheduleMenu({
   );
 }
 
-/** The quick schedule choices (weekend-aware), in menu order. */
+/**
+ * The quick schedule choices, in menu order: Today, Tomorrow (unless it is
+ * a weekend day) and Next Monday (unless that is tomorrow). Each label says
+ * the day it means.
+ */
 export function scheduleChoices(
   today: IsoDate,
 ): { label: string; date: IsoDate }[] {
+  const tomorrow = addDays(today, 1);
+  const monday = nextMonday(today);
   return [
     { label: "Today", date: today },
-    { label: "Tomorrow", date: skipWeekendForward(addDays(today, 1)) },
-    { label: "Next Monday", date: nextMonday(today) },
+    ...(isWeekend(tomorrow) ? [] : [{ label: "Tomorrow", date: tomorrow }]),
+    ...(monday === tomorrow ? [] : [{ label: "Next Monday", date: monday }]),
   ];
+}
+
+/** "Schedule today", "Schedule next Monday": a choice as a button label. */
+export function scheduleLabel(choice: { label: string }): string {
+  return `Schedule ${choice.label.charAt(0).toLowerCase()}${choice.label.slice(1)}`;
 }

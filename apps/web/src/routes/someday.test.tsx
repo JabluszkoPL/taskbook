@@ -11,6 +11,11 @@ import {
   task,
   TODAY,
 } from "../test/fixtures";
+import { isAppPath } from "../components/layout/AppShell";
+import {
+  scheduleChoices,
+  scheduleLabel,
+} from "../components/tasks/PostponeMenu";
 import { somedayGroups } from "./SomedayPage";
 
 const PIANO = task({
@@ -344,6 +349,50 @@ describe("Someday in All tasks", () => {
         "false",
       ),
     );
+  });
+});
+
+describe("someday: review fixes", () => {
+  it("offers no Nudge on a parked waiting task", async () => {
+    renderApp("/someday", {
+      "GET /api/tasks": () => [
+        { ...PIANO, status: "waiting", dueDate: "2026-12-01" },
+      ],
+    });
+    await screen.findByRole("listitem", { name: "Learn the piano" });
+    expect(
+      screen.queryByRole("button", { name: 'Nudge about "Learn the piano"' }),
+    ).toBeNull();
+  });
+
+  it("labels schedule choices with the day they mean", () => {
+    // Monday: all three.
+    expect(scheduleChoices(TODAY).map((c) => [c.label, c.date])).toEqual([
+      ["Today", TODAY],
+      ["Tomorrow", "2026-12-15"],
+      ["Next Monday", "2026-12-21"],
+    ]);
+    // Friday and Saturday: no "Tomorrow" that is really Monday.
+    for (const day of ["2026-12-18", "2026-12-19"])
+      expect(scheduleChoices(day).map((c) => c.label)).toEqual([
+        "Today",
+        "Next Monday",
+      ]);
+    // Sunday: tomorrow is Monday, said once.
+    expect(scheduleChoices("2026-12-20").map((c) => c.label)).toEqual([
+      "Today",
+      "Tomorrow",
+    ]);
+    expect(scheduleLabel({ label: "Next Monday" })).toBe(
+      "Schedule next Monday",
+    );
+  });
+
+  it("opens only paths in the app", () => {
+    expect(isAppPath("/someday")).toBe(true);
+    expect(isAppPath("//evil.example")).toBe(false);
+    expect(isAppPath("https://evil.example")).toBe(false);
+    expect(isAppPath(undefined)).toBe(false);
   });
 });
 

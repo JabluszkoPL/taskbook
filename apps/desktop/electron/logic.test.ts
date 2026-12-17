@@ -173,6 +173,9 @@ describe("planOpenTask", () => {
       url: "http://127.0.0.1:5291/someday",
       create: true,
     });
+    expect(planOpenView("loading", base, "//evil.example/x")).toMatchObject({
+      url: "http://127.0.0.1:5291/",
+    });
   });
 
   it("encodes the id", () => {

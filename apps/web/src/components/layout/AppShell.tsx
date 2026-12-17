@@ -35,6 +35,13 @@ import { TitleBar } from "./TitleBar";
  * celebration. Also where the live connection, `open_task` / `open_view`,
  * browser notifications and the global keyboard shortcuts are wired.
  */
+/** A path inside this app (`/someday`), never another origin (`//x`). */
+export function isAppPath(path: unknown): path is string {
+  return (
+    typeof path === "string" && path.startsWith("/") && !path.startsWith("//")
+  );
+}
+
 export function AppShell() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -96,7 +103,8 @@ export function AppShell() {
       onLiveEvent((event) => {
         if (event.type === "open_task") latest.current.openTask(event.taskId);
         // The monthly Someday review was clicked: show Someday.
-        if (event.type === "open_view") latest.current.navigate(event.path);
+        if (event.type === "open_view" && isAppPath(event.path))
+          latest.current.navigate(event.path);
         // An AI assistant finished tasks: show it like a click here.
         if (event.type === "change" && event.actor === "mcp" && event.completed)
           latest.current.act.doneByAssistant(event.completed);

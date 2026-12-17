@@ -28,6 +28,7 @@ import {
 } from "@taskbook/core";
 import type { Tx } from "./context";
 import type { SqlValue, SqliteDriver } from "./driver";
+import { NOT_SOMEDAY } from "./reads";
 import { getMeta, setMeta } from "./schema";
 
 type Row = Record<string, unknown>;
@@ -193,10 +194,13 @@ export function recordCompletions(
       `SELECT COUNT(*) AS n FROM tasks WHERE project_id = ? AND ${OPEN}`,
       [inbox.id],
     ) === 0;
+  // Tasks parked in Someday are never due, so they never block it.
   const agendaCleared =
-    num(db, `SELECT COUNT(*) AS n FROM tasks WHERE ${OPEN} AND due_date <= ?`, [
-      tx.today,
-    ]) === 0;
+    num(
+      db,
+      `SELECT COUNT(*) AS n FROM tasks WHERE ${OPEN} AND ${NOT_SOMEDAY} AND due_date <= ?`,
+      [tx.today],
+    ) === 0;
   const todayMinutes = db
     .all<{ minutes: number }>(
       "SELECT minutes FROM completion_log WHERE day = ?",

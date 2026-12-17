@@ -103,7 +103,9 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   (today by default); any change of its due date also brings it back.
   Parking a task parks its open subtasks; bringing it back brings back its
   parked subtasks, one due before the task moving to the task's date; a new
-  subtask of a parked task is parked. A parked repeating task is not
+  subtask of a parked task, or an open task made one, is parked. A parked
+  waiting task offers no Nudge. The Someday count (the monthly review)
+  counts a subtask parked with its parent once, with the parent. A parked repeating task is not
   caught up; completing it makes a next occurrence that is not parked.
   Backups keep the flag (an older backup has none parked).
 - **Blocked by**: a link "task A is blocked by task B" (A waits for B). Any

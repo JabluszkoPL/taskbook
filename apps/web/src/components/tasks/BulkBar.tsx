@@ -9,7 +9,11 @@ import { Button } from "../ui/Button";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { DatePickModal } from "./DatePickModal";
-import { postponeChoices, scheduleChoices } from "./PostponeMenu";
+import {
+  postponeChoices,
+  scheduleChoices,
+  scheduleLabel,
+} from "./PostponeMenu";
 
 /**
  * Shown while rows are selected (Cmd/Shift-click): postpone, move, set
@@ -97,7 +101,7 @@ export function BulkBar() {
             },
           },
           ...scheduleChoices(app.today).map((c, i) => ({
-            label: `Schedule ${c.label.toLowerCase()}`,
+            label: scheduleLabel(c),
             separator: i === 0,
             onSelect: async () => {
               if (await act.scheduleMany(ids, c.date)) done();

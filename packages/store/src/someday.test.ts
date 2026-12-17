@@ -247,6 +247,56 @@ describe("someday: left out of what is due", () => {
   });
 });
 
+describe("someday: review fixes", () => {
+  it("a parked overdue task does not block All Clear", () => {
+    store.createTask({
+      title: "Parked",
+      projectId: alpha,
+      dueDate: "2026-12-01",
+      someday: true,
+    });
+    const tasks = [1, 2, 3].map((n) =>
+      store.createTask({ title: `T${n}`, projectId: alpha }),
+    );
+    for (const x of tasks) store.completeTask(x.id);
+    const unlocked = store
+      .achievements()
+      .achievements.filter((a) => a.unlockedAt)
+      .map((a) => a.id);
+    expect(unlocked).toContain("all-clear");
+  });
+
+  it("counts a subtask parked with its parent once, with the parent", () => {
+    const parent = store.createTask({ title: "Plan a trip", someday: true });
+    store.createTask({ title: "Book flights", parentId: parent.id });
+    store.createTask({ title: "Pack", parentId: parent.id });
+    const live = store.createTask({ title: "Live parent" });
+    store.createTask({
+      title: "Parked alone",
+      parentId: live.id,
+      someday: true,
+    });
+    expect(store.somedayCount()).toBe(2);
+  });
+
+  it("bulk parks only open tasks and returns those it parked", () => {
+    const open = store.createTask({ title: "Open" });
+    const done = store.createTask({ title: "Done", status: "done" });
+    expect(store.bulk({ ids: [open.id, done.id], action: "someday" })).toEqual([
+      open.id,
+    ]);
+    expect(store.getTask(done.id).task.someday).toBe(false);
+  });
+
+  it("parks an open task made a subtask of a parked task", () => {
+    const parent = store.createTask({ title: "Parked", someday: true });
+    const child = store.createTask({ title: "Child" });
+    expect(store.updateTask(child.id, { parentId: parent.id }).someday).toBe(
+      true,
+    );
+  });
+});
+
 describe("someday: backups", () => {
   it("keeps the flag, and reads an older backup as not parked", () => {
     const task = store.createTask({ title: "Learn the piano", someday: true });

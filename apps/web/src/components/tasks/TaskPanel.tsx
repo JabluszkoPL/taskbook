@@ -67,7 +67,11 @@ import { DueBadge, previousDate, SomedayBadge, TaskCheck } from "./bits";
 import { DatePickModal } from "./DatePickModal";
 import { MentionTextarea } from "./MentionTextarea";
 import { PeopleField } from "./PeopleField";
-import { postponeChoices, scheduleChoices } from "./PostponeMenu";
+import {
+  postponeChoices,
+  scheduleChoices,
+  scheduleLabel,
+} from "./PostponeMenu";
 import { QuickAdd } from "./QuickAdd";
 import { RecurrenceField } from "./RecurrenceField";
 
@@ -516,7 +520,7 @@ function TaskDetailView({
                     key={c.label}
                     small
                     variant="ghost"
-                    aria-label={`Schedule ${c.label.toLowerCase()}`}
+                    aria-label={scheduleLabel(c)}
                     onClick={() => void act.schedule(task.id, c.date)}
                   >
                     {c.label}

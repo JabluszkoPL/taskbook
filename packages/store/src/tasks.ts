@@ -620,8 +620,16 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
   if (patch.recurrence !== undefined)
     after.recurrence = checkRecurrence(patch.recurrence);
   // Parking keeps the date; a new date (or `someday: false`) brings it back.
+  // An open task made a subtask of a parked task is parked with it.
   if (patch.someday !== undefined) after.someday = checkSomeday(patch.someday);
   else if (after.dueDate !== before.dueDate) after.someday = false;
+  else if (
+    after.parentId &&
+    after.parentId !== before.parentId &&
+    !isClosed(after.status) &&
+    requireTask(tx.db, after.parentId).someday
+  )
+    after.someday = true;
 
   let waitingOn: Person | null = null;
   if (patch.status !== undefined || patch.waitingOn !== undefined) {
@@ -1215,9 +1223,17 @@ export function bulk(tx: Tx, req: BulkRequest): ID[] {
     case "status":
       for (const id of ids) updateTask(tx, id, { status: req.status });
       return ids;
-    case "someday":
-      for (const id of ids) updateTask(tx, id, { someday: true });
-      return ids;
+    case "someday": {
+      // Closed tasks are not due anyway: only open ones are parked.
+      const parked: ID[] = [];
+      for (const id of ids) {
+        const t = getTask(tx.db, id);
+        if (!t || isClosed(t.status) || t.someday) continue;
+        updateTask(tx, id, { someday: true });
+        parked.push(id);
+      }
+      return parked;
+    }
     case "schedule": {
       const dueDate = checkDate(req.dueDate, "dueDate");
       if (!dueDate) throw badRequest("Schedule needs a dueDate.");

@@ -103,9 +103,11 @@ export function planOpenView(
   path: string,
 ): OpenTaskPlan {
   if (phase === "ready") return { kind: "event" };
+  // Only a path in the app: never another origin (`//x`) or a full URL.
+  const safe = path.startsWith("/") && !path.startsWith("//") ? path : "/";
   return {
     kind: "load",
-    url: new URL(path, base).toString(),
+    url: new URL(safe, base).toString(),
     create: phase === "none",
   };
 }

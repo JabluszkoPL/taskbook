@@ -314,10 +314,15 @@ export function requireTask(db: SqliteDriver, id: ID): Task {
   return t;
 }
 
-/** Open tasks parked in Someday, subtasks included. */
+/**
+ * Open tasks parked in Someday, as the Someday view lists them: a subtask
+ * parked with its parent counts with the parent, not on its own.
+ */
 export function somedayCount(db: SqliteDriver): number {
   const r = db.get<Row>(
-    `SELECT COUNT(*) AS n FROM tasks WHERE status IN ${OPEN} AND ${IS_SOMEDAY}`,
+    `SELECT COUNT(*) AS n FROM tasks t WHERE t.status IN ${OPEN} AND t.${IS_SOMEDAY}
+       AND (t.parent_id IS NULL OR NOT EXISTS (
+         SELECT 1 FROM tasks p WHERE p.id = t.parent_id AND p.${IS_SOMEDAY}))`,
   );
   return Number(r?.n ?? 0);
 }

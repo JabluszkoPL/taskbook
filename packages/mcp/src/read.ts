@@ -141,7 +141,7 @@ export function getTimeline(
     to,
     projects: rows,
     ...(without.length ? { withoutStagesInRange: without } : {}),
-    note: 'from "dates" = the stage\'s own start/end; "tasks" = derived from its tasks\' due dates (open and done); "dates and tasks" = one own date, the other from tasks.',
+    note: 'from "dates" = the stage\'s own start/end; "tasks" = derived from its tasks\' due dates (open and done, not parked in Someday); "dates and tasks" = one own date, the other from tasks.',
   };
 }
 

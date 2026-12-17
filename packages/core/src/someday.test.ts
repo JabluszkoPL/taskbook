@@ -10,6 +10,7 @@ import {
   somedayReviewTitle,
 } from "./someday";
 import { oneOnOneContext } from "./talkingPoints";
+import { canNudge } from "./waiting";
 import { taskDateRanges } from "./timeline";
 import type { HistoryEvent, Task } from "./types";
 
@@ -95,6 +96,14 @@ describe("someday: never due", () => {
     expect(isSomeday({})).toBe(false);
     expect(isSomeday({ someday: null })).toBe(false);
     expect(isSomeday({ someday: true })).toBe(true);
+  });
+});
+
+describe("someday: nudging", () => {
+  it("never offers to nudge a parked waiting task", () => {
+    const waiting = task({ status: "waiting", dueDate: "2026-12-10" });
+    expect(canNudge(waiting, TODAY)).toBe(true);
+    expect(canNudge({ ...waiting, someday: true }, TODAY)).toBe(false);
   });
 });
 
@@ -202,6 +211,8 @@ describe("someday: quick add", () => {
     ["Ping @someday", "Ping @someday"],
     ["Tag pre-someday", "Tag pre-someday"],
     ["Kiedyś tam", "Kiedyś tam"],
+    ["Buy milk #someday", "Buy milk #someday"],
+    ["Fix /someday", "Fix /someday"],
   ])("%s keeps its title", (line, title) => {
     const r = parse(line);
     expect(r.someday).toBe(false);

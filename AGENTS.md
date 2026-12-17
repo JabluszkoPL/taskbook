@@ -64,7 +64,8 @@ apps/desktop        Electron: startHost in the main process, window, menu-bar
   (api.ts) or a host SSE `change` (`lib/live.ts`). `lib/appData.tsx` holds
   bootstrap data (projects, people, templates, settings, today).
 - The task panel is `?task=<id>` in the URL (`lib/panel.ts`); SSE
-  `open_task` sets it. Desktop hooks live in `lib/hostBridge.ts`
+  `open_task` sets it, and SSE `open_view` (a path such as `/someday`)
+  navigates to a view. Desktop hooks live in `lib/hostBridge.ts`
   (`window.taskbook`, the `taskbook:quick-add` event, `/?quickadd=1`).
 - Look: tokens, `ui/` kit and layout come from Planner; style against the
   CSS variables in `styles/tokens.css`, no raw colours in feature CSS.

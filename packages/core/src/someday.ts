@@ -37,7 +37,7 @@ export function isSomeday(task: { someday?: boolean | null }): boolean {
 /* -------------------------------- quick add ------------------------------- */
 
 const SOMEDAY_WORD =
-  /(?<![\p{L}\p{N}_-])(someday|kiedy[sś])(?![\p{L}\p{N}])/giu;
+  /(?<![\p{L}\p{N}_#/@-])(someday|kiedy[sś])(?![\p{L}\p{N}])/giu;
 
 /**
  * The quick-add `someday` word (English, or Polish `kiedyś` / `kiedys`, any
