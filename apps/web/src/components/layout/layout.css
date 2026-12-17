@@ -881,3 +881,12 @@
 .sidebar.collapsed .update-bar {
   display: none;
 }
+
+/* Settings > Jira: what "Test connection" found. */
+.settings-hint.jira-test-ok {
+  color: var(--ok);
+}
+
+.settings-hint.jira-test-failed {
+  color: var(--danger);
+}

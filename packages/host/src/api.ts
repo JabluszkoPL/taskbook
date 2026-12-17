@@ -8,6 +8,7 @@ import type {
   AddCommentRequest,
   AttachmentInput,
   SetJiraTokenRequest,
+  TestJiraRequest,
   UpdateAttachmentRequest,
   BulkRequest,
   BulkResponse,
@@ -423,6 +424,13 @@ export function buildApi(deps: ApiDeps): Router {
   r.delete("/api/jira/token", () => {
     deps.jira.clearToken();
     return deps.jira.info();
+  });
+  r.post("/api/jira/test", async (c) => {
+    // No body tries the saved token.
+    const { token } = (c.body ?? {}) as TestJiraRequest;
+    if (token !== undefined && typeof token !== "string")
+      throw badRequest("The token is text.");
+    return deps.jira.test(token);
   });
   r.post("/api/jira/refresh", async () => {
     const result = await deps.jira.refresh();

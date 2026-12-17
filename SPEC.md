@@ -345,7 +345,10 @@ Bearer <token>"`, Codex, and JSON config), celebrations (on/off default
   token are saved or "Refresh now" is pressed. It stores each status on the
   links (actor `system`; a change is logged), keeps statuses when Jira fails
   or does not return a ticket, and shows the last refresh, its message and the
-  next one. Read only: it never changes Jira.
+  next one. Read only: it never changes Jira. The Mac app reaches Jira
+  through Chromium's network stack, so the system proxy (PAC included) and
+  certificates in the macOS keychain apply as in a browser; a failure names
+  its reason (like `net::ERR_PROXY_CONNECTION_FAILED`).
 
 ## MCP (`http://127.0.0.1:5291/mcp`, Bearer token, Streamable HTTP POST JSON)
 

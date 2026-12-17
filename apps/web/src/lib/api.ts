@@ -35,6 +35,7 @@ import type {
   ImportMarkdownRequest,
   ImportReport,
   JiraInfo,
+  JiraTestResult,
   McpInfo,
   MoveTaskRequest,
   PersonDetail,
@@ -323,6 +324,9 @@ export const api = {
   clearJiraToken: () =>
     request<JiraInfo>("DELETE", "/api/jira/token", undefined, ["settings"]),
   refreshJira: () => post<JiraInfo>("/api/jira/refresh"),
+  /** Try the site and email with `token`, or the saved token; stores nothing. */
+  testJira: (token?: string) =>
+    post<JiraTestResult>("/api/jira/test", token ? { token } : {}, []),
   mcp: () => get<McpInfo>("/api/mcp"),
   newMcpToken: () => post<McpInfo>("/api/mcp/token", undefined, ["settings"]),
 

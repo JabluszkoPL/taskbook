@@ -378,6 +378,24 @@ export interface SetJiraTokenRequest {
   token: string;
 }
 
+/**
+ * `POST /api/jira/test`: try the saved site and email with `token` when given
+ * (a token typed but not saved yet; it is not stored), else the saved token.
+ */
+export interface TestJiraRequest {
+  token?: string;
+}
+
+/** What `POST /api/jira/test` found. Nothing is stored or changed. */
+export interface JiraTestResult {
+  ok: boolean;
+  /** A sentence for Settings: who Jira says you are, or what went wrong. */
+  message: string;
+  /** The account Jira signed in, when it did. */
+  displayName: string | null;
+  emailAddress: string | null;
+}
+
 /* --------------------------------- import --------------------------------- */
 
 export interface ImportMarkdownRequest {

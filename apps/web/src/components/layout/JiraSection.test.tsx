@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import type { JiraInfo } from "@taskbook/contracts";
 import { DEFAULT_SETTINGS } from "@taskbook/core";
+import { bootstrap } from "../../test/fixtures";
 import { renderApp } from "../../test/render";
 
 function info(over: Partial<JiraInfo> = {}): JiraInfo {
@@ -78,6 +79,61 @@ describe("Settings > Jira", () => {
         jira: { refreshMinutes: 60 },
       }),
     );
+  });
+
+  it("tests the connection with the typed token, then the saved one", async () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      jira: {
+        ...DEFAULT_SETTINGS.jira,
+        site: "https://acme.atlassian.net",
+        email: "me@example.com",
+      },
+    };
+    let ok = false;
+    const { user, server } = renderApp(
+      "/settings/jira",
+      {
+        "GET /api/jira": () => ({ ...ACTIVE, ...settings.jira }),
+        "POST /api/jira/test": () =>
+          ok
+            ? {
+                ok: true,
+                message: "Connected as Ada Lovelace (me@example.com).",
+                displayName: "Ada Lovelace",
+                emailAddress: "me@example.com",
+              }
+            : {
+                ok: false,
+                message: "Jira refused the email and API token (401).",
+                displayName: null,
+                emailAddress: null,
+              },
+      },
+      bootstrap({ settings }),
+    );
+    const button = await screen.findByRole("button", {
+      name: "Test connection",
+    });
+    await user.click(button);
+    expect(
+      await screen.findByText("Jira refused the email and API token (401)."),
+    ).toBeInTheDocument();
+    expect(server.called("POST /api/jira/test")[0]?.body).toEqual({});
+
+    ok = true;
+    await user.type(screen.getByLabelText("API token"), "new-token");
+    expect(
+      screen.queryByText(/Jira refused the email/),
+    ).not.toBeInTheDocument();
+    await user.click(button);
+    expect(
+      await screen.findByText("Connected as Ada Lovelace (me@example.com)."),
+    ).toBeInTheDocument();
+    expect(server.called("POST /api/jira/test")[1]?.body).toEqual({
+      token: "new-token",
+    });
+    expect(server.called("POST /api/jira/token")).toHaveLength(0);
   });
 
   it("shows the last refresh and refreshes on demand", async () => {

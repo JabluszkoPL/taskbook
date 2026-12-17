@@ -102,6 +102,17 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     fetch: options.jiraFetch,
     now: options.now,
     log,
+    // A refresh that changed no link commits nothing, so no change event
+    // would reach the page and Settings would show "Refreshing..." forever.
+    onSettled: () =>
+      hub.broadcast({
+        type: "change",
+        actor: "system",
+        entities: ["settings"],
+        taskIds: [],
+        projectIds: [],
+        at: (options.now?.() ?? new Date()).toISOString(),
+      }),
   });
   const hub = new SseHub();
   const snapshots = new Snapshots(dataDir, store, version);

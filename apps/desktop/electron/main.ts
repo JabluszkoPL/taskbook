@@ -61,7 +61,12 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { DEFAULT_HOST_PORT } from "@taskbook/contracts";
-import { startHost, type Notifier, type RunningHost } from "@taskbook/host";
+import {
+  startHost,
+  type FetchLike,
+  type Notifier,
+  type RunningHost,
+} from "@taskbook/host";
 import { CHANNELS, QUICK_ADD_EVENT } from "./ipc";
 import {
   dockIconVisible,
@@ -373,11 +378,7 @@ async function messageBox(options: MessageBoxOptions): Promise<number | null> {
 }
 
 /** One notification, for when there is nothing else to show it in. */
-function notifyOnce(
-  title: string,
-  body: string,
-  onClick?: () => void,
-): void {
+function notifyOnce(title: string, body: string, onClick?: () => void): void {
   if (!NativeNotification.isSupported()) return;
   const note = new NativeNotification({ title, body });
   liveNotifications.add(note);
@@ -593,7 +594,11 @@ function checkUpdates(): Promise<UpdateState> {
       // A failed check keeps offering a release found earlier.
       const kept =
         next.status === "error" && previous.latest
-          ? { ...previous, status: "available" as const, checkedAt: next.checkedAt }
+          ? {
+              ...previous,
+              status: "available" as const,
+              checkedAt: next.checkedAt,
+            }
           : next;
       if (busyUpdating()) return update;
       log(
@@ -941,6 +946,22 @@ async function pickAppBase(hostUrl: string): Promise<string> {
   return hostUrl;
 }
 
+let jiraSession: Electron.Session | null = null;
+
+/**
+ * Jira calls go through Chromium's network stack, not Node's `fetch`: Node
+ * ignores the system proxy settings (PAC files included) and the macOS
+ * keychain, so on a managed Mac (a corporate proxy, TLS inspection with a
+ * company root certificate) it cannot reach a Jira that opens fine in the
+ * browser. Chromium honours both. The session is in-memory and used for
+ * nothing else, so no Jira cookie is written to disk or shared with the
+ * window.
+ */
+const jiraFetch: FetchLike = (url, init) => {
+  jiraSession ??= session.fromPartition("taskbook-jira");
+  return jiraSession.fetch(url, init);
+};
+
 /**
  * Start the host, retrying a taken port for a few seconds: right after an
  * update or a quick relaunch the previous copy may still be closing.
@@ -956,6 +977,7 @@ async function startHostRetrying(): Promise<RunningHost> {
         version: VERSION,
         notifier,
         onOpenTask,
+        jiraFetch,
         log: (line) => console.log(`[host] ${line}`),
       });
     } catch (err) {

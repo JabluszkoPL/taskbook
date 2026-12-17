@@ -9,7 +9,9 @@ import {
   JIRA_TOKEN_FILE,
   JiraSync,
   JiraTokenFile,
+  failureReason,
   fetchJiraStatuses,
+  testJiraConnection,
   type FetchLike,
 } from "./jira";
 
@@ -28,7 +30,7 @@ function fakeJira(
 ): { fetch: FetchLike; calls: Call[] } {
   const calls: Call[] = [];
   const fetch: FetchLike = async (url, init) => {
-    const body = JSON.parse(init.body) as Call["body"];
+    const body = JSON.parse(init.body ?? "{}") as Call["body"];
     calls.push({ url, headers: init.headers, body });
     return {
       ok: status >= 200 && status < 300,
@@ -67,6 +69,26 @@ describe("fetchJiraStatuses", () => {
     ]);
     expect(jira.calls[0].url).toBe(`${SITE}/rest/api/3/issue/bulkfetch`);
     expect(jira.calls[0].body.fields).toEqual(["status"]);
+    expect(jira.calls[0].headers).toEqual({
+      authorization: `Basic ${Buffer.from("me@example.com:tok").toString("base64")}`,
+      accept: "application/json",
+      "content-type": "application/json",
+      // Through Chromium, Jira refuses a POST without these ("XSRF check
+      // failed").
+      "user-agent": "Taskbook",
+      "x-atlassian-token": "no-check",
+    });
+  });
+
+  it("trims a pasted token and email", async () => {
+    const jira = fakeJira({ "QA-1": "Done" });
+    await fetchJiraStatuses({
+      site: SITE,
+      email: " me@example.com ",
+      token: "tok\n",
+      keys: ["QA-1"],
+      fetch: jira.fetch,
+    });
     expect(jira.calls[0].headers.authorization).toBe(
       `Basic ${Buffer.from("me@example.com:tok").toString("base64")}`,
     );
@@ -81,10 +103,113 @@ describe("fetchJiraStatuses", () => {
       fetchJiraStatuses({
         ...args,
         fetch: async () => {
-          throw new TypeError("fetch failed");
+          throw new TypeError("fetch failed", {
+            cause: Object.assign(new Error("self-signed certificate"), {
+              code: "SELF_SIGNED_CERT_IN_CHAIN",
+            }),
+          });
         },
       }),
-    ).rejects.toThrow(/Could not reach https:\/\/acme/);
+    ).rejects.toThrow(
+      "Could not reach https://acme.atlassian.net (SELF_SIGNED_CERT_IN_CHAIN self-signed certificate). Are you online?",
+    );
+  });
+});
+
+describe("failureReason", () => {
+  it("names the cause Node hides, or Chromium's own error", () => {
+    expect(
+      failureReason(
+        new TypeError("fetch failed", {
+          cause: Object.assign(new Error("getaddrinfo ENOTFOUND acme"), {
+            code: "ENOTFOUND",
+          }),
+        }),
+      ),
+    ).toBe("getaddrinfo ENOTFOUND acme");
+    expect(failureReason(new Error("net::ERR_PROXY_CONNECTION_FAILED"))).toBe(
+      "net::ERR_PROXY_CONNECTION_FAILED",
+    );
+    expect(failureReason(new DOMException("timed out", "TimeoutError"))).toBe(
+      "no answer in 20 s",
+    );
+    expect(failureReason("nope")).toBe("unknown error");
+  });
+});
+
+/** A fake `GET /myself`: answers `status` with `me`, and records the call. */
+function fakeMyself(
+  status: number,
+  me: unknown = { displayName: "Ada Lovelace", emailAddress: "me@example.com" },
+) {
+  const calls: {
+    url: string;
+    method: string;
+    headers: Record<string, string>;
+  }[] = [];
+  const fetch: FetchLike = async (url, init) => {
+    calls.push({ url, method: init.method, headers: init.headers });
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      json: async () => me,
+    };
+  };
+  return { fetch, calls };
+}
+
+describe("testJiraConnection", () => {
+  const args = { site: SITE, email: "me@example.com", token: "tok" };
+
+  it("signs in once with basic auth and says as whom", async () => {
+    const jira = fakeMyself(200);
+    const r = await testJiraConnection({ ...args, fetch: jira.fetch });
+    expect(r).toEqual({
+      ok: true,
+      message: "Connected as Ada Lovelace (me@example.com).",
+      displayName: "Ada Lovelace",
+      emailAddress: "me@example.com",
+    });
+    expect(jira.calls).toEqual([
+      {
+        url: `${SITE}/rest/api/3/myself`,
+        method: "GET",
+        headers: {
+          authorization: `Basic ${Buffer.from("me@example.com:tok").toString("base64")}`,
+          accept: "application/json",
+          "user-agent": "Taskbook",
+          "x-atlassian-token": "no-check",
+        },
+      },
+    ]);
+  });
+
+  it("says what to fix instead of throwing", async () => {
+    const run = (fetch: FetchLike, over: Partial<typeof args> = {}) =>
+      testJiraConnection({ ...args, ...over, fetch });
+    expect((await run(fakeMyself(401).fetch)).message).toMatch(
+      /refused the email and API token \(401\)/,
+    );
+    expect((await run(fakeMyself(404).fetch)).message).toMatch(
+      /Is the site right\?/,
+    );
+    expect((await run(fakeMyself(200, {}).fetch)).ok).toBe(false);
+    expect(
+      (
+        await run(async () => {
+          throw new TypeError("fetch failed");
+        })
+      ).message,
+    ).toMatch(/Could not reach https:\/\/acme/);
+    const never = fakeMyself(200);
+    expect(await run(never.fetch, { token: "" })).toMatchObject({
+      ok: false,
+      message: "Paste an API token first.",
+    });
+    expect((await run(never.fetch, { email: "" })).message).toBe(
+      "Add your Atlassian email first.",
+    );
+    expect(never.calls).toHaveLength(0);
   });
 });
 
@@ -183,6 +308,45 @@ describe("JiraSync", () => {
     expect(store.taskView(t.id).attachments[0].status).toBe("Done");
   });
 
+  it("tells onSettled after every refresh, once it is no longer syncing", async () => {
+    setUp();
+    const seen: { ok: boolean; syncing: boolean }[] = [];
+    const s: JiraSync = new JiraSync({
+      store,
+      token,
+      fetch: fakeJira({}, 401).fetch,
+      now: () => store.now(),
+      onSettled: (r) => seen.push({ ok: r.ok, syncing: s.info().syncing }),
+    });
+    store.createTask({ title: "A", attachments: [{ text: "QA-1" }] });
+    await s.refresh();
+    await Promise.resolve();
+    expect(seen).toEqual([{ ok: false, syncing: false }]);
+    // Nothing linked: no call to Jira, still settled.
+    const t = new JiraSync({
+      store: makeTestStore().store,
+      token,
+      fetch: fakeJira({}).fetch,
+      onSettled: (r) => seen.push({ ok: r.ok, syncing: false }),
+    });
+    await t.refresh();
+    await Promise.resolve();
+    expect(seen).toHaveLength(2);
+  });
+
+  it("tests a typed token before the saved one, storing neither", async () => {
+    setUp();
+    const jira = fakeMyself(200);
+    const s = sync(jira.fetch);
+    expect((await s.test("typed-token")).ok).toBe(true);
+    expect((await s.test()).ok).toBe(true);
+    expect(jira.calls.map((c) => c.headers.authorization)).toEqual([
+      `Basic ${Buffer.from("me@example.com:typed-token").toString("base64")}`,
+      `Basic ${Buffer.from("me@example.com:secret-token").toString("base64")}`,
+    ]);
+    expect(token.get()).toBe("secret-token");
+  });
+
   it("keeps the token in an owner-only file, never in info or a backup", () => {
     setUp();
     expect(statSync(join(dir, JIRA_TOKEN_FILE)).mode & 0o777).toBe(0o600);
@@ -247,6 +411,17 @@ describe("REST", () => {
     expect(refreshed.data.lastSync).toMatchObject({ ok: true, checked: 1 });
     expect(host.store.taskView(task.id).attachments[0].status).toBe(
       "Code Review",
+    );
+
+    const tested = await api<{ ok: boolean; message: string }>(
+      "POST",
+      "/api/jira/test",
+      {},
+    );
+    expect(tested.data).toMatchObject({ ok: false });
+    expect(tested.data.message).not.toContain("secret-token");
+    expect((await api("POST", "/api/jira/test", { token: 42 })).status).toBe(
+      400,
     );
 
     const cleared = await api<JiraInfo>("DELETE", "/api/jira/token");

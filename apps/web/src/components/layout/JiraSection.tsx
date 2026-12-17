@@ -1,5 +1,5 @@
-import { useId, useState } from "react";
-import type { JiraInfo } from "@taskbook/contracts";
+import { useEffect, useId, useState } from "react";
+import type { JiraInfo, JiraTestResult } from "@taskbook/contracts";
 import {
   JIRA_REFRESH_MINUTES,
   normalizeJiraSite,
@@ -29,7 +29,8 @@ const INTERVAL_LABEL: Record<JiraRefreshMinutes, string> = {
 /**
  * Settings > Jira: the site, the Atlassian email and an API token (sent to
  * the host once, never shown again), how often to refresh, and the last
- * refresh. The host does the asking (packages/host/src/jira.ts); this page
+ * refresh, and a "Test connection" that signs in to Jira once and says as
+ * whom (or what to fix). The host does the asking (packages/host/src/jira.ts); this page
  * only reads Jira statuses into Taskbook, it never changes Jira.
  */
 export function JiraSection() {
@@ -42,7 +43,11 @@ export function JiraSection() {
   ]);
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [test, setTest] = useState<JiraTestResult | null>(null);
   const jira = app.settings.jira;
+  // A result is about the details it tried; new ones make it stale.
+  useEffect(() => setTest(null), [jira.site, jira.email, data?.hasToken]);
 
   const patch = (p: Partial<JiraSettings>) =>
     void act.run(api.patchSettings({ jira: p }));
@@ -55,6 +60,25 @@ export function JiraSection() {
     if (ok) setToken("");
     reload();
   };
+  /** A token typed but not saved yet is the one tried. */
+  const testConnection = async () => {
+    setTesting(true);
+    setTest(null);
+    try {
+      setTest(await api.testJira(token.trim() || undefined));
+    } catch (err) {
+      setTest({
+        ok: false,
+        message: (err as Error).message || "Taskbook could not run the test.",
+        displayName: null,
+        emailAddress: null,
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+  const canTest =
+    !!jira.site && !!jira.email && (!!token.trim() || !!data?.hasToken);
   const refresh = async () => {
     setBusy(true);
     await act.run(api.refreshJira());
@@ -192,7 +216,10 @@ export function JiraSection() {
               spellCheck={false}
               placeholder={data?.hasToken ? "••••••••  saved" : "API token"}
               value={token}
-              onChange={(e) => setToken(e.target.value)}
+              onChange={(e) => {
+                setToken(e.target.value);
+                setTest(null);
+              }}
             />
             <Button type="submit" disabled={busy || !token.trim()}>
               Save token
@@ -210,6 +237,37 @@ export function JiraSection() {
               </Button>
             )}
           </form>
+        </SettingsRow>
+        <SettingsRow
+          label="Connection"
+          hint={
+            <p
+              className={
+                "settings-hint" +
+                (test ? (test.ok ? " jira-test-ok" : " jira-test-failed") : "")
+              }
+              role="status"
+              aria-live="polite"
+            >
+              {testing
+                ? "Asking Jira…"
+                : test
+                  ? test.message
+                  : canTest
+                    ? token.trim()
+                      ? "Tries the token you typed (not saved yet) with the site and email."
+                      : "Signs in to Jira once with the site, email and token."
+                    : "Fill in the site, email and an API token, then test them."}
+            </p>
+          }
+        >
+          <Button
+            icon="jira"
+            disabled={testing || !canTest}
+            onClick={() => void testConnection()}
+          >
+            {testing ? "Testing…" : "Test connection"}
+          </Button>
         </SettingsRow>
       </SettingsGroup>
 

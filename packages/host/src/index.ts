@@ -15,5 +15,6 @@ export {
   JiraSync,
   JiraTokenFile,
   fetchJiraStatuses,
+  testJiraConnection,
   type FetchLike,
 } from "./jira";
