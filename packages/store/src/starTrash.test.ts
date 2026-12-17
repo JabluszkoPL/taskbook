@@ -145,3 +145,34 @@ describe("backups", () => {
     expect(other.taskView(task.id).starred).toBe(true);
   });
 });
+
+describe("Jira done suggestions and the trash", () => {
+  function jiraTask(title: string, key: string) {
+    const task = store.createTask({ title, attachments: [{ text: key }] });
+    store.setAttachmentStatuses(
+      task.attachments.filter((a) => a.kind === "jira").map((a) => a.id),
+      "To Do",
+      "user",
+    );
+    return task;
+  }
+
+  it("suggests nothing for a trashed task, and lists leave it out", () => {
+    const live = jiraTask("Live", "ABC-1");
+    const gone = jiraTask("Gone", "ABC-2");
+    store.deleteTask(gone.id);
+    store.applyJiraStatuses({ "ABC-1": "Done", "ABC-2": "Done" }, "system");
+    expect(
+      store
+        .undeliveredNotifications()
+        .filter((n) => n.kind === "jira_done")
+        .map((n) => n.taskId),
+    ).toEqual([live.id]);
+    expect(store.listTasks({ jiraDone: true }, "due").map((t) => t.id)).toEqual(
+      [live.id],
+    );
+    // Restored, it shows no suggestion: its Jira turned done while trashed.
+    store.restoreTask(gone.id);
+    expect(store.taskView(gone.id).jiraDoneSuggested).toBe(false);
+  });
+});

@@ -74,7 +74,7 @@ function arg(args: Record<string, string>, name: string): string | undefined {
 }
 
 const TASK_FIELDS =
-  'Tasks carry their id, title, status, due ("YYYY-MM-DD" or "YYYY-MM-DD HH:MM"), project, stage, people (@handles), links, and when they apply waitingOn, waitingDays, blocked with openBlockers, repeats and jiraDoneSuggested.';
+  'Tasks carry their id, title, status, due ("YYYY-MM-DD" or "YYYY-MM-DD HH:MM"), project, stage, people (@handles), links, and when they apply starred (a priority: lists put starred tasks first), waitingOn, waitingDays, blocked with openBlockers, repeats and jiraDoneSuggested.';
 
 const PROMPTS: PromptEntry[] = [
   {
@@ -163,7 +163,7 @@ const PROMPTS: PromptEntry[] = [
         `Write a status update for my project "${project.name}" from Taskbook. ${todayLine(store)}`,
         "",
         "Here is a snapshot of the project:",
-        "- project: its stages (with start / end) and the current stage.",
+        "- project: its stages (with start / end and readiness: percent of top-level tasks done, warnings), the current stage and, for an active project, its health (On track / At risk / Off track with the reasons).",
         "- doneLast7Days: tasks completed in the last 7 days (today included), newest first.",
         "- overdue: open tasks due before today (their real status is unknown).",
         "- dueNext7Days: open tasks due in the next 7 days (today included).",

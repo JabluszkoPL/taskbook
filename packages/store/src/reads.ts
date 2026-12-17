@@ -762,7 +762,8 @@ export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
 export function jiraAllDoneTaskIds(db: SqliteDriver): Set<ID> {
   const byTask = new Map<string, Attachment[]>();
   for (const r of db.all<Row>(
-    "SELECT * FROM attachments WHERE kind = 'jira' AND task_id IS NOT NULL",
+    `SELECT a.* FROM attachments a JOIN tasks t ON t.id = a.task_id
+      WHERE a.kind = 'jira' AND t.deleted_at IS NULL`,
   )) {
     const a = attachmentFromRow(r);
     byTask.set(a.taskId!, [...(byTask.get(a.taskId!) ?? []), a]);

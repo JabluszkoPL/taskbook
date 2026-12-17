@@ -1172,16 +1172,31 @@ describe("review fixes", () => {
         (r) => {
           r.resume();
           resolve(r.statusCode ?? 0);
+          req.destroy();
         },
       );
-      req.on("error", () => {});
-      const chunk = "x".repeat(1024 * 1024);
-      for (let i = 0; i < 9; i++) req.write(chunk);
-      req.end();
+      // A reset can drop the answer: fail with -1 rather than hang.
+      req.on("error", () => resolve(-1));
+      // Just over the limit, and the request is never ended: the host has
+      // read every byte by the time it answers and closes, so the close is
+      // clean. Unread data at that point (9 MB written at once, or the end
+      // of the chunked body) turns the close into a reset, which can lose
+      // the 413 before it is read on a busy machine.
+      const chunks = [
+        ...Array.from({ length: 8 }, () => "x".repeat(1024 * 1024)),
+        "x".repeat(1024),
+      ];
+      const pump = () => {
+        while (chunks.length) {
+          if (!req.write(chunks.shift()!)) {
+            req.once("drain", pump);
+            return;
+          }
+        }
+      };
+      pump();
     });
     expect(res).toBe(413);
-    // Streaming 9 MB through a local socket can take seconds on a busy
-    // machine (the full suite runs every package at once).
   }, 20_000);
 
   it("an unrelated edit after the due time does not cancel the notification", async () => {

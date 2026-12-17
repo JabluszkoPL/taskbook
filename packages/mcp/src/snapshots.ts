@@ -21,7 +21,14 @@ import {
   type IsoDate,
 } from "@taskbook/core";
 import type { Store } from "@taskbook/store";
-import { lookup, spanSummary, taskSummary, type Lookup } from "./format";
+import {
+  healthSummaryJson,
+  lookup,
+  readinessSummary,
+  spanSummary,
+  taskSummary,
+  type Lookup,
+} from "./format";
 
 /** The most tasks one list of a snapshot holds. */
 export const SNAPSHOT_LIST_MAX = 60;
@@ -65,9 +72,12 @@ class Capper {
 
 const isOpen = (t: TaskView) => t.status !== "done" && t.status !== "cancelled";
 
-/** Open tasks of every project, by due date (subtasks included). */
+/**
+ * Open tasks of every project, starred first, then by due date (subtasks
+ * included): each day's list and the overdue list keep that order.
+ */
 function openTasks(store: Store): TaskView[] {
-  return store.listTasks({}, "due");
+  return store.listTasks({}, "starred");
 }
 
 /* -------------------------------- the week -------------------------------- */
@@ -148,7 +158,8 @@ export function weekSnapshot(store: Store, start: IsoDate) {
 /* ------------------------------ a project ------------------------------- */
 
 /**
- * status_update: one project's stages (and the current one), what was done
+ * status_update: one project's stages (with their readiness, and the
+ * current one), its health when active, what was done
  * in the last 7 days and what is due in the next 7 days (both today
  * included), what is overdue, what is blocked and what waits on someone.
  */
@@ -160,7 +171,7 @@ export function projectSnapshot(store: Store, project: ProjectView) {
   const cap = new Capper();
   const all = store.listTasks(
     { projectId: project.id, includeDone: true },
-    "due",
+    "starred",
   );
   const open = all.filter(isOpen);
   const doneOn = (t: TaskView) =>
@@ -172,6 +183,12 @@ export function projectSnapshot(store: Store, project: ProjectView) {
     store.stageSpans(project.id).map((s) => [s.id, s.span]),
   );
   const current = project.stages.find((s) => s.id === project.currentStageId);
+  const readiness = new Map(project.readiness.map((r) => [r.stageId, r]));
+  /** A stage's readiness, when it has tasks to count. */
+  const ready = (id: string) => {
+    const r = readiness.get(id);
+    return r && r.total > 0 ? { readiness: readinessSummary(r) } : {};
+  };
   return {
     today,
     project: {
@@ -183,9 +200,11 @@ export function projectSnapshot(store: Store, project: ProjectView) {
       currentStage: current
         ? { name: current.name, ...spanSummary(spans.get(current.id) ?? null) }
         : null,
+      ...(project.health ? { health: healthSummaryJson(project.health) } : {}),
       stages: project.stages.map((s) => ({
         name: s.name,
         ...spanSummary(spans.get(s.id) ?? null),
+        ...ready(s.id),
       })),
       ...(project.links.length
         ? { links: project.links.map(attachmentLabel) }

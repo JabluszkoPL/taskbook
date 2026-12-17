@@ -499,3 +499,38 @@ describe("daily_brief", () => {
     });
   });
 });
+
+describe("stars, health and the trash in snapshots", () => {
+  it("lists starred tasks first and leaves trashed ones out", () => {
+    const { alpha, fix } = seed();
+    const star = store.createTask({
+      title: "Starred late",
+      projectId: alpha.id,
+      dueDate: "2026-12-14",
+      dueTime: "18:00",
+      starred: true,
+    });
+    store.deleteTask(fix.id);
+    const day = prompt("daily_brief").snap;
+    expect(titles(day.dueToday)).toEqual(["Starred late", "Write spec"]);
+    expect(day.dueToday[0]).toMatchObject({ id: star.id, starred: true });
+    expect(day.jiraDone).toEqual([]);
+    const week = prompt("plan_my_week").snap;
+    expect(titles(week.days[0].tasks)).toEqual(["Starred late", "Write spec"]);
+    expect(JSON.stringify(week)).not.toContain("Fix login");
+    const status = prompt("status_update", { project: "alpha" }).snap;
+    expect(JSON.stringify(status)).not.toContain("Fix login");
+  });
+
+  it("status_update carries the project's health and its stages' readiness", () => {
+    seed();
+    const { text, snap } = prompt("status_update", { project: "alpha" });
+    expect(text).toContain("health");
+    // Old thing and Get assets are overdue: at risk.
+    expect(snap.project.health).toMatchObject({ level: "At risk" });
+    expect(snap.project.stages[0]).toMatchObject({
+      name: "Build",
+      readiness: { done: 0, open: 2, percent: 0 },
+    });
+  });
+});
