@@ -22,7 +22,7 @@ import type {
   TemplateKind,
   TemplateStage,
 } from "@taskbook/core";
-import type { TaskView } from "./views";
+import type { SimilarTask, TaskView } from "./views";
 
 /* -------------------------------- projects -------------------------------- */
 
@@ -191,6 +191,37 @@ export interface QuickAddBatchResponse {
   items: QuickAddBatchItem[];
   /** Absent for a dry run; in line order. */
   tasks?: TaskView[];
+}
+
+/**
+ * Open tasks (not done or cancelled) that look like the ones about to be
+ * added: a shared Jira key, a shared link or a similar title (core
+ * `similar.ts`). One item per task to check (a quick-add line, or every
+ * row of a batch); at most `QUICK_ADD_MAX_LINES` (100).
+ */
+export interface SimilarTasksRequest {
+  items: SimilarTasksQuery[];
+  /** Most matches per item, 1-10; default 3. */
+  limit?: number;
+}
+
+export interface SimilarTasksQuery {
+  /** The title as it would be saved (quick-add tokens already read out). */
+  title: string;
+  /** Its links: URLs and Jira keys (`ABC-123`), as attachments take them. */
+  links?: string[];
+}
+
+export interface SimilarTasksItem {
+  /** Strongest first: a shared Jira key, a shared link, then by title. */
+  similar: SimilarTask[];
+  /** Indexes of earlier items in this request it looks like. */
+  sameAs: number[];
+}
+
+export interface SimilarTasksResponse {
+  /** One per request item, in order. */
+  items: SimilarTasksItem[];
 }
 
 export type PostponeRequest = PostponeBy & {

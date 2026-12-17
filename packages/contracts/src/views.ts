@@ -19,12 +19,26 @@ import type {
   Project,
   ProjectStatus,
   Settings,
+  SimilarReason,
   Stage,
   StageSpan,
   Task,
   TaskRef,
   TemplateKind,
 } from "@taskbook/core";
+
+/**
+ * An open task that looks like one about to be added (core `similar.ts`):
+ * enough for "Similar open task: <title> - <project> - <due>".
+ */
+export interface SimilarTask extends TaskRef {
+  projectId: ID;
+  parentId: ID | null;
+  dueDate: IsoDate;
+  dueTime: ClockTime | null;
+  /** Why: a shared Jira key, a shared link, or a similar title. */
+  reason: SimilarReason;
+}
 
 /** A task with what a row or card shows. */
 export interface TaskView extends Task {

@@ -29,3 +29,4 @@ export * from "./achievements";
 export * from "./waiting";
 export * from "./blockers";
 export * from "./timeline";
+export * from "./similar";

@@ -307,6 +307,64 @@ export function allTasks(db: SqliteDriver): Task[] {
   return db.all<Row>("SELECT * FROM tasks").map(taskFromRow);
 }
 
+/** An open task as duplicate warnings compare it (core `similar.ts`). */
+export interface OpenTaskForDuplicates {
+  id: ID;
+  title: string;
+  status: TaskStatus;
+  projectId: ID;
+  parentId: ID | null;
+  dueDate: IsoDate;
+  dueTime: string | null;
+  links: Pick<Attachment, "kind" | "url" | "key">[];
+}
+
+/**
+ * Every open task (todo, doing, waiting) with its attachments' kind, URL
+ * and key, soonest due first: what a new task is checked against for
+ * duplicates. The one query that says which tasks count as open here; a
+ * rule that hides more tasks (a trash, say) belongs in its WHERE.
+ */
+export function openTasksForDuplicates(
+  db: SqliteDriver,
+): OpenTaskForDuplicates[] {
+  const rows = db.all<Row>(
+    `SELECT t.id, t.title, t.status, t.project_id, t.parent_id, t.due_date,
+            t.due_time, a.kind AS a_kind, a.url AS a_url, a.key AS a_key
+       FROM tasks t
+       LEFT JOIN attachments a ON a.task_id = t.id
+      WHERE t.status IN ${OPEN}
+      ORDER BY t.due_date, t.created_at, t.id, a.sort_order, a.created_at`,
+  );
+  const out: OpenTaskForDuplicates[] = [];
+  const byId = new Map<ID, OpenTaskForDuplicates>();
+  for (const r of rows) {
+    const id = String(r.id);
+    let t = byId.get(id);
+    if (!t) {
+      t = {
+        id,
+        title: String(r.title),
+        status: String(r.status) as TaskStatus,
+        projectId: String(r.project_id),
+        parentId: r.parent_id == null ? null : String(r.parent_id),
+        dueDate: String(r.due_date ?? ""),
+        dueTime: r.due_time == null ? null : String(r.due_time),
+        links: [],
+      };
+      byId.set(id, t);
+      out.push(t);
+    }
+    if (r.a_kind != null)
+      t.links.push({
+        kind: String(r.a_kind) as Attachment["kind"],
+        url: String(r.a_url ?? ""),
+        key: String(r.a_key ?? ""),
+      });
+  }
+  return out;
+}
+
 export function subtasksOf(db: SqliteDriver, parentId: ID): Task[] {
   return db
     .all<Row>(

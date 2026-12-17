@@ -229,6 +229,24 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   line with nothing left for a title creates none. At most 100 lines: more
   shows a message and adds nothing. Works in the dialog and in every list;
   in a subtask list `#project` and `/stage` are not read.
+  **Duplicate warning** (core `similar.ts`): once typing pauses (250 ms),
+  quick add asks the host (`POST /api/tasks/similar`, one request for the
+  line or for every batch row) for open tasks (not done or cancelled) that
+  look like the same work, and shows up to 3 under the preview or the row:
+  "Similar open task: <title> - <project> - <due>". A task matches when it
+  shares a Jira key (a Jira link, or a bare `ABC-123` in its title), shares
+  a link (URL or Slack message; scheme and host case and a trailing `/`
+  ignored; Slack channels do not count), or has a similar title: both
+  titles folded (case, diacritics), with URLs, `@mentions`, `#tags`,
+  `/stage` words, dates, times and punctuation removed, then compared as
+  word sets: Dice coefficient >= 0.8, or every word of the shorter one (3
+  words or more) in the other. A Jira key stays one word, so `ABC-12` and
+  `ABC-13` differ. Strongest first: Jira key, link, then title score. In a
+  batch a row that repeats an earlier row also says "Same as line 2".
+  Clicking a match opens it in the task panel (and closes the quick-add
+  dialog); the warning never blocks adding: Enter still adds. A failed check
+  shows nothing. MCP `create_task` / `create_tasks` return the same matches
+  as a warning.
 - **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
   then Today, then the next 7 days, then Waiting grouped by the person waited
   on, nobody named last; rows show "Waiting on Maya · 3d"; a waiting task
@@ -416,7 +434,9 @@ Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
-line), `create_tasks` (up to 100 quick-add lines in one transaction),
+line), `create_tasks` (up to 100 quick-add lines in one transaction); both
+add a `warning` and the `similar` open tasks (see "Duplicate warning") when
+a created task may be a duplicate, `create_tasks` also `same_as_rows`,
 `update_task` (also `waiting_on`: a person, or null / `""` to clear),
 `complete_task`, `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task`,

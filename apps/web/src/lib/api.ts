@@ -50,6 +50,8 @@ import type {
   SaveTemplateRequest,
   SearchResults,
   SettingsPatch,
+  SimilarTasksRequest,
+  SimilarTasksResponse,
   SnapshotInfo,
   TaskDetail,
   TaskListQuery,
@@ -219,6 +221,9 @@ export const api = {
     post<QuickAddResponse>("/api/tasks/quick-add", req),
   quickAddBatch: (req: QuickAddBatchRequest) =>
     post<QuickAddBatchResponse>("/api/tasks/quick-add/batch", req),
+  /** Reads only: nothing to refetch after it. */
+  similarTasks: (req: SimilarTasksRequest) =>
+    post<SimilarTasksResponse>("/api/tasks/similar", req, []),
   bulk: (req: BulkRequest) => {
     if (req.action === "status" && isClosed(req.status))
       markClosedHere(req.ids);

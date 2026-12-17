@@ -8,10 +8,12 @@ import {
 } from "react";
 import type { TaskView } from "@taskbook/contracts";
 import {
+  duplicateProbe,
   isQuickAddBatch,
   parseQuickAdd,
   quickAddLineDone,
   QUICK_ADD_MAX_LINES,
+  similarWithin,
   splitLines,
   splitQuickAddLines,
   type ID,
@@ -22,7 +24,12 @@ import { plural } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
 import { Icon } from "../ui/Icon";
 import { useToast } from "../ui/Toast";
-import { QuickAddBatchRow, QuickTokens } from "./QuickAddPreview";
+import {
+  QuickAddBatchRow,
+  QuickTokens,
+  SimilarNotice,
+} from "./QuickAddPreview";
+import { similarQuery, useSimilarTasks } from "./useSimilarTasks";
 
 interface QuickAddProps {
   /** The list it sits in: used when the line names no `#project`. */
@@ -35,6 +42,8 @@ interface QuickAddProps {
   onAdded?: (tasks: TaskView[]) => void;
   /** Escape in an empty field. */
   onCancel?: () => void;
+  /** After a duplicate warning's task was opened in the panel (e.g. to close a dialog). */
+  onOpenTask?: (id: ID) => void;
   className?: string;
   label?: string;
 }
@@ -52,6 +61,12 @@ interface QuickAddProps {
  * project for the lines that name none; Enter creates them all in one
  * request.
  *
+ * While typing (and for every batch row), open tasks that look like the
+ * same work show under the preview - same Jira key, same link or a similar
+ * title (core `similar.ts`, asked of the host once typing pauses) - and a
+ * batch row that repeats an earlier row says so. Each match opens in the
+ * panel; none stops Enter from adding.
+ *
  * In a subtask list (`parentId`) the subtask lives in its parent's project
  * and stage, so `#project` and `/stage` are not read there: the line is
  * parsed without them and saved with exactly what the preview shows.
@@ -64,6 +79,7 @@ export function QuickAdd({
   autoFocus = false,
   onAdded,
   onCancel,
+  onOpenTask,
   className,
   label = "Quick add a task",
 }: QuickAddProps) {
@@ -119,6 +135,33 @@ export function QuickAdd({
     });
   }, [batch, line, app, listProject, subtask]);
   const tooMany = rows !== null && rows.length > QUICK_ADD_MAX_LINES;
+
+  // Duplicate warnings: open tasks like each line, and earlier batch rows.
+  const queries = useMemo(
+    () =>
+      parsed
+        ? [similarQuery(parsed)]
+        : rows && !tooMany
+          ? rows.map((r) => similarQuery(r.parsed))
+          : null,
+    [parsed, rows, tooMany],
+  );
+  const similarTo = useSimilarTasks(queries);
+  const sameAs = useMemo(
+    () =>
+      rows && !tooMany
+        ? similarWithin(
+            rows.map((r) =>
+              duplicateProbe(r.parsed.title, r.parsed.attachments),
+            ),
+          )
+        : [],
+    [rows, tooMany],
+  );
+  const openMatch = (id: ID) => {
+    openTask(id);
+    onOpenTask?.(id);
+  };
   const batchProjects = useMemo(
     () =>
       app.projects.filter(
@@ -285,6 +328,9 @@ export function QuickAdd({
           />
         </div>
       )}
+      {parsed && queries?.[0] && (
+        <SimilarNotice similar={similarTo(queries[0])} onOpen={openMatch} />
+      )}
       {rows && rows.length > 0 && (
         <div className="quick-batch" id={previewId}>
           <div className="quick-batch-head">
@@ -317,29 +363,41 @@ export function QuickAdd({
             </p>
           )}
           <ul className="quick-batch-rows" aria-label="Tasks to add">
-            {rows.map((r, i) => (
-              <QuickAddBatchRow
-                key={r.index}
-                number={i + 1}
-                title={r.parsed.title}
-                done={r.done}
-                parsed={r.parsed}
-                impliedProject={
-                  !subtask && !r.parsed.projectId && listProject
-                    ? app.project(listProject)
-                    : null
-                }
-                impliedStage={
-                  !subtask &&
-                  listStage &&
-                  !r.parsed.stageId &&
-                  (!r.parsed.projectId || r.parsed.projectId === listProject)
-                    ? app.stage(listStage)
-                    : null
-                }
-                onRemove={() => removeLine(r.index)}
-              />
-            ))}
+            {rows.map((r, i) => {
+              const similar = queries?.[i] ? similarTo(queries[i]) : [];
+              const sameAsLines = (sameAs[i] ?? []).map((j) => j + 1);
+              return (
+                <QuickAddBatchRow
+                  key={r.index}
+                  number={i + 1}
+                  title={r.parsed.title}
+                  done={r.done}
+                  parsed={r.parsed}
+                  impliedProject={
+                    !subtask && !r.parsed.projectId && listProject
+                      ? app.project(listProject)
+                      : null
+                  }
+                  impliedStage={
+                    !subtask &&
+                    listStage &&
+                    !r.parsed.stageId &&
+                    (!r.parsed.projectId || r.parsed.projectId === listProject)
+                      ? app.stage(listStage)
+                      : null
+                  }
+                  onRemove={() => removeLine(r.index)}
+                >
+                  {(similar.length > 0 || sameAsLines.length > 0) && (
+                    <SimilarNotice
+                      similar={similar}
+                      sameAsLines={sameAsLines}
+                      onOpen={openMatch}
+                    />
+                  )}
+                </QuickAddBatchRow>
+              );
+            })}
           </ul>
         </div>
       )}

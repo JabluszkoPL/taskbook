@@ -36,6 +36,10 @@ import type {
   SaveTemplateRequest,
   SearchResults,
   SettingsPatch,
+  SimilarTask,
+  SimilarTasksItem,
+  SimilarTasksRequest,
+  SimilarTasksResponse,
   TaskDetail,
   TaskView,
   TimelineStage,
@@ -51,6 +55,13 @@ import type {
   UnblockedTask,
 } from "@taskbook/contracts";
 import {
+  detectAttachment,
+  duplicateProbe,
+  findSimilar,
+  similarWithin,
+  SIMILAR_LIMIT,
+  type AttachmentData,
+  type DuplicateProbe,
   HISTORY_RETENTION,
   undoPlan,
   parseGoogleDocMarkdown,
@@ -709,6 +720,110 @@ export class Store {
       ),
     );
     return { items, tasks: ids.map((id) => this.taskView(id)) };
+  }
+
+  /**
+   * Open tasks that look like the ones about to be added (a shared Jira
+   * key, a shared link or a similar title; core `similar.ts`), and for each
+   * item the earlier items it repeats. Reads only. `links` are URLs or Jira
+   * keys, as attachments take them.
+   */
+  similarTasks(req: SimilarTasksRequest): SimilarTasksResponse {
+    if (
+      typeof req !== "object" ||
+      req === null ||
+      !Array.isArray(req.items) ||
+      req.items.some(
+        (i) =>
+          typeof i !== "object" ||
+          i === null ||
+          typeof i.title !== "string" ||
+          (i.links !== undefined &&
+            (!Array.isArray(i.links) ||
+              i.links.some((l) => typeof l !== "string"))),
+      )
+    ) {
+      throw badRequest(
+        "Similar tasks needs items: a list of { title, links? } (links a list of strings).",
+      );
+    }
+    if (req.items.length > QUICK_ADD_MAX_LINES)
+      throw badRequest(`At most ${QUICK_ADD_MAX_LINES} items at once.`);
+    const limit = req.limit ?? SIMILAR_LIMIT;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10)
+      throw badRequest("limit must be a whole number from 1 to 10.");
+    return {
+      items: this.similarToNew(
+        req.items.map((i) => ({
+          title: i.title,
+          attachments: (i.links ?? []).flatMap((l) => {
+            const a = detectAttachment(l);
+            return a ? [a] : [];
+          }),
+        })),
+        limit,
+      ),
+    };
+  }
+
+  /**
+   * {@link similarTasks} for tasks given as a title and attachments (quick
+   * add's parse, MCP's create tools): one item per task, in order.
+   */
+  similarToNew(
+    tasks: readonly {
+      title: string;
+      attachments?: readonly Pick<AttachmentData, "kind" | "url" | "key">[];
+    }[],
+    limit = SIMILAR_LIMIT,
+    /** Tasks never to name (the ones just created from these). */
+    excludeIds: readonly ID[] = [],
+  ): SimilarTasksItem[] {
+    if (tasks.length === 0) return [];
+    const probes = tasks.map((t) =>
+      duplicateProbe(t.title, t.attachments ?? []),
+    );
+    const skip = new Set(excludeIds);
+    const candidates = reads
+      .openTasksForDuplicates(this.db)
+      .filter((t) => !skip.has(t.id))
+      .map((t) => ({ item: t, probe: this.probeOf(t.title, t.links) }));
+    const within = similarWithin(probes);
+    return probes.map((p, i) => ({
+      similar: findSimilar(p, candidates, limit).map(
+        ({ item, reason }): SimilarTask => ({
+          id: item.id,
+          title: item.title,
+          status: item.status,
+          projectId: item.projectId,
+          parentId: item.parentId,
+          dueDate: item.dueDate,
+          dueTime: item.dueTime,
+          reason,
+        }),
+      ),
+      sameAs: within[i] ?? [],
+    }));
+  }
+
+  /** Probes of open tasks, kept between calls (quick add asks as you type). */
+  private readonly probes = new Map<string, DuplicateProbe>();
+
+  private probeOf(
+    title: string,
+    links: readonly Pick<AttachmentData, "kind" | "url" | "key">[],
+  ): DuplicateProbe {
+    const key = JSON.stringify([
+      title,
+      links.map((l) => [l.kind, l.url, l.key]),
+    ]);
+    let probe = this.probes.get(key);
+    if (!probe) {
+      if (this.probes.size >= 20_000) this.probes.clear();
+      probe = duplicateProbe(title, links);
+      this.probes.set(key, probe);
+    }
+    return probe;
   }
 
   /** What the quick-add parser needs, read from the database. */

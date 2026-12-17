@@ -28,6 +28,7 @@ export function renderApp(
     "GET /api/tasks": () => [],
     "GET /api/history": () => ({ events: [], nextBefore: null }),
     "GET /api/search": () => ({ tasks: [], projects: [], people: [] }),
+    "POST /api/tasks/similar": () => ({ items: [] }),
     ...routes,
   });
   const user = userEvent.setup();

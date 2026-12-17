@@ -2,7 +2,7 @@
  * Write tools. Every change goes through the store with actor `mcp`, so it
  * is recorded in history and pushed to the open window like a click.
  */
-import type { UpdateTaskRequest } from "@taskbook/contracts";
+import type { SimilarTasksItem, UpdateTaskRequest } from "@taskbook/contracts";
 import {
   checkStageDates,
   detectAttachment,
@@ -27,6 +27,7 @@ import {
   lookup,
   personSummary,
   projectSummary,
+  similarSummary,
   taskRef,
   taskSummary,
 } from "./format";
@@ -42,6 +43,18 @@ const ACTOR = "mcp" as const;
 
 function summary(ctx: ToolContext, id: ID) {
   return taskSummary(ctx.store.taskView(id), lookup(ctx.store));
+}
+
+const SIMILAR_WARNING =
+  "Open tasks like this already exist: check it is not a duplicate (delete_task removes one).";
+
+/** Open tasks like the ones just created (never themselves), one list per task. */
+function similarAfterCreate(ctx: ToolContext, ids: ID[]) {
+  const views = ids.map((id) => ctx.store.taskView(id));
+  const l = lookup(ctx.store);
+  return ctx.store
+    .similarToNew(views, undefined, ids)
+    .map((i) => i.similar.map((s) => similarSummary(s, l)));
 }
 
 /** `repeat_text` read as a rule; one of `repeat` and `repeat_text` only. */
@@ -170,7 +183,12 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
       ACTOR,
     ).id;
   }
-  return { created: summary(ctx, id), ...(parsed ? { parsed } : {}) };
+  const [similar = []] = similarAfterCreate(ctx, [id]);
+  return {
+    created: summary(ctx, id),
+    ...(parsed ? { parsed } : {}),
+    ...(similar.length ? { warning: SIMILAR_WARNING, similar } : {}),
+  };
 }
 
 export interface CreateTasksArgs {
@@ -206,18 +224,53 @@ export function createTasks(ctx: ToolContext, args: CreateTasksArgs) {
     },
     ACTOR,
   );
-  if (!res.tasks)
+  if (!res.tasks) {
+    const l = lookup(ctx.store);
+    const similar = ctx.store.similarToNew(
+      res.items.map((i) => ({
+        title: i.parsed.title,
+        attachments: i.parsed.attachments,
+      })),
+    );
     return {
-      preview: res.items.map((i) => ({
+      preview: res.items.map((i, n) => ({
         line: i.line,
         title: i.parsed.title,
         ...(i.done ? { done: true } : {}),
         parsed: i.parsed.tokens.map((t) => `${t.kind}: ${t.label}`),
+        ...similarFields(similar[n], (s) => similarSummary(s, l)),
       })),
     };
+  }
+  const ids = res.tasks.map((t) => t.id);
+  const l = lookup(ctx.store);
+  const similar = ctx.store.similarToNew(res.tasks, undefined, ids);
+  const warnings = similar.flatMap((item, n) => {
+    const fields = similarFields(item, (s) => similarSummary(s, l));
+    return Object.keys(fields).length
+      ? [{ row: n + 1, title: res.tasks![n]!.title, ...fields }]
+      : [];
+  });
   return {
     count: res.tasks.length,
     created: res.tasks.map((t) => summary(ctx, t.id)),
+    ...(warnings.length ? { warning: SIMILAR_WARNING, similar: warnings } : {}),
+  };
+}
+
+/**
+ * `similar` (open tasks like it) and `same_as_rows` (earlier rows of this
+ * batch it repeats, counting from 1) for one batch row, when it has any.
+ */
+function similarFields<T>(
+  item: SimilarTasksItem | undefined,
+  show: (s: SimilarTasksItem["similar"][number]) => T,
+) {
+  return {
+    ...(item?.similar.length ? { similar: item.similar.map(show) } : {}),
+    ...(item?.sameAs.length
+      ? { same_as_rows: item.sameAs.map((i) => i + 1) }
+      : {}),
   };
 }
 

@@ -13,6 +13,7 @@ import type {
   Bootstrap,
   LiveEvent,
   ProjectView,
+  SimilarTasksResponse,
   TaskDetail,
   TaskView,
   TimelineView,
@@ -450,6 +451,67 @@ describe("REST API", () => {
     expect(tooMany.data.error.message).toMatch(/At most 100/);
     expect(
       (await api("POST", "/api/tasks/quick-add/batch", { lines: "x" })).status,
+    ).toBe(400);
+  });
+
+  it("finds open tasks like the ones about to be added", async () => {
+    await start();
+    const project = await api<ProjectView>("POST", "/api/projects", {
+      name: "Alpha",
+    });
+    const make = (body: object) =>
+      api<TaskView>("POST", "/api/tasks", body).then((r) => r.data);
+    const deck = await make({
+      title: "Send the deck to @jess",
+      projectId: project.data.id,
+      dueDate: "2026-12-18",
+    });
+    const ticket = await make({
+      title: "Look at the build",
+      attachments: [{ text: "ABC-12" }],
+    });
+    const doc = await make({
+      title: "Read spec",
+      attachments: [{ text: "https://docs.example/spec/" }],
+    });
+    const done = await make({ title: "Pay rent", status: "done" });
+
+    const res = await api<SimilarTasksResponse>("POST", "/api/tasks/similar", {
+      items: [
+        { title: "send deck to @ola" },
+        { title: "Anything", links: ["ABC-12"] },
+        { title: "Other", links: ["https://docs.example/spec"] },
+        { title: "Pay rent" },
+        { title: "SEND DECK to @Ola!" },
+      ],
+    });
+    expect(res.status).toBe(200);
+    expect(
+      res.data.items.map((i) => i.similar.map((s) => [s.id, s.reason])),
+    ).toEqual([
+      [[deck.id, "title"]],
+      [[ticket.id, "jira"]],
+      [[doc.id, "link"]],
+      [],
+      [[deck.id, "title"]],
+    ]);
+    expect(res.data.items[0]!.similar[0]).toMatchObject({
+      title: "Send the deck to @jess",
+      projectId: project.data.id,
+      dueDate: "2026-12-18",
+      status: "todo",
+    });
+    expect(res.data.items.map((i) => i.sameAs)).toEqual([[], [], [], [], [0]]);
+    expect(done.status).toBe("done");
+
+    expect((await api("POST", "/api/tasks/similar", {})).status).toBe(400);
+    expect(
+      (
+        await api("POST", "/api/tasks/similar", {
+          items: [{ title: "x" }],
+          limit: 11,
+        })
+      ).status,
     ).toBe(400);
   });
 

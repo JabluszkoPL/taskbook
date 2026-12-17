@@ -205,6 +205,7 @@ export function AppShell() {
           projectId={projectMatch?.params.id ?? null}
           onAdded={() => setQuickOpen(false)}
           onCancel={() => setQuickOpen(false)}
+          onOpenTask={() => setQuickOpen(false)}
         />
       </Modal>
       <CommandPalette

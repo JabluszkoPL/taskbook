@@ -335,6 +335,59 @@ describe("write tools", () => {
     );
   });
 
+  it("create_task and create_tasks warn about similar open tasks", () => {
+    const deck = run("create_task", {
+      title: "Send the deck to @jess",
+    }).created;
+    const ticket = run("create_task", {
+      title: "Fix the build",
+      links: ["ABC-7"],
+    }).created;
+    run("create_task", { title: "Pay rent", status: "done" });
+
+    const one = run("create_task", { line: "send deck to @ola tomorrow" });
+    expect(one.warning).toMatch(/duplicate/);
+    expect(one.similar).toEqual([
+      {
+        id: deck.id,
+        title: "Send the deck to @jess",
+        project: "Inbox",
+        due: "2026-12-14",
+        because: "similar title",
+      },
+    ]);
+    // Never itself, and not a done task.
+    expect(run("create_task", { title: "Pay rent" }).similar).toBeUndefined();
+    expect(
+      run("create_task", { title: "Anything", links: ["ABC-7"] }).similar,
+    ).toMatchObject([{ id: ticket.id, because: "same Jira ticket" }]);
+
+    const preview = run("create_tasks", {
+      lines: ["Buy milk", "Something new", "buy MILK!"],
+      dry_run: true,
+    });
+    expect(preview.preview[0].similar).toBeUndefined();
+    expect(preview.preview[2].same_as_rows).toEqual([1]);
+
+    const batch = run("create_tasks", {
+      lines: ["Totally fresh", "Look at ABC-7", "totally fresh"],
+    });
+    expect(batch.count).toBe(3);
+    expect(batch.warning).toMatch(/duplicate/);
+    expect(batch.similar).toEqual([
+      {
+        row: 2,
+        title: "Look at ABC-7",
+        // The ticket's task, and "Anything" made above with the same key.
+        similar: [
+          expect.objectContaining({ id: ticket.id }),
+          expect.objectContaining({ title: "Anything" }),
+        ],
+      },
+      { row: 3, title: "totally fresh", same_as_rows: [1] },
+    ]);
+  });
+
   it("create_task reads a repeat rule in a quick-add line", () => {
     const res = run("create_task", { line: "Standup co pon i czw 9:30" });
     expect(res.created).toMatchObject({

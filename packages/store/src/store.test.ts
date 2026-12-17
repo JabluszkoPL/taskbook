@@ -1795,6 +1795,54 @@ describe("search and agenda", () => {
   });
 });
 
+describe("similar tasks", () => {
+  it("checks open tasks only, by key, link and title, skipping excluded ones", () => {
+    const parent = store.createTask({ title: "Plan the offsite" });
+    const sub = store.createTask({
+      title: "Book the venue for the offsite",
+      parentId: parent.id,
+    });
+    store.createTask({ title: "Book venue", status: "cancelled" });
+    const linked = store.createTask({
+      title: "Read",
+      attachments: [
+        { text: "https://acme.atlassian.net/browse/ABC-5" },
+        { text: "#alpha-beta-test" },
+      ],
+    });
+    const items = store.similarToNew([
+      { title: "Book the venue for the offsite" },
+      {
+        title: "Anything",
+        attachments: [{ kind: "jira", key: "abc-5", url: "" }],
+      },
+      // A shared Slack channel alone is no duplicate.
+      {
+        title: "Other",
+        attachments: [{ kind: "slack_channel", url: "", key: "" }],
+      },
+      { title: "book the venue for the OFFSITE!" },
+    ]);
+    expect(items.map((i) => i.similar.map((s) => [s.id, s.reason]))).toEqual([
+      [[sub.id, "title"]],
+      [[linked.id, "jira"]],
+      [],
+      [[sub.id, "title"]],
+    ]);
+    expect(items[0]!.similar[0]!.parentId).toBe(parent.id);
+    expect(items.map((i) => i.sameAs)).toEqual([[], [], [], [0]]);
+    expect(
+      store.similarToNew([{ title: "Book the venue for the offsite" }], 3, [
+        sub.id,
+      ])[0]!.similar,
+    ).toEqual([]);
+    expect(store.similarToNew([])).toEqual([]);
+    expect(() =>
+      store.similarTasks({ items: [{ title: 1 }] } as never),
+    ).toThrow(StoreError);
+  });
+});
+
 describe("quick add batch", () => {
   it("creates one task per line in one transaction, history for each", () => {
     const p = store.createProject({ name: "Alpha", stages: ["Beta"] });

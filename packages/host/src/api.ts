@@ -26,6 +26,7 @@ import type {
   QuickAddRequest,
   ReorderRequest,
   SaveTemplateRequest,
+  SimilarTasksRequest,
   SettingsPatch,
   UpdatePersonRequest,
   UpdateProjectRequest,
@@ -281,6 +282,10 @@ export function buildApi(deps: ApiDeps): Router {
     const res = store.quickAddBatch(req);
     return req.dryRun ? res : created(res);
   });
+  // Reads only: open tasks like the ones about to be added.
+  r.post("/api/tasks/similar", (c) =>
+    store.similarTasks(body<SimilarTasksRequest>(c)),
+  );
   r.post("/api/tasks/bulk", (c): BulkResponse => ({
     ids: store.bulk(body<BulkRequest>(c)),
   }));

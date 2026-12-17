@@ -322,7 +322,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "create_task",
     "Create a task",
-    'Create a task from a title and fields, or from a quick-add line such as "Send deck to @jess #alpha /beta tomorrow 15:00" (@person, #project, /stage, dates like today, tomorrow, mon, +3d, in 2 weeks, 2026-12-18, 18.12, times, repeats like every monday, every mon and thu, every 2 weeks, monthly on the 1st, every last friday, end of every month, every 2 weeks after done, co tydzień, URLs). Defaults to the Inbox. Returns the created task.',
+    'Create a task from a title and fields, or from a quick-add line such as "Send deck to @jess #alpha /beta tomorrow 15:00" (@person, #project, /stage, dates like today, tomorrow, mon, +3d, in 2 weeks, 2026-12-18, 18.12, times, repeats like every monday, every mon and thu, every 2 weeks, monthly on the 1st, every last friday, end of every month, every 2 weeks after done, co tydzień, URLs). Defaults to the Inbox. Returns the created task; a warning and similar open tasks if it may be a duplicate.',
     obj({
       title: str("The title. Give this or line."),
       line: str("A quick-add line to parse. Give this or title."),
@@ -357,7 +357,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "create_tasks",
     "Create many tasks",
-    "Create up to 100 tasks at once, one per quick-add line (same syntax as create_task's line), in one transaction: all or nothing. List markers (- , * , 1. , [ ] ) are stripped and a checked box ([x]) makes the task done (a repeating one starts open). project / stage apply to lines without #project. dry_run previews. Returns the created tasks.",
+    "Create up to 100 tasks at once, one per quick-add line (same syntax as create_task's line), in one transaction: all or nothing. List markers (- , * , 1. , [ ] ) are stripped and a checked box ([x]) makes the task done (a repeating one starts open). project / stage apply to lines without #project. dry_run previews. Returns the created tasks; a warning lists rows that may be duplicates.",
     obj({
       lines: list(
         "Quick-add lines, one task each; blank ones are skipped.",
@@ -791,4 +791,4 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
 - Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today).
-- create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields; create_tasks takes many such lines at once (a list the user pasted).`;
+- create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields; create_tasks takes many such lines at once (a list the user pasted). When their result has a warning with similar open tasks (same Jira key, same link or a similar title; for create_tasks also same_as_rows, earlier rows it repeats), tell the user: it may be a duplicate.`;

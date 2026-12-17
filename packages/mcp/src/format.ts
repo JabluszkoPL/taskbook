@@ -3,7 +3,12 @@
  * and links - what a model needs to answer and to make the next call,
  * without the noise of every stored field.
  */
-import type { PersonView, ProjectView, TaskView } from "@taskbook/contracts";
+import type {
+  PersonView,
+  ProjectView,
+  SimilarTask,
+  TaskView,
+} from "@taskbook/contracts";
 import {
   attachmentHref,
   attachmentLabel,
@@ -87,6 +92,22 @@ export function taskSummary(t: TaskView, l: Lookup) {
     ...(t.openBlockers.length
       ? { blocked: true, openBlockers: t.openBlockers.map(taskRef) }
       : {}),
+  };
+}
+
+/** An open task that looks like one being added (a duplicate warning). */
+export function similarSummary(t: SimilarTask, l: Lookup) {
+  return {
+    id: t.id,
+    title: t.title,
+    project: l.project(t.projectId)?.name ?? t.projectId,
+    due: t.dueTime ? `${t.dueDate} ${t.dueTime}` : t.dueDate,
+    because:
+      t.reason === "jira"
+        ? "same Jira ticket"
+        : t.reason === "link"
+          ? "same link"
+          : "similar title",
   };
 }
 

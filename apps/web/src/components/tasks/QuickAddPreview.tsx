@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { ProjectView } from "@taskbook/contracts";
+import type { ProjectView, SimilarTask } from "@taskbook/contracts";
 import type {
   AttachmentKind,
   QuickAddResult,
@@ -7,7 +7,7 @@ import type {
   Stage,
 } from "@taskbook/core";
 import { projectLabel, useAppData } from "../../lib/appData";
-import { dueLabel } from "../../lib/format";
+import { dueLabel, dueText } from "../../lib/format";
 import { Icon, type IconName } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { ATTACHMENT_KIND_LABEL } from "./bits";
@@ -121,5 +121,61 @@ export function QuickAddBatchRow({
       </div>
       {children && <div className="quick-batch-extra">{children}</div>}
     </li>
+  );
+}
+
+const REASON_TEXT: Record<SimilarTask["reason"], string> = {
+  jira: "Same Jira ticket",
+  link: "Same link",
+  title: "Similar title",
+};
+
+/**
+ * The duplicate warning under a quick-add line or batch row: the open tasks
+ * it looks like (each opens in the panel) and, in a batch, the earlier
+ * lines it repeats. It only informs: Enter still adds.
+ */
+export function SimilarNotice({
+  similar,
+  sameAsLines = [],
+  onOpen,
+}: {
+  similar: readonly SimilarTask[];
+  /** Earlier lines of the batch it repeats, counting from 1. */
+  sameAsLines?: readonly number[];
+  onOpen: (id: SimilarTask["id"]) => void;
+}) {
+  const app = useAppData();
+  if (similar.length === 0 && sameAsLines.length === 0) return null;
+  return (
+    <ul className="quick-similar" aria-label="Possible duplicates">
+      {sameAsLines.length > 0 && (
+        <li className="quick-similar-line">
+          <Icon name="copy" size={12} className="quick-similar-icon" />
+          Same as line {sameAsLines.join(", ")}
+        </li>
+      )}
+      {similar.map((t) => {
+        const project = app.project(t.projectId);
+        return (
+          <li key={t.id} className="quick-similar-line">
+            <Icon name="alert" size={12} className="quick-similar-icon" />
+            Similar open task:{" "}
+            <button
+              type="button"
+              className="quick-similar-open"
+              title={`${REASON_TEXT[t.reason]}. Open it.`}
+              onClick={() => onOpen(t.id)}
+            >
+              {t.title}
+              {" - "}
+              {project ? projectLabel(project) : "Unknown project"}
+              {" - "}
+              {dueText(t.dueDate, t.dueTime, app.today)}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
