@@ -536,6 +536,14 @@ button.jira-status:hover {
   background: var(--danger-bg);
   color: var(--danger);
 }
+/* "Add to 1:1 with <name>" on a person chip: an add, not a remove. */
+.att-remove.chip-talk {
+  margin-right: 2px;
+}
+.att-remove.chip-talk:hover {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
 
 /* --- side panel ---
    Drawn over the page at every width, so opening a task never narrows the

@@ -187,7 +187,7 @@ export function deletePerson(tx: Tx, id: ID): void {
     summary:
       `Person ${person.name} (@${person.handle}) deleted` +
       (points
-        ? ` with ${points} 1:1 talking point${points === 1 ? "" : "s"}`
+        ? `, and their ${points} talking point${points === 1 ? "" : "s"}`
         : ""),
     before: person,
   });

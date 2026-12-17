@@ -123,6 +123,12 @@ describe("Next 1:1 on the person page", () => {
       server.called("POST /api/people/p-maya/talking-points")[0]!.body,
     ).toEqual({ text: "Team offsite" });
     await waitFor(() => expect(input).toHaveValue(""));
+    // Focus stays, so the next point can be typed straight away.
+    expect(input).toHaveFocus();
+    await user.type(input, "Draft");
+    await user.keyboard("{Escape}");
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
 
     await user.click(
       screen.getByRole("checkbox", { name: "Discussed: Promotion timeline" }),

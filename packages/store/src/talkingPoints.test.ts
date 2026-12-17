@@ -132,6 +132,16 @@ describe("talking points", () => {
       task.id,
     );
 
+    // Relinking or reopening another point onto it is refused too.
+    const other = store.addTalkingPoint(jess.id, { text: "Other" });
+    expect(() =>
+      store.updateTalkingPoint(other.id, { taskId: task.id }),
+    ).toThrow(/already on the 1:1 list with Jess/);
+    expect(() => store.updateTalkingPoint(p.id, { done: false })).toThrow(
+      /already on the 1:1 list with Jess/,
+    );
+    store.updateTalkingPoint(other.id, { taskId: null });
+
     // Deleting the task keeps the point, unlinked.
     store.deleteTask(task.id);
     const l = store.talkingPoints(jess.id);
@@ -140,6 +150,22 @@ describe("talking points", () => {
       taskId: null,
       task: null,
     });
+  });
+
+  it("reorders by touching only the points that moved", () => {
+    const jess = store.createPerson({ name: "Jess" });
+    const a = store.addTalkingPoint(jess.id, { text: "A" });
+    const b = store.addTalkingPoint(jess.id, { text: "B" });
+    const c = store.addTalkingPoint(jess.id, { text: "C" });
+    t.setNow("2026-12-14T10:00:00.000Z");
+    store.reorderTalkingPoints(jess.id, [b.id, a.id, c.id]);
+    const open = store.talkingPoints(jess.id).open;
+    expect(open.map((p) => p.text)).toEqual(["B", "A", "C"]);
+    expect(open.map((p) => p.updatedAt)).toEqual([
+      "2026-12-14T10:00:00.000Z",
+      "2026-12-14T10:00:00.000Z",
+      c.updatedAt,
+    ]);
   });
 
   it("refuses bad input", () => {
@@ -166,7 +192,7 @@ describe("talking points", () => {
     store.addTalkingPoint(maya.id, { text: "Three" });
     store.deletePerson(jess.id);
     expect(lastEvent().summary).toBe(
-      "Person Jess (@jess) deleted with 2 1:1 talking points",
+      "Person Jess (@jess) deleted, and their 2 talking points",
     );
     expect(store.exportBackup("1.0.0").data.talkingPoints).toHaveLength(1);
   });

@@ -185,7 +185,7 @@ export function PersonPage() {
   const { data, error } = useQuery<PersonDetail>(
     `person:${id}`,
     () => api.person(id),
-    ["people", "tasks"],
+    ["people", "tasks", "talkingPoints"],
   );
   if (!data)
     return (

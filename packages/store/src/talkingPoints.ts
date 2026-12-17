@@ -143,6 +143,24 @@ function record(
   tx.touch("talkingPoints", task ? { taskIds: [task.id] } : undefined);
 }
 
+/** A task may be on a person's open list once (`except`: the point itself). */
+function refuseOpenDuplicate(
+  tx: Tx,
+  person: Person,
+  taskId: ID,
+  except: ID | null = null,
+): void {
+  const dup = tx.db.get<Row>(
+    "SELECT 1 AS x FROM talking_points WHERE person_id = ? AND task_id = ? AND done = 0 AND id IS NOT ?",
+    [person.id, taskId, except],
+  );
+  if (!dup) return;
+  const title = getTask(tx.db, taskId)?.title ?? "That task";
+  throw conflict(
+    `"${short(title)}" is already on the 1:1 list with ${person.name}.`,
+  );
+}
+
 /**
  * Add a point to a person's 1:1 list, last of the open ones. With a task,
  * the text defaults to its title; a task already on their open list is
@@ -163,16 +181,7 @@ export function addTalkingPoint(
     req.text === undefined && task
       ? cleanText(task.title)
       : cleanText(req.text);
-  if (task) {
-    const dup = tx.db.get<Row>(
-      "SELECT 1 AS x FROM talking_points WHERE person_id = ? AND task_id = ? AND done = 0",
-      [person.id, task.id],
-    );
-    if (dup)
-      throw conflict(
-        `"${short(task.title)}" is already on the 1:1 list with ${person.name}.`,
-      );
-  }
+  if (task) refuseOpenDuplicate(tx, person, task.id);
   const open = tx.db.get<{ n: number }>(
     "SELECT COUNT(*) AS n FROM talking_points WHERE person_id = ? AND done = 0",
     [person.id],
@@ -236,6 +245,9 @@ export function updateTalkingPoint(
   const textChanged = after.text !== before.text;
   const linkChanged = after.taskId !== before.taskId;
   const doneChanged = after.done !== before.done;
+  // Linking (or reopening) an open point: its task may be there once.
+  if (after.taskId && !after.done && (linkChanged || doneChanged))
+    refuseOpenDuplicate(tx, person, after.taskId, id);
   if (!textChanged && !linkChanged && !doneChanged) return before;
   after.updatedAt = tx.nowIso;
   tx.db.run(
@@ -315,12 +327,14 @@ export function reorderTalkingPoints(
     );
   const before = open.map((p) => p.id);
   if (before.every((x, i) => x === ids[i])) return open;
-  (ids as string[]).forEach((pid, i) =>
+  const order = new Map(open.map((p) => [p.id, p.sortOrder]));
+  (ids as string[]).forEach((pid, i) => {
+    if (order.get(pid) === i) return;
     tx.db.run(
       "UPDATE talking_points SET sort_order = ?, updated_at = ? WHERE id = ?",
       [i, tx.nowIso, pid],
-    ),
-  );
+    );
+  });
   tx.record({
     kind: "talking_points_reordered",
     entity: "person",

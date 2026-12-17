@@ -347,6 +347,7 @@ function AddPoint({
   onReject: (message: string) => void;
 }) {
   const act = useTaskActions();
+  const inputRef = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   return (
@@ -354,17 +355,24 @@ function AddPoint({
       className="point-add"
       onSubmit={async (e) => {
         e.preventDefault();
+        if (busy) return;
         const value = text.trim();
         if (!value) {
           onReject("Type something to talk about first.");
           return;
         }
         setBusy(true);
-        const res = await act.run(
-          api.addTalkingPoint(person.id, { text: value }),
-        );
-        setBusy(false);
-        if (res) setText("");
+        try {
+          const res = await act.run(
+            api.addTalkingPoint(person.id, { text: value }),
+          );
+          if (res) setText("");
+        } finally {
+          setBusy(false);
+          // Keep typing here: focus must never fall to <body>, where the
+          // next "n" would open the quick-add dialog.
+          if (inputRef.current?.isConnected) inputRef.current.focus();
+        }
       }}
     >
       <Icon name="plus" size={14} />
@@ -373,9 +381,18 @@ function AddPoint({
         aria-label={`New talking point with ${person.name}`}
         placeholder="Add a talking point and press Enter"
         maxLength={TALKING_POINT_LIMITS.text}
+        ref={inputRef}
         value={text}
-        disabled={busy}
+        readOnly={busy}
+        aria-busy={busy || undefined}
         onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape" && text) {
+            e.preventDefault();
+            e.stopPropagation();
+            setText("");
+          }
+        }}
       />
     </form>
   );
@@ -404,7 +421,7 @@ function WorthRaising({
       </p>
     );
   return (
-    <div className="point-context" aria-label="Worth raising">
+    <div className="point-context" role="group" aria-label="Worth raising">
       {groups.map((g) => (
         <section key={g.title} className="point-context-group">
           <h3>{g.title}</h3>
