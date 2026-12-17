@@ -176,6 +176,33 @@ function GeneralSection() {
       </SettingsRow>
       <DoneTasksRows />
       <SettingsRow
+        label="Focus length"
+        hint={
+          <p className="settings-hint">
+            What "Start focus" in a row's menu and the palette sets. The task
+            panel offers 25 and 50 minutes and a custom length. The chime at the
+            end plays when celebration sound is on.
+          </p>
+        }
+      >
+        <Segmented<"25" | "50">
+          label="Focus length"
+          size="sm"
+          value={String(app.settings.focus.defaultMinutes) as "25" | "50"}
+          onChange={(v) =>
+            void act.run(
+              api.patchSettings({
+                focus: { defaultMinutes: v === "50" ? 50 : 25 },
+              }),
+            )
+          }
+          options={[
+            { value: "25", label: "25 min" },
+            { value: "50", label: "50 min" },
+          ]}
+        />
+      </SettingsRow>
+      <SettingsRow
         label="Open at login"
         htmlFor={`${id}-login`}
         hint={

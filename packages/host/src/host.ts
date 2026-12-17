@@ -5,6 +5,7 @@
  *  - the MCP endpoint at `/mcp` (Bearer token, writes toggle),
  *  - the built web app from `staticDir`, when there is one,
  *  - the notification scheduler (notifier injected) and daily snapshots,
+ *  - a timer for the focus session's end, so it ends on the second,
  *  - the Jira status refresh, when Settings > Jira is set up (./jira.ts).
  *
  * {@link startHost} is what both entry points call: `pnpm dev:host`
@@ -301,9 +302,30 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
         )
       : null;
   daily?.unref?.();
+  // The running focus session ends on the second, not at the next tick.
+  let focusTimer: ReturnType<typeof setTimeout> | null = null;
+  const scheduleFocusEnd = () => {
+    if (focusTimer) clearTimeout(focusTimer);
+    focusTimer = null;
+    const endsAt = store.focusState().active?.endsAt;
+    if (!endsAt) return;
+    const wait = Math.max(0, Date.parse(endsAt) - store.now().getTime());
+    focusTimer = setTimeout(() => {
+      focusTimer = null;
+      void scheduler.tickNow();
+    }, wait + 50);
+    focusTimer.unref?.();
+  };
+  const unsubscribeFocus =
+    options.tickMs !== false
+      ? store.onChange((event) => {
+          if (event.entities.includes("focus")) scheduleFocusEnd();
+        })
+      : () => {};
   if (options.tickMs !== false) {
     scheduler.start(options.tickMs ?? TICK_MS);
     jira.start();
+    scheduleFocusEnd();
   }
 
   return {
@@ -320,6 +342,8 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
       new Promise<void>((done) => {
         scheduler.stop();
         jira.stop();
+        unsubscribeFocus();
+        if (focusTimer) clearTimeout(focusTimer);
         if (daily) clearInterval(daily);
         unsubscribe();
         hub.close();

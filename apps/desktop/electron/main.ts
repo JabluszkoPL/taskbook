@@ -5,7 +5,8 @@
  * 127.0.0.1:5291 with the data in ~/Library/Application Support/Taskbook, and
  * the window loads the host's URL - the same web app a browser gets. On top it
  * adds what only a Mac app can: native notifications (click opens the task),
- * a menu-bar item with today's count, staying alive when the window closes,
+ * a menu-bar item with today's count (or, during a focus session, the time
+ * left and the task: logic.ts focusTrayLabel), staying alive when the window closes,
  * and the login item behind the `openAtLogin` setting.
  *
  * Mini Today: a click on the menu-bar item opens a small popover window under
@@ -108,6 +109,7 @@ import {
   silentAddNotice,
   trayClickAction,
   trayLabel,
+  focusTrayLabel,
   URL_SCHEME,
   type DeepLinkEvent,
   type PortHolder,
@@ -712,10 +714,15 @@ function refreshTray(): void {
     log(`agenda failed: ${(err as Error).message}`);
   }
   const label = trayLabel(counts);
-  tray.setTitle(label.title, { fontType: "monospacedDigit" });
-  tray.setToolTip(label.tooltip);
+  const focus = trayFocusLabel();
+  tray.setTitle(focus?.title ?? label.title, { fontType: "monospacedDigit" });
+  tray.setToolTip(
+    focus ? `Taskbook - ${focus.summary}` : label.tooltip,
+  );
+  syncFocusTicker(focus?.running ?? false);
   // Not set as the context menu: a left click opens Mini Today instead.
   trayMenu = Menu.buildFromTemplate([
+    ...focusMenuItems(focus),
     { label: label.summary, enabled: false },
     { type: "separator" },
     { label: "Open Taskbook", click: () => showWindow() },
@@ -724,6 +731,61 @@ function refreshTray(): void {
     ...updateMenuItems(),
     { label: "Quit Taskbook", click: () => app.quit() },
   ]);
+}
+
+/** The menu-bar label of the host's active focus session, if any. */
+function trayFocusLabel(): ReturnType<typeof focusTrayLabel> | null {
+  if (!host) return null;
+  try {
+    const active = host.store.focusState().active;
+    return active ? focusTrayLabel(active, Date.now()) : null;
+  } catch (err) {
+    log(`focus state failed: ${(err as Error).message}`);
+    return null;
+  }
+}
+
+/** Focus actions at the top of the menu, straight on the host's store. */
+function focusMenuItems(
+  focus: ReturnType<typeof focusTrayLabel> | null,
+): MenuItemConstructorOptions[] {
+  if (!focus) return [];
+  const act = (fn: () => unknown) => () => {
+    try {
+      fn();
+    } catch (err) {
+      log(`focus action failed: ${(err as Error).message}`);
+    }
+  };
+  return [
+    { label: focus.summary, enabled: false },
+    focus.running
+      ? { label: "Pause Focus", click: act(() => host?.store.pauseFocus()) }
+      : { label: "Resume Focus", click: act(() => host?.store.resumeFocus()) },
+    { label: "+5 min", click: act(() => host?.store.extendFocus()) },
+    { label: "Stop Focus", click: act(() => host?.store.stopFocus()) },
+    { type: "separator" },
+  ];
+}
+
+// While a session runs the title counts down every second; only the title
+// changes then (the menu is rebuilt on changes and once a minute).
+let focusTicker: NodeJS.Timeout | null = null;
+function syncFocusTicker(running: boolean): void {
+  if (running && !focusTicker) {
+    focusTicker = setInterval(() => {
+      const focus = trayFocusLabel();
+      if (!tray || !focus?.running) {
+        refreshTray();
+        return;
+      }
+      tray.setTitle(focus.title, { fontType: "monospacedDigit" });
+    }, 1000);
+    focusTicker.unref();
+  } else if (!running && focusTicker) {
+    clearInterval(focusTicker);
+    focusTicker = null;
+  }
 }
 
 let trayTimer: NodeJS.Timeout | null = null;
@@ -1364,7 +1426,8 @@ async function boot(): Promise<void> {
 
   host.store.onChange((event) => {
     if (event.entities.includes("settings")) applyLoginItemChange();
-    if (event.entities.includes("tasks")) refreshTraySoon();
+    if (event.entities.includes("tasks") || event.entities.includes("focus"))
+      refreshTraySoon();
   });
   syncLoginItemOnBoot();
 

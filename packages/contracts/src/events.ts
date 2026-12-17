@@ -25,7 +25,8 @@ export type ChangeEntity =
   | "history"
   | "notifications"
   | "settings"
-  | "achievements";
+  | "achievements"
+  | "focus";
 
 /** A committed change (from the UI, MCP, an import or a restore). */
 export interface ChangeEvent {

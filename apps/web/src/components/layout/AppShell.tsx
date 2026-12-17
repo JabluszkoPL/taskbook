@@ -26,6 +26,7 @@ import { achievements } from "../../lib/achievements";
 import { AchievementHost } from "../achievements/AchievementHost";
 import { unblockedMessages, unblockedToAnnounce } from "../../lib/unblocked";
 import { CelebrationHost } from "../celebration/CelebrationHost";
+import { FocusFinish } from "../focus/FocusFinish";
 import { CommandPalette } from "../palette/CommandPalette";
 import { BulkBar } from "../tasks/BulkBar";
 import { QuickAdd } from "../tasks/QuickAdd";
@@ -317,6 +318,7 @@ export function AppShell() {
         onClose={() => setPaletteOpen(false)}
         onNewTask={() => setQuickOpen(true)}
       />
+      <FocusFinish />
       <CelebrationHost />
       <AchievementHost />
     </>

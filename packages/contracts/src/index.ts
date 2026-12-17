@@ -6,6 +6,7 @@ export * from "./views";
 export * from "./requests";
 export * from "./events";
 export * from "./backup";
+export * from "./focus";
 
 /** The host listens here (API, built web app, `/mcp`). */
 export const DEFAULT_HOST_PORT = 5291;

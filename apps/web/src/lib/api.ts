@@ -30,6 +30,7 @@ import type {
   CreateStageRequest,
   CreateTaskRequest,
   CreateTemplateRequest,
+  FocusState,
   HistoryPage,
   HistoryQuery,
   ImportMarkdownRequest,
@@ -109,6 +110,9 @@ const WRITE_TOUCHES: ChangeEntity[] = [
   "history",
   "notifications",
 ];
+
+/** A focus change: the session, and the history it logs on its task. */
+const FOCUS_TOUCHES: ChangeEntity[] = ["focus", "tasks", "history"];
 
 async function request<T>(
   method: string,
@@ -315,6 +319,18 @@ export const api = {
     post<void>(`/api/notifications/${enc(id)}/read`, undefined, [
       "notifications",
     ]),
+
+  /* focus (one session at a time, kept by the host) */
+  focus: () => get<FocusState>("/api/focus"),
+  startFocus: (taskId: ID, minutes?: number) =>
+    post<FocusState>("/api/focus", { taskId, minutes }, FOCUS_TOUCHES),
+  pauseFocus: () => post<FocusState>("/api/focus/pause", {}, FOCUS_TOUCHES),
+  resumeFocus: () => post<FocusState>("/api/focus/resume", {}, FOCUS_TOUCHES),
+  stopFocus: () => post<FocusState>("/api/focus/stop", {}, FOCUS_TOUCHES),
+  /** "+5 min": the active session, or a new one after a finished one. */
+  extendFocus: (minutes?: number) =>
+    post<FocusState>("/api/focus/extend", { minutes }, FOCUS_TOUCHES),
+  dismissFocus: () => post<FocusState>("/api/focus/dismiss", {}, ["focus"]),
 
   /* settings and MCP */
   settings: () => get<Settings>("/api/settings"),

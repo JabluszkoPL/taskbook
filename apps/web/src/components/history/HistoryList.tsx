@@ -29,6 +29,7 @@ function kindIcon(kind: HistoryKind): IconName {
   if (kind === "task_reopened") return "refresh";
   if (kind === "due_changed" || kind === "reminder_changed") return "calendar";
   if (kind === "comment_added") return "message";
+  if (kind === "task_focused") return "timer";
   if (kind.startsWith("blocker") || kind === "task_unblocked") return "lock";
   if (kind.startsWith("person")) return "user";
   if (kind.startsWith("attachment")) return "paperclip";

@@ -134,7 +134,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   changes can be undone from the list) (task created, renamed,
   status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
-  status changed, blocker added / removed, unblocked, comment,
+  status changed, blocker added / removed, unblocked, comment, focused
+  (a focus session's time, "Focused 25 min"),
   deleted, template applied, project created / changed, stage renamed or its
   start / end date set, changed or cleared). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
@@ -150,7 +151,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   one generic example template ("Feature release": Pre-production, Production,
   Beta, Release) that can be deleted.
 - **Notification**: stored rows (id, task, kind `due` / `reminder` /
-  `overdue_digest` / `daily_digest`, title, body, fireAt, deliveredAt, readAt)
+  `overdue_digest` / `daily_digest` / `focus_end`, title, body, fireAt, deliveredAt, readAt)
   so restarts never duplicate. They reach the user only as system
   notifications (native in the Mac app, browser ones otherwise).
 
@@ -262,7 +263,9 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   it hides when it loses focus, on Esc and on a second click of the icon.
   The icon's menu (the day's summary, Open Taskbook, Quick Add, the update
   line, Quit) is a right-click or Ctrl-click away, and the popover's "..."
-  button pops the same menu. The popover shows the date and the day's
+  button pops the same menu. A focus session is a small line at the top
+  (time left, the task, pause / resume, stop; once its time is up: mark
+  done, +5 min, dismiss). The popover shows the date and the day's
   count (tasks due today, and overdue), quick add (the full parser and its
   preview; Esc on a line clears it first, Down moves to the first task),
   and the next tasks: overdue, then today, then tomorrow when overdue and
@@ -276,6 +279,34 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   foot brings up the main window. Live over SSE like the app, light or dark
   with the app's appearance. In a browser `/mini` works too: a row opens the
   task in the same tab, and there is no "..." button.
+- **Focus timer**: a focus session on one task, 25 or 50 minutes or a
+  custom length (1-240): from the task panel's Focus row (25 min, 50 min,
+  Custom...), a row's menu ("Start focus", the default length from Settings),
+  the palette ("Start focus on current task", the task open in the panel;
+  also Pause / Resume / Stop focus) and MCP `start_focus`. One session at a
+  time: starting another stops (and logs) the first. The host keeps it (in
+  the database), so it survives reloads and restarts and every window, Mini
+  Today and the menu bar show the same one, live over SSE. A pill at the foot
+  of the sidebar shows the task's title (opens it) and the time left (mm:ss)
+  with pause / resume and stop; collapsed, the timer icon with the time. The
+  task panel shows the time left with Pause, +5 min and Stop while that task
+  is in focus. When the time is up the host ends it on the second and fires a
+  `focus_end` notification "Focus done: <title>" (click opens the task), and
+  every window asks what next until one answers: "Mark done", "+5 min" (a
+  new 5-minute session on the task) or "Dismiss"; with celebration sound on,
+  a visible window plays the soft chime once. A session that ran out more
+  than 15 minutes ago (the app was not running) ends without a notification
+  or the question. Stopping early logs the time; under a minute is dropped.
+  The session stops (logged) when its task is completed or cancelled, and
+  goes with it when the task is deleted. Time is logged per session
+  (`focus_sessions`: task, start, end, seconds) with a history event
+  "Focused 25 min" on the task; the task panel shows the total ("Focused 1 h
+  5 min in all"). Backups carry the ended sessions. In the Mac app the
+  menu-bar title shows the time left and the task's title cut to about 20
+  characters ("18:42 · Write the release…", "Paused 18:42 · ..."), counting
+  down every second, and the menu starts with the session and Pause /
+  Resume, +5 min and Stop. Settings > General: Focus length (25 default, or
+  50).
 - **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
   the palette) shrinks it to icons only (project emoji / dots, the Today
   count as a corner badge, labels as tooltips); the choice is remembered on
@@ -353,8 +384,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
 - **Backup**: export / import full JSON; automatic daily JSON snapshot in the
   data dir (keep 14).
 - **Settings**: appearance (system/light/dark), task rows (compact, the
-  default, or two lines with the meta under the title), notifications, open at
-  login,
+  default, or two lines with the meta under the title), focus length (25 or
+  50 minutes), notifications, open at login,
   done tasks (see below),
   MCP section (like Planner's: enable, allow writes toggle default ON, token,
   New token, copy buttons for Claude Code `claude mcp add --transport http
@@ -397,7 +428,8 @@ also paused, projects in a date range; default three months from the start
 of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
 text, blocked, include_done, limit), `get_task` (with comments, attachments,
-blocked by, blocking, history),
+blocked by, blocking, history, `focusedMinutes` and the running focus
+session when it is on the task),
 `list_people`, `list_templates`, `get_template`, `get_history` (scope task /
 project / all, since, limit), `list_notifications`, `list_jira_links` (each
 Jira ticket linked from an open task or live project, with its stored status
@@ -409,6 +441,7 @@ line), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
 to date), `move_task` (project / stage / order), `delete_task`,
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
 `add_blocker` / `remove_blocker` (task, blocked_by),
+`start_focus` (task, minutes) / `stop_focus`,
 `set_jira_status` (a ticket's status on every link to it, or on one task /
 project; `""` clears), `add_comment`, `create_project`, `update_project`
 (also stages' start / end dates), `apply_template`,

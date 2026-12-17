@@ -251,6 +251,30 @@ CREATE TABLE task_blockers (
 CREATE INDEX idx_task_blockers_blocked_by ON task_blockers(blocked_by_id);
 `;
 
+/**
+ * Focus sessions on tasks. The one with no `ended_at` is the active session
+ * (at most one: the partial unique index); `seconds` holds what was focused
+ * before its running stretch (`resumed_at`), and the total once ended.
+ * `prompt` marks a session whose time ran out and that the window still
+ * asks about. Deleting the task deletes its sessions.
+ */
+const V9 = `
+CREATE TABLE focus_sessions (
+  id              TEXT PRIMARY KEY,
+  task_id         TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  started_at      TEXT NOT NULL,
+  ended_at        TEXT,
+  seconds         INTEGER NOT NULL DEFAULT 0,
+  planned_minutes INTEGER NOT NULL,
+  resumed_at      TEXT,
+  paused_at       TEXT,
+  completed       INTEGER NOT NULL DEFAULT 0,
+  prompt          INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_focus_sessions_task ON focus_sessions(task_id);
+CREATE UNIQUE INDEX idx_focus_sessions_active ON focus_sessions((ended_at IS NULL)) WHERE ended_at IS NULL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -260,6 +284,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 6, name: "waiting on a person", up: V6 },
   { version: 7, name: "stage dates", up: V7 },
   { version: 8, name: "task blockers", up: V8 },
+  { version: 9, name: "focus sessions", up: V9 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

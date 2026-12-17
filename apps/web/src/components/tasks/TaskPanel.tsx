@@ -40,6 +40,7 @@ import {
 import { useTaskPanel } from "../../lib/panel";
 import { useTaskActions, wasDeletedHere } from "../../lib/taskActions";
 import { useQuery } from "../../lib/useQuery";
+import { FocusField } from "../focus/FocusField";
 import { HistoryList } from "../history/HistoryList";
 import { Button } from "../ui/Button";
 import {
@@ -444,6 +445,15 @@ function TaskDetailView({
               <WaitingOnField task={task} id={`${id}-waiting`} />
             </Prop>
           )}
+
+          <Prop label="Focus" icon="timer">
+            <FocusField
+              id={`${id}-focus`}
+              taskId={task.id}
+              open={!closed}
+              focusedSeconds={detail.focusedSeconds}
+            />
+          </Prop>
 
           <Prop label="Due" icon="calendar" htmlFor={`${id}-due`}>
             <div className="due-edit">

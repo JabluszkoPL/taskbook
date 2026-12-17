@@ -72,6 +72,8 @@ export interface TaskDetail {
   blockedBy: TaskRef[];
   /** Every task blocked by this one, oldest link first. */
   blocking: TaskRef[];
+  /** Seconds of focus sessions logged on it (ended ones). */
+  focusedSeconds: number;
 }
 
 export interface ProjectCounts {

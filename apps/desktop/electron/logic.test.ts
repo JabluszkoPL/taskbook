@@ -20,6 +20,8 @@ import {
   startRetryDelay,
   taskUrl,
   trayLabel,
+  focusSecondsLeft,
+  focusTrayLabel,
 } from "./logic";
 
 describe("login item at start", () => {
@@ -193,6 +195,47 @@ describe("permissionAllowed", () => {
       permissionAllowed("notifications", "https://example.com", origins),
     ).toBe(false);
     expect(permissionAllowed("notifications", "", origins)).toBe(false);
+  });
+});
+
+describe("focusTrayLabel", () => {
+  const now = Date.parse("2026-12-14T09:00:00.000Z");
+  const running = {
+    title: "Write the release notes for beta",
+    running: true,
+    remainingSeconds: 1500,
+    endsAt: "2026-12-14T09:18:42.000Z",
+  };
+
+  it("shows the time left and a short title while running", () => {
+    expect(focusTrayLabel(running, now)).toEqual({
+      title: "18:42 · Write the release…",
+      summary: "Focus: Write the release notes for beta · 18:42 left",
+      running: true,
+    });
+    // It counts from endsAt, rounding up until the very end.
+    expect(focusTrayLabel(running, now + 1_121_500).title).toBe(
+      "0:01 · Write the release…",
+    );
+    expect(focusSecondsLeft(running, now + 2_000_000)).toBe(0);
+  });
+
+  it("says paused and keeps the time still", () => {
+    const paused = { ...running, running: false, endsAt: null, remainingSeconds: 605 };
+    expect(focusTrayLabel(paused, now + 99_000)).toEqual({
+      title: "Paused 10:05 · Write the release…",
+      summary: "Focus: Write the release notes for beta · 10:05 left (paused)",
+      running: false,
+    });
+  });
+
+  it("keeps a short title whole, and names an untitled task", () => {
+    expect(focusTrayLabel({ ...running, title: "Email Jess" }, now).title).toBe(
+      "18:42 · Email Jess",
+    );
+    expect(focusTrayLabel({ ...running, title: " " }, now).title).toBe(
+      "18:42 · Focus",
+    );
   });
 });
 

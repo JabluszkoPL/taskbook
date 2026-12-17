@@ -58,6 +58,8 @@ describe("catalogue", () => {
         "remove_blocker",
         "set_jira_status",
         "add_comment",
+        "start_focus",
+        "stop_focus",
         "create_project",
         "update_project",
         "apply_template",

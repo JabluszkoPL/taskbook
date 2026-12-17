@@ -19,6 +19,7 @@ import { api } from "../../lib/api";
 import { useCopyText } from "../../lib/clipboard";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { focusSiblingRow } from "../../lib/dom";
+import { useFocus } from "../../lib/focus";
 import { secondsLeft, useLingeringEntry } from "../../lib/lingering";
 import { STATUS_LABEL } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
@@ -83,6 +84,7 @@ export function TaskRow({
   const { openTask, taskId: openId } = useTaskPanel();
   const selection = useSelection();
   const act = useTaskActions();
+  const focus = useFocus();
   const copyText = useCopyText();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(task.title);
@@ -158,6 +160,23 @@ export function TaskRow({
           },
         ]
       : []),
+    ...(focus.active?.taskId === task.id
+      ? [
+          {
+            label: "Stop focus",
+            icon: "stop" as const,
+            onSelect: () => void focus.stop(),
+          },
+        ]
+      : closed
+        ? []
+        : [
+            {
+              label: `Start focus (${focus.defaultMinutes} min)`,
+              icon: "timer" as const,
+              onSelect: () => void focus.start(task.id),
+            },
+          ]),
     ...STATUS_CHOICES.filter((s) => s !== task.status).map((s, i) => ({
       label: `Set ${STATUS_LABEL[s].toLowerCase()}`,
       icon: STATUS_ICON[s],

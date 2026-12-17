@@ -46,6 +46,7 @@ import type {
   UpdateTemplateRequest,
   AgendaView,
   BackupFile,
+  FocusState,
   UnblockedTask,
 } from "@taskbook/contracts";
 import {
@@ -58,6 +59,7 @@ import {
   type Actor,
   type Attachment,
   type Comment,
+  type FocusSession,
   type ID,
   type IsoDate,
   type Notification,
@@ -87,6 +89,17 @@ import {
 } from "./context";
 import { historyFromRow } from "./rows";
 import type { SqliteDriver } from "./driver";
+import {
+  dismissFocus,
+  endFocusOfClosedTasks,
+  extendFocus,
+  finishDueFocus,
+  focusState,
+  pauseFocus,
+  resumeFocus,
+  startFocus,
+  stopFocus,
+} from "./focus";
 import { applyImportPlan } from "./importApply";
 import {
   insertNotification,
@@ -290,6 +303,8 @@ export class Store {
     const { tx, changes } = this.tx(actor);
     const result = this.db.transaction(() => {
       const r = fn(tx);
+      // A focus session stops with its task (done, cancelled, gone).
+      endFocusOfClosedTasks(tx, changes.taskIds);
       // Badges come with the completions that earn them, same transaction.
       if (changes.completedTaskIds.size)
         changes.unlocked = recordCompletions(tx, changes.completedTaskIds);
@@ -885,6 +900,62 @@ export class Store {
       tx.touch("settings");
       return next;
     });
+  }
+
+  /* -------------------------------- focus ------------------------------- */
+
+  /** The active focus session and a finished one still asking (./focus). */
+  focusState(): FocusState {
+    return focusState(this.db, this.clock());
+  }
+
+  /** Start a focus session (minutes default Settings -> Focus length). */
+  startFocus(
+    taskId: unknown,
+    minutes?: unknown,
+    actor: Actor = "user",
+  ): FocusState {
+    this.mutate(actor, (tx) =>
+      startFocus(tx, taskId, minutes, readSettings(tx.db).focus.defaultMinutes),
+    );
+    return this.focusState();
+  }
+
+  pauseFocus(actor: Actor = "user"): FocusState {
+    this.mutate(actor, (tx) => pauseFocus(tx));
+    return this.focusState();
+  }
+
+  resumeFocus(actor: Actor = "user"): FocusState {
+    this.mutate(actor, (tx) => resumeFocus(tx));
+    return this.focusState();
+  }
+
+  /** Stop the active session early. Returns it as logged, or null (none, or under a minute). */
+  stopFocus(actor: Actor = "user"): FocusSession | null {
+    return this.mutate(actor, (tx) => stopFocus(tx));
+  }
+
+  /** "+5 min": on the active session, or a new one on the finished one's task. */
+  extendFocus(minutes?: unknown, actor: Actor = "user"): FocusState {
+    this.mutate(actor, (tx) =>
+      extendFocus(tx, minutes, readSettings(tx.db).focus.defaultMinutes),
+    );
+    return this.focusState();
+  }
+
+  dismissFocus(actor: Actor = "user"): FocusState {
+    this.mutate(actor, (tx) => dismissFocus(tx));
+    return this.focusState();
+  }
+
+  /**
+   * End the running session when its time is up (the scheduler calls this).
+   * The window keeps asking about it unless it ran out more than
+   * `promptWithinMs` ago.
+   */
+  finishDueFocus(promptWithinMs: number): ReturnType<typeof finishDueFocus> {
+    return this.mutate("system", (tx) => finishDueFocus(tx, promptWithinMs));
   }
 
   /* ---------------------------- notifications --------------------------- */

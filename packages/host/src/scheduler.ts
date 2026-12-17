@@ -21,10 +21,16 @@
  * one (the store's `catchUpRecurring`), so after time away only that
  * occurrence notifies.
  *
+ * Each tick also ends a focus session whose time is up (the host ticks at
+ * that moment too, see {@link NotificationScheduler.tickNow}) with a
+ * `focus_end` notification "Focus done: <title>"; one that ran out while
+ * the app was not running ends quietly.
+ *
  * Settings: each kind can be turned off; "quiet weekends" silences due
  * notifications on Saturday and Sunday (explicit reminders still fire).
  */
 import {
+  focusDurationText,
   isWeekend,
   localDateTimeToInstant,
   warsawParts,
@@ -37,6 +43,8 @@ import type { Notifier } from "./notifier";
 
 export const TICK_MS = 30_000;
 export const CATCH_UP_MS = 24 * 60 * 60 * 1000;
+/** A focus session that ran out longer ago than this ends without a word. */
+export const FOCUS_LATE_MS = 15 * 60 * 1000;
 
 export interface SchedulerOptions {
   store: Store;
@@ -148,6 +156,35 @@ export class NotificationScheduler {
     return out;
   }
 
+  /**
+   * Tick now, or right after the tick that is running (which may have read
+   * the clock too early for what is due now, like a focus session's end).
+   */
+  async tickNow(): Promise<Notification[]> {
+    if (this.running) await this.running.catch(() => []);
+    return this.tick();
+  }
+
+  /** End a focus session whose time is up; its notification, if any is due. */
+  private finishFocus(): NewNotification | null {
+    const { store } = this.options;
+    const done = store.finishDueFocus(FOCUS_LATE_MS);
+    if (!done || done.late) return null;
+    const project = store
+      .listProjects({ includeArchived: true })
+      .find((p) => p.id === done.task.projectId);
+    return {
+      kind: "focus_end",
+      taskId: done.task.id,
+      title: `Focus done: ${done.task.title}`,
+      body: [
+        `${focusDurationText(done.session.seconds)} focused`,
+        ...(project && !project.isInbox ? [project.name] : []),
+      ].join(" · "),
+      fireAt: done.session.endedAt!,
+    };
+  }
+
   /** Fire what is due. Returns the notifications delivered by this tick. */
   tick(): Promise<Notification[]> {
     // Ticks never overlap: a slow notifier just delays the next one.
@@ -167,6 +204,8 @@ export class NotificationScheduler {
       const caughtUp = store.catchUpRecurring();
       if (caughtUp.length)
         log?.(`scheduler: caught up ${caughtUp.length} repeating task(s)`);
+      const focusEnd = this.finishFocus();
+      if (focusEnd) store.addNotification(focusEnd);
       for (const c of this.candidates(now)) {
         // One digest per Warsaw day: the store's dedupe key sees to that.
         const row = store.addNotification(c);

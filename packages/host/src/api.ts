@@ -34,6 +34,9 @@ import type {
   ApplyTemplateRequest,
   CreateProjectFromTemplateRequest,
   AddPeopleRequest,
+  ExtendFocusRequest,
+  FocusState,
+  StartFocusRequest,
 } from "@taskbook/contracts";
 import {
   TASK_SORTS,
@@ -322,6 +325,23 @@ export function buildApi(deps: ApiDeps): Router {
     deps.openTask(c.params.id);
     return undefined;
   });
+  /* -------------------------------- focus ------------------------------- */
+  r.get("/api/focus", (): FocusState => store.focusState());
+  r.post("/api/focus", (c) => {
+    const req = body<StartFocusRequest>(c);
+    return store.startFocus(req.taskId, req.minutes);
+  });
+  r.post("/api/focus/pause", () => store.pauseFocus());
+  r.post("/api/focus/resume", () => store.resumeFocus());
+  r.post("/api/focus/stop", (): FocusState => {
+    store.stopFocus();
+    return store.focusState();
+  });
+  r.post("/api/focus/extend", (c) =>
+    store.extendFocus(body<ExtendFocusRequest>(c).minutes),
+  );
+  r.post("/api/focus/dismiss", () => store.dismissFocus());
+
   r.patch("/api/attachments/:id", (c) => {
     const req = body<UpdateAttachmentRequest>(c);
     if (!("status" in req))

@@ -24,6 +24,7 @@ import {
 } from "../lib/mini";
 import { doneMessage } from "../lib/taskActions";
 import { useQuery } from "../lib/useQuery";
+import { MiniFocus } from "../components/focus/MiniFocus";
 import { ProjectMark } from "../components/project/ProjectMark";
 import { QuickAdd } from "../components/tasks/QuickAdd";
 import { DueBadge, TaskCheck } from "../components/tasks/bits";
@@ -36,7 +37,7 @@ export const MINI_KEEP_MS = 1_500;
 
 /**
  * Mini Today: the Mac app's menu-bar popover (also plain `/mini` in a
- * browser). The date and the day's count, quick add (the full parser and
+ * browser). The focus session when one is on, the date and the day's count, quick add (the full parser and
  * its preview), then the next tasks (lib/mini.ts): overdue, today, and
  * tomorrow while the list is short. A checkbox completes a task with the
  * check's sparkle only (no full-window celebration here); a row opens the
@@ -218,6 +219,7 @@ export function MiniPage() {
 
   return (
     <div className="mini">
+      <MiniFocus onOpen={openInApp} />
       <header className="mini-head">
         <div className="mini-heading">
           <h1 className="mini-title">Today</h1>

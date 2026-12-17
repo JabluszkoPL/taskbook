@@ -5,6 +5,7 @@ import { Button } from "./components/ui/Button";
 import { ConfirmProvider } from "./components/ui/ConfirmDialog";
 import { ToastHost, ToastProvider } from "./components/ui/Toast";
 import { AppDataProvider } from "./lib/appData";
+import { FocusProvider } from "./lib/focus";
 import { SelectionProvider } from "./lib/selection";
 import { AchievementsPage } from "./routes/AchievementsPage";
 import { AllTasksPage } from "./routes/AllTasksPage";
@@ -71,7 +72,10 @@ function HostDown({ message, retry }: { message: string; retry: () => void }) {
   );
 }
 
-/** Providers that need no router: data, toasts, confirmations, selection. */
+/**
+ * Providers that need no router: data, toasts, confirmations, selection and
+ * the focus session.
+ */
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
@@ -82,7 +86,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
             <HostDown message={message} retry={retry} />
           )}
         >
-          <SelectionProvider>{children}</SelectionProvider>
+          <SelectionProvider>
+            <FocusProvider>{children}</FocusProvider>
+          </SelectionProvider>
         </AppDataProvider>
         <ToastHost />
       </ConfirmProvider>

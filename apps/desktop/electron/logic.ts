@@ -4,7 +4,12 @@
  * menu-bar item says, which URL quick add opens, and where the window goes
  * when it is restored. main.ts only carries these out.
  */
-import { quickAddLinkText, type Notification } from "@taskbook/core";
+import {
+  clockText,
+  quickAddLinkText,
+  shortTitle,
+  type Notification,
+} from "@taskbook/core";
 import { NAVIGATE_EVENT, QUICK_ADD_EVENT, SEARCH_EVENT } from "./ipc";
 
 /* ------------------------------ open at login ----------------------------- */
@@ -148,6 +153,53 @@ export function trayLabel(counts: {
     title: total > 0 ? String(total) : "",
     tooltip: `Taskbook - ${text}`,
     summary: `Today: ${text}`,
+  };
+}
+
+/* ------------------------------ focus in the tray ------------------------- */
+
+/** What the menu bar needs of the host's active focus session. */
+export interface TrayFocus {
+  title: string;
+  running: boolean;
+  /** As of the host's reading; while running, `endsAt` is what counts. */
+  remainingSeconds: number;
+  endsAt: string | null;
+}
+
+export interface FocusTrayLabel {
+  /** Next to the menu-bar icon: time left and a short task title. */
+  title: string;
+  /** The disabled first line of the menu. */
+  summary: string;
+  running: boolean;
+}
+
+/** Seconds left at `nowMs` (rounded up: a countdown shows 0:00 only at the end). */
+export function focusSecondsLeft(focus: TrayFocus, nowMs: number): number {
+  if (focus.running && focus.endsAt) {
+    const left = (Date.parse(focus.endsAt) - nowMs) / 1000;
+    return Math.max(0, Math.ceil(left));
+  }
+  return Math.max(0, Math.round(focus.remainingSeconds));
+}
+
+/**
+ * The menu-bar title while a focus session is on: "18:42 · Write the spec"
+ * (the task title cut to about 20 characters), "Paused 18:42 · ..." while
+ * paused.
+ */
+export function focusTrayLabel(
+  focus: TrayFocus,
+  nowMs: number,
+): FocusTrayLabel {
+  const left = clockText(focusSecondsLeft(focus, nowMs));
+  const name = shortTitle(focus.title) || "Focus";
+  const full = focus.title.replace(/\s+/g, " ").trim() || "a task";
+  return {
+    title: `${focus.running ? "" : "Paused "}${left} · ${name}`,
+    summary: `Focus: ${full} · ${left} left${focus.running ? "" : " (paused)"}`,
+    running: focus.running,
   };
 }
 
