@@ -133,7 +133,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
   status changed, blocker added / removed, unblocked, comment,
-  deleted, template applied, project created / changed, stage renamed or its
+  deleted, template applied, checklist created / changed / deleted /
+  applied, project created / changed, stage renamed or its
   start / end date set, changed or cleared). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
   catches up a repeating task), time, before/after summary.
@@ -147,6 +148,17 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   existing project or stage as a template (offsets from a chosen anchor). Seed
   one generic example template ("Feature release": Pre-production, Production,
   Beta, Release) that can be deleted.
+- **Checklist**: a reusable list of subtasks ("snippet"): name and ordered
+  items (title, optional notes). Applying one to a top-level task adds its
+  items as that task's subtasks, due with the task, in checklist order,
+  skipping items whose title (ignoring case and spacing) the task already has
+  as a subtask in any status, or that repeat in the list; applying it again
+  adds nothing new. A subtask cannot take one (subtasks are one level). A
+  task's subtasks (done ones too, cancelled ones not) can be saved as a new
+  checklist. Seed one generic example once ("Release checklist": Smoke test,
+  Update changelog, Tag build, Announce release) that can be deleted.
+  Backups keep checklists; restoring a backup from before them keeps the
+  checklists already there. There is no quick-add token for checklists.
 - **Notification**: stored rows (id, task, kind `due` / `reminder` /
   `overdue_digest` / `daily_digest`, title, body, fireAt, deliveredAt, readAt)
   so restarts never duplicate. They reach the user only as system
@@ -193,7 +205,12 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   person, status, has due, text search; sort), Projects (cards with counts and
   next deadline and the current stage), Timeline (below), Project page, People (person page = what waits on them
   and their open tasks),
-  Templates, History (global activity feed, filter by project / date),
+  Templates (tabs Templates and Checklists: `/templates/checklists` lists
+  checklist cards with their first items; a checklist's page
+  `/templates/checklists/:id` edits its name and items - add (Enter, or
+  paste several lines), edit title and notes, reorder by drag or the up /
+  down buttons and Alt+Up / Alt+Down, remove - saved with Save, and deletes
+  it after a confirmation), History (global activity feed, filter by project / date),
   Achievements, Notifications, Settings.
 - **Project page**: header (emoji, name, status, links and Slack attachments
   as chips, description), tabs **List** (grouped by stage, drag to reorder and
@@ -222,7 +239,10 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   attachments (paste-to-add with auto-detect), notes with `@` autocomplete,
   draft (plain text, with a Copy button), "Blocked by" (blockers with their
   status, open on click, remove; add one by searching a title or short id;
-  and a read-only "Blocking" list), subtasks checklist, recurrence, comments,
+  and a read-only "Blocking" list), subtasks checklist (with "Add
+  checklist..." - a searchable picker of checklists that adds one's items as
+  subtasks and says how many were added and already there - and "Save
+  subtasks as checklist" when there are subtasks), recurrence, comments,
   and the task's history timeline. Rows and board cards of a blocked task
   show a small "Blocked" chip whose tooltip names the open blockers.
   Completing a task in the window that unblocks others shows a toast
@@ -240,7 +260,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   keeps the row as an open task. "Keep until tomorrow" keeps such rows until
   the day changes (midnight).
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,
-  view; run actions.
+  view; run actions ("Apply checklist to task" while a task is open opens
+  its checklist picker).
 - **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
   `Esc` close panel, `[` collapse / expand the sidebar.
 - **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
@@ -365,7 +386,8 @@ of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
 text, blocked, include_done, limit), `get_task` (with comments, attachments,
 blocked by, blocking, history),
-`list_people`, `list_templates`, `get_template`, `get_history` (scope task /
+`list_people`, `list_templates`, `get_template`, `list_checklists` (with
+their items), `get_history` (scope task /
 project / all, since, limit), `list_notifications`, `list_jira_links` (each
 Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
@@ -380,6 +402,8 @@ to date), `move_task` (project / stage / order), `delete_task`,
 project; `""` clears), `add_comment`, `create_project`, `update_project`
 (also stages' start / end dates), `apply_template`,
 `create_project_from_template`, `save_template_from_project`,
+`create_checklist` (from items, or from a task's subtasks), `apply_checklist`
+(checklist, task; says what was added and skipped),
 `upsert_person`, `import_markdown` (`dry_run` default true).
 
 Tool descriptions are concise and say what is returned. Results are compact

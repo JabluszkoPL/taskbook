@@ -251,6 +251,20 @@ CREATE TABLE task_blockers (
 CREATE INDEX idx_task_blockers_blocked_by ON task_blockers(blocked_by_id);
 `;
 
+/**
+ * Checklists: reusable lists of subtasks (Checklist). Items are a JSON list
+ * of { title, notes? }.
+ */
+const V9 = `
+CREATE TABLE checklists (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  items_json  TEXT NOT NULL DEFAULT '[]',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -260,6 +274,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 6, name: "waiting on a person", up: V6 },
   { version: 7, name: "stage dates", up: V7 },
   { version: 8, name: "task blockers", up: V8 },
+  { version: 9, name: "checklists", up: V9 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

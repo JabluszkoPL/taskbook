@@ -263,6 +263,10 @@ export type HistoryKind =
   | "template_saved"
   | "template_changed"
   | "template_deleted"
+  | "checklist_saved"
+  | "checklist_changed"
+  | "checklist_deleted"
+  | "checklist_applied"
   | "project_created"
   | "project_changed"
   | "project_deleted"
@@ -276,7 +280,7 @@ export type HistoryKind =
   | "backup_restored";
 
 export type HistoryEntity =
-  "task" | "project" | "stage" | "person" | "template" | "system";
+  "task" | "project" | "stage" | "person" | "template" | "checklist" | "system";
 
 /**
  * One append-only log line. `summary` is a human sentence ("Due date changed
@@ -343,6 +347,27 @@ export interface Template {
   /** `project`: several stages, used to create a project. `stage`: one list. */
   kind: TemplateKind;
   stages: TemplateStage[];
+  createdAt: Instant;
+  updatedAt: Instant;
+}
+
+/* ------------------------------- checklists ------------------------------- */
+
+/** One line of a checklist: becomes a subtask when the checklist is applied. */
+export interface ChecklistItem {
+  title: string;
+  /** Absent or "" = none. */
+  notes?: string;
+}
+
+/**
+ * A reusable list of subtasks (a "snippet"): applying it to a task adds its
+ * items as that task's subtasks, skipping titles the task already has.
+ */
+export interface Checklist {
+  id: ID;
+  name: string;
+  items: ChecklistItem[];
   createdAt: Instant;
   updatedAt: Instant;
 }

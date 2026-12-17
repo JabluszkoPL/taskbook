@@ -27,6 +27,7 @@ import {
   type ID,
 } from "@taskbook/core";
 import { api } from "../../lib/api";
+import { onApplyChecklistRequest } from "../../lib/checklists";
 import { useCopyText } from "../../lib/clipboard";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { isEditable } from "../../lib/dom";
@@ -40,6 +41,10 @@ import {
 import { useTaskPanel } from "../../lib/panel";
 import { useTaskActions, wasDeletedHere } from "../../lib/taskActions";
 import { useQuery } from "../../lib/useQuery";
+import {
+  ChecklistPicker,
+  SaveChecklistModal,
+} from "../checklists/ChecklistModals";
 import { HistoryList } from "../history/HistoryList";
 import { Button } from "../ui/Button";
 import {
@@ -212,6 +217,8 @@ function TaskDetailView({
   const id = useId();
   const closed = isClosed(task.status);
   const [picking, setPicking] = useState(false);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [savingChecklist, setSavingChecklist] = useState(false);
   const [showAllHistory, setShowAllHistory] = useState(false);
   const title = useDraft(task.title);
   const notes = useDraft(task.notes);
@@ -230,6 +237,20 @@ function TaskDetailView({
 
   const update = (req: UpdateTaskRequest) =>
     act.run(api.updateTask(task.id, req));
+
+  // "Apply checklist to task" from the command palette.
+  const isSubtask = !!parent;
+  useEffect(
+    () =>
+      onApplyChecklistRequest(() => {
+        if (isSubtask)
+          toast(
+            "A subtask cannot have subtasks: open its parent to add a checklist.",
+          );
+        else setChecklistOpen(true);
+      }),
+    [isSubtask, toast],
+  );
 
   // Links in the title (pasted or typed) become attachments.
   const addLinks = (urls: string[]) => {
@@ -712,6 +733,38 @@ function TaskDetailView({
               parentId={task.id}
               label="Add a subtask"
               placeholder="Add a subtask"
+            />
+            <div className="subtask-tools">
+              <Button
+                small
+                variant="ghost"
+                icon="list"
+                onClick={() => setChecklistOpen(true)}
+              >
+                Add checklist…
+              </Button>
+              {subtasks.length > 0 && (
+                <Button
+                  small
+                  variant="ghost"
+                  icon="download"
+                  onClick={() => setSavingChecklist(true)}
+                >
+                  Save subtasks as checklist
+                </Button>
+              )}
+            </div>
+            <ChecklistPicker
+              open={checklistOpen}
+              taskId={task.id}
+              taskTitle={task.title}
+              onClose={() => setChecklistOpen(false)}
+            />
+            <SaveChecklistModal
+              open={savingChecklist}
+              taskId={task.id}
+              taskTitle={task.title}
+              onClose={() => setSavingChecklist(false)}
             />
           </section>
         )}

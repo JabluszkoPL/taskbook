@@ -107,6 +107,9 @@ export function BackupSection() {
               {plural(d.tasks.length, "task")},{" "}
               {plural(d.people.length, "person", "people")},{" "}
               {plural(d.templates.length, "template")},{" "}
+              {d.checklists
+                ? `${plural(d.checklists.length, "checklist")}, `
+                : ""}
               {plural(d.history.length, "history event")}.
             </p>
             <div className="settings-actions">

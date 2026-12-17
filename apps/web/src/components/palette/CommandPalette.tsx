@@ -5,6 +5,7 @@ import { fuzzyScore } from "@taskbook/core";
 import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { dueText } from "../../lib/format";
+import { requestApplyChecklist } from "../../lib/checklists";
 import { useTaskPanel } from "../../lib/panel";
 import { toggleSidebar } from "../../lib/sidebar";
 import { Icon, type IconName } from "../ui/Icon";
@@ -33,6 +34,7 @@ const VIEWS: { label: string; to: string; icon: IconName }[] = [
   { label: "Timeline", to: "/timeline", icon: "timeline" },
   { label: "People", to: "/people", icon: "users" },
   { label: "Templates", to: "/templates", icon: "template" },
+  { label: "Checklists", to: "/templates/checklists", icon: "list" },
   { label: "History", to: "/history", icon: "history" },
   { label: "Achievements", to: "/achievements", icon: "trophy" },
   { label: "Settings", to: "/settings", icon: "settings" },
@@ -50,7 +52,7 @@ export function CommandPalette({
 }: CommandPaletteProps) {
   const app = useAppData();
   const navigate = useNavigate();
-  const { openTask } = useTaskPanel();
+  const { openTask, taskId } = useTaskPanel();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -154,6 +156,14 @@ export function CommandPalette({
         },
       },
     ];
+    if (taskId)
+      actions.unshift({
+        id: "a-checklist",
+        group: "Actions",
+        label: "Apply checklist to task",
+        icon: "list",
+        run: requestApplyChecklist,
+      });
     const views: PaletteItem[] = VIEWS.map((v) => ({
       id: `v-${v.to}`,
       group: "Go to",
@@ -212,7 +222,7 @@ export function CommandPalette({
     out.push(...views.filter((v) => match(v.label)));
     out.push(...actions.filter((a) => match(a.label)));
     return out;
-  }, [query, results, app, navigate, openTask, onNewTask]);
+  }, [query, results, app, navigate, openTask, taskId, onNewTask]);
 
   useEffect(() => {
     setActive((i) => Math.min(i, Math.max(items.length - 1, 0)));

@@ -5,6 +5,7 @@
  */
 import type {
   AttachmentData,
+  ChecklistItem,
   ClockTime,
   ID,
   ImportPlan,
@@ -292,6 +293,37 @@ export interface SaveTemplateRequest {
   /** Only this stage (a `stage` template); default the whole project. */
   stageId?: ID | null;
   /** Include done tasks. Default true. Cancelled tasks are never included. */
+  includeDone?: boolean;
+}
+
+/* ------------------------------- checklists ------------------------------- */
+
+export interface CreateChecklistRequest {
+  name: string;
+  /** Default: none. Titles may not be empty; empty notes are dropped. */
+  items?: ChecklistItem[];
+}
+
+export type UpdateChecklistRequest = Partial<CreateChecklistRequest>;
+
+/** POST /api/checklists/:id/apply */
+export interface ApplyChecklistRequest {
+  /** A top-level task: the items become its subtasks. */
+  taskId: ID;
+}
+
+export interface ApplyChecklistResponse {
+  taskId: ID;
+  /** Subtasks created, in checklist order. */
+  taskIds: ID[];
+  /** Item titles left out because the task already has such a subtask. */
+  skipped: string[];
+}
+
+/** POST /api/tasks/:id/save-as-checklist */
+export interface SaveChecklistRequest {
+  name: string;
+  /** Include done subtasks. Default true. Cancelled ones never are. */
   includeDone?: boolean;
 }
 

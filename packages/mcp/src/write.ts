@@ -25,6 +25,7 @@ import {
   taskSummary,
 } from "./format";
 import {
+  findChecklist,
   findPerson,
   findProject,
   findStage,
@@ -701,6 +702,47 @@ export function saveTemplateFromProject(
   );
   return {
     saved: { id: t.id, name: t.name, kind: t.kind, stages: t.stages.length },
+  };
+}
+
+export function createChecklist(
+  ctx: ToolContext,
+  args: {
+    name: string;
+    items?: { title: string; notes?: string }[];
+    from_task?: string;
+    in_project?: string;
+  },
+) {
+  if (!args.items === !args.from_task)
+    throw new ToolError(
+      "Give either items or from_task (save that task's subtasks), not both.",
+    );
+  const c = args.from_task
+    ? ctx.store.saveChecklistFromTask(
+        findTask(ctx.store, args.from_task, args.in_project).id,
+        { name: args.name },
+        ACTOR,
+      )
+    : ctx.store.createChecklist(
+        { name: args.name, items: args.items ?? [] },
+        ACTOR,
+      );
+  return { created: { id: c.id, name: c.name, items: c.items } };
+}
+
+export function applyChecklist(
+  ctx: ToolContext,
+  args: { checklist: string; task: string; in_project?: string },
+) {
+  const c = findChecklist(ctx.store, args.checklist);
+  const t = findTask(ctx.store, args.task, args.in_project);
+  const res = ctx.store.applyChecklist(c.id, t.id, ACTOR);
+  const l = lookup(ctx.store);
+  return {
+    task: taskRef(ctx.store.taskView(t.id)),
+    added: res.taskIds.map((id) => taskSummary(ctx.store.taskView(id), l)),
+    skipped: res.skipped,
   };
 }
 

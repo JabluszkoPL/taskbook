@@ -17,6 +17,10 @@ import type {
   CreateStageRequest,
   CreateTaskRequest,
   CreateTemplateRequest,
+  CreateChecklistRequest,
+  UpdateChecklistRequest,
+  ApplyChecklistRequest,
+  SaveChecklistRequest,
   Health,
   ImportMarkdownRequest,
   McpInfo,
@@ -369,6 +373,30 @@ export function buildApi(deps: ApiDeps): Router {
         c.params.id,
         body<CreateProjectFromTemplateRequest>(c),
       ),
+    ),
+  );
+
+  /* ------------------------------ checklists ---------------------------- */
+  r.get("/api/checklists", () => store.listChecklists());
+  r.post("/api/checklists", (c) =>
+    created(store.createChecklist(body<CreateChecklistRequest>(c))),
+  );
+  r.get("/api/checklists/:id", (c) => store.getChecklist(c.params.id));
+  r.patch("/api/checklists/:id", (c) =>
+    store.updateChecklist(c.params.id, body<UpdateChecklistRequest>(c)),
+  );
+  r.delete("/api/checklists/:id", (c) => {
+    store.deleteChecklist(c.params.id);
+    return undefined;
+  });
+  r.post("/api/checklists/:id/apply", (c) =>
+    created(
+      store.applyChecklist(c.params.id, body<ApplyChecklistRequest>(c).taskId),
+    ),
+  );
+  r.post("/api/tasks/:id/save-as-checklist", (c) =>
+    created(
+      store.saveChecklistFromTask(c.params.id, body<SaveChecklistRequest>(c)),
     ),
   );
 

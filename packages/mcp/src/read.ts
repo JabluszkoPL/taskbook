@@ -323,6 +323,14 @@ export function getTemplate(ctx: ToolContext, args: { template: string }) {
   );
 }
 
+export function listChecklists(ctx: ToolContext) {
+  return ctx.store.listChecklists().map((c) => ({
+    id: c.id,
+    name: c.name,
+    items: c.items.map((i) => (i.notes ? i : { title: i.title })),
+  }));
+}
+
 export function getHistory(
   ctx: ToolContext,
   args: {

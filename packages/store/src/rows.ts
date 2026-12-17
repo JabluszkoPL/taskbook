@@ -6,6 +6,7 @@ import type {
   Actor,
   Attachment,
   AttachmentKind,
+  Checklist,
   Comment,
   HistoryEntity,
   HistoryEvent,
@@ -276,6 +277,23 @@ export function templateFromRow(r: Row): Template {
     createdAt: s(r.created_at),
     updatedAt: s(r.updated_at),
   };
+}
+
+export function checklistFromRow(r: Row): Checklist {
+  return {
+    id: s(r.id),
+    name: s(r.name),
+    items: json(r.items_json, []),
+    createdAt: s(r.created_at),
+    updatedAt: s(r.updated_at),
+  };
+}
+
+export const CHECKLIST_INSERT =
+  "INSERT INTO checklists (id, name, items_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)";
+
+export function checklistParams(c: Checklist): SqlValue[] {
+  return [c.id, c.name, JSON.stringify(c.items), c.createdAt, c.updatedAt];
 }
 
 export function notificationFromRow(r: Row): Notification {

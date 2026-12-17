@@ -271,6 +271,13 @@ const ENTRIES: ToolEntry[] = [
     (ctx, args) => read.getTemplate(ctx, args),
   ),
   readTool(
+    "list_checklists",
+    "List checklists",
+    "Checklists (reusable lists of subtasks) with id, name and their items (title, notes). apply_checklist adds one's items as subtasks of a task.",
+    obj({}),
+    (ctx) => read.listChecklists(ctx),
+  ),
+  readTool(
     "get_history",
     "Get history",
     "The activity log, newest first: who (user, mcp, import) changed what and when, with a one-line summary. Scope one task, one project or everything.",
@@ -664,6 +671,39 @@ const ENTRIES: ToolEntry[] = [
     (ctx, args) => write.saveTemplateFromProject(ctx, args),
   ),
   writeTool(
+    "create_checklist",
+    "Create a checklist",
+    "Create a reusable checklist (a list of subtasks): from items, or from_task to save that task's subtasks (done ones too, cancelled ones not) as one.",
+    obj(
+      {
+        name: str("The checklist's name."),
+        items: list(
+          "The items, in order. Each: a title and optional notes.",
+          obj({ title: str("Item title."), notes: text("Notes.") }, ["title"]),
+          200,
+        ),
+        from_task: TASK,
+        in_project: IN_PROJECT,
+      },
+      ["name"],
+    ),
+    (ctx, args) => write.createChecklist(ctx, args),
+  ),
+  writeTool(
+    "apply_checklist",
+    "Apply a checklist to a task",
+    "Add a checklist's items as subtasks of a task (a top-level one), due with it. Items whose title the task already has as a subtask are skipped and listed.",
+    obj(
+      {
+        checklist: str("The checklist's id or exact name."),
+        task: TASK,
+        in_project: IN_PROJECT,
+      },
+      ["checklist", "task"],
+    ),
+    (ctx, args) => write.applyChecklist(ctx, args),
+  ),
+  writeTool(
     "upsert_person",
     "Create or update a person",
     "Update the person given by person (id, @handle or name), or create a new one when person is omitted.",
@@ -740,9 +780,9 @@ export function runTool(
 }
 
 /** Shown to the model once per session. */
-export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: projects (with ordered stages and links), tasks (status todo / doing / waiting / done / cancelled, due date and time, reminders, people, links to Slack / Jira / pages, subtasks, repeat rules, comments) and templates.
+export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: projects (with ordered stages and links), tasks (status todo / doing / waiting / done / cancelled, due date and time, reminders, people, links to Slack / Jira / pages, subtasks, repeat rules, comments), templates and checklists (reusable lists of subtasks: apply_checklist).
 
-- Arguments that name a project, stage, task, person or template take its id or its exact name (case-insensitive; people also by @handle). An ambiguous name is refused with the candidates' ids. Ids are safest; the list and get tools return them.
+- Arguments that name a project, stage, task, person, template or checklist take its id or its exact name (case-insensitive; people also by @handle). An ambiguous name is refused with the candidates' ids. Ids are safest; the list and get tools return them.
 - Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. Every task has a due date (today when none is given); it can be moved, never removed. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.
 - Every change is recorded in the task's history as made by "mcp" and shows in the open window at once. There is no undo; prefer completing or cancelling over delete_task.
 - Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.

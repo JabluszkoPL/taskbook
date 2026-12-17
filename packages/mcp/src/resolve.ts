@@ -11,6 +11,7 @@ import {
   idStartsWith,
   normName,
   normalizeHandle,
+  type Checklist,
   type ID,
 } from "@taskbook/core";
 import type {
@@ -77,6 +78,10 @@ export function findStage(
 
 export function findTemplate(store: Store, ref: string): TemplateSummary {
   return pick(store.listTemplates(), ref, "template", (t) => t.name);
+}
+
+export function findChecklist(store: Store, ref: string): Checklist {
+  return pick(store.listChecklists(), ref, "checklist", (c) => c.name);
 }
 
 /** A person by id, handle (`jess` / `@jess`) or exact name. */

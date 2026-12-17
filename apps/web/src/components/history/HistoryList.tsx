@@ -33,6 +33,8 @@ function kindIcon(kind: HistoryKind): IconName {
   if (kind.startsWith("person")) return "user";
   if (kind.startsWith("attachment")) return "paperclip";
   if (kind.startsWith("template")) return "template";
+  if (kind === "checklist_deleted") return "trash";
+  if (kind.startsWith("checklist")) return "list";
   if (kind.startsWith("stage") || kind === "moved_stage") return "layers";
   if (kind.startsWith("project") || kind === "moved_project") return "folder";
   if (kind.endsWith("deleted")) return "trash";

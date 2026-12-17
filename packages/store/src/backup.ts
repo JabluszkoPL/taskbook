@@ -19,6 +19,7 @@ import {
 import {
   checkStageDates,
   findBlockerCycle,
+  parseChecklistItems,
   type BlockerEdge,
 } from "@taskbook/core";
 import { badRequest, type Tx } from "./context";
@@ -30,6 +31,9 @@ import {
   TASK_INSERT,
   attachmentFromRow,
   attachmentParams,
+  CHECKLIST_INSERT,
+  checklistFromRow,
+  checklistParams,
   commentFromRow,
   historyFromRow,
   notificationFromRow,
@@ -86,6 +90,9 @@ export function exportBackup(
     history: all("SELECT * FROM history ORDER BY seq").map(historyFromRow),
     templates: all("SELECT * FROM templates ORDER BY created_at, id").map(
       templateFromRow,
+    ),
+    checklists: all("SELECT * FROM checklists ORDER BY created_at, id").map(
+      checklistFromRow,
     ),
     notifications: all("SELECT * FROM notifications ORDER BY fire_at, id").map(
       notificationFromRow,
@@ -228,6 +235,27 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
         ],
       );
     }
+    // A backup from before checklists has none: keep the ones here. A
+    // malformed item list is dropped with its checklist.
+    if (d.checklists) {
+      db.run("DELETE FROM checklists");
+      for (const c of d.checklists) {
+        if (typeof c !== "object" || c === null) continue;
+        const items = parseChecklistItems(c.items);
+        if ("error" in items || typeof c.name !== "string" || !c.name.trim())
+          continue;
+        db.run(
+          CHECKLIST_INSERT,
+          checklistParams({
+            id: String(c.id),
+            name: c.name,
+            items: items.items,
+            createdAt: c.createdAt ?? tx.nowIso,
+            updatedAt: c.updatedAt ?? tx.nowIso,
+          }),
+        );
+      }
+    }
     for (const n of d.notifications) {
       db.run(
         "INSERT INTO notifications (id, task_id, kind, title, body, fire_at, delivered_at, read_at, created_at, dedupe_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -303,6 +331,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     taskBlockers: kept.length,
     comments: d.comments.length,
     templates: d.templates.length,
+    ...(d.checklists ? { checklists: d.checklists.length } : {}),
     history: d.history.length,
     notifications: d.notifications.length,
   };
@@ -317,6 +346,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     "tasks",
     "people",
     "templates",
+    "checklists",
     "notifications",
     "settings",
     "achievements",

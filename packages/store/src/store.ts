@@ -9,12 +9,14 @@
 import type {
   AchievementList,
   AddPeopleRequest,
+  ApplyChecklistResponse,
   ApplyTemplateRequest,
   ApplyTemplateResponse,
   AttachmentInput,
   Bootstrap,
   BulkRequest,
   ChangeEvent,
+  CreateChecklistRequest,
   CreatePersonRequest,
   CreateProjectFromTemplateRequest,
   CreateProjectRequest,
@@ -31,6 +33,7 @@ import type {
   ProjectView,
   QuickAddRequest,
   QuickAddResponse,
+  SaveChecklistRequest,
   SaveTemplateRequest,
   SearchResults,
   SettingsPatch,
@@ -43,6 +46,7 @@ import type {
   UpdateProjectRequest,
   UpdateStageRequest,
   UpdateTaskRequest,
+  UpdateChecklistRequest,
   UpdateTemplateRequest,
   AgendaView,
   BackupFile,
@@ -68,6 +72,7 @@ import {
   type Task,
   type TaskFilter,
   type TaskSort,
+  type Checklist,
   type Template,
 } from "@taskbook/core";
 import {
@@ -147,6 +152,16 @@ import {
   seedExampleTemplate,
   updateTemplate,
 } from "./templates";
+import {
+  allChecklists,
+  applyChecklist,
+  createChecklist,
+  deleteChecklist,
+  requireChecklist,
+  saveChecklistFromTask,
+  seedExampleChecklist,
+  updateChecklist,
+} from "./checklists";
 
 export interface StoreOptions {
   now?: () => Date;
@@ -165,9 +180,9 @@ export class Store {
   private readonly listeners = new Set<ChangeListener>();
 
   /**
-   * Migrate, then seed the Inbox and (once) the example template, take a
-   * never-set Jira site from the Jira links (settings.ts), and date any task
-   * left without a due date by an older build.
+   * Migrate, then seed the Inbox and (once each) the example template and
+   * checklist, take a never-set Jira site from the Jira links (settings.ts),
+   * and date any task left without a due date by an older build.
    */
   constructor(db: SqliteDriver, options: StoreOptions = {}) {
     this.db = db;
@@ -257,6 +272,10 @@ export class Store {
       if (getMeta(this.db, "seeded_example_template") === null) {
         seedExampleTemplate(tx);
         setMeta(this.db, "seeded_example_template", tx.nowIso);
+      }
+      if (getMeta(this.db, "seeded_example_checklist") === null) {
+        seedExampleChecklist(tx);
+        setMeta(this.db, "seeded_example_checklist", tx.nowIso);
       }
     });
   }
@@ -469,6 +488,15 @@ export class Store {
 
   allTemplates(): Template[] {
     return reads.allTemplates(this.db);
+  }
+
+  /** Every checklist, by name. */
+  listChecklists(): Checklist[] {
+    return allChecklists(this.db);
+  }
+
+  getChecklist(id: ID): Checklist {
+    return requireChecklist(this.db, id);
   }
 
   history(filter: reads.HistoryFilter = {}): HistoryPage {
@@ -845,6 +873,44 @@ export class Store {
     return this.mutate(actor, (tx) =>
       saveTemplateFromProject(tx, projectId, req),
     );
+  }
+
+  /* ------------------------------ checklists ---------------------------- */
+
+  createChecklist(
+    req: CreateChecklistRequest,
+    actor: Actor = "user",
+  ): Checklist {
+    return this.mutate(actor, (tx) => createChecklist(tx, req));
+  }
+
+  updateChecklist(
+    id: ID,
+    patch: UpdateChecklistRequest,
+    actor: Actor = "user",
+  ): Checklist {
+    return this.mutate(actor, (tx) => updateChecklist(tx, id, patch));
+  }
+
+  deleteChecklist(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => deleteChecklist(tx, id));
+  }
+
+  /** Add a checklist's items as subtasks of a top-level task. */
+  applyChecklist(
+    checklistId: ID,
+    taskId: ID,
+    actor: Actor = "user",
+  ): ApplyChecklistResponse {
+    return this.mutate(actor, (tx) => applyChecklist(tx, checklistId, taskId));
+  }
+
+  saveChecklistFromTask(
+    taskId: ID,
+    req: SaveChecklistRequest,
+    actor: Actor = "user",
+  ): Checklist {
+    return this.mutate(actor, (tx) => saveChecklistFromTask(tx, taskId, req));
   }
 
   /* --------------------------- import, backup --------------------------- */

@@ -22,6 +22,7 @@ export type ChangeEntity =
   | "tasks"
   | "people"
   | "templates"
+  | "checklists"
   | "history"
   | "notifications"
   | "settings"

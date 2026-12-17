@@ -8,6 +8,7 @@ import { AppDataProvider } from "./lib/appData";
 import { SelectionProvider } from "./lib/selection";
 import { AchievementsPage } from "./routes/AchievementsPage";
 import { AllTasksPage } from "./routes/AllTasksPage";
+import { ChecklistPage, ChecklistsPage } from "./routes/ChecklistsPage";
 import { HistoryPage } from "./routes/HistoryPage";
 import { PeoplePage, PersonPage } from "./routes/PeoplePage";
 import { ProjectPage } from "./routes/ProjectPage";
@@ -33,6 +34,8 @@ export function AppRoutes() {
         <Route path="people" element={<PeoplePage />} />
         <Route path="people/:id" element={<PersonPage />} />
         <Route path="templates" element={<TemplatesPage />} />
+        <Route path="templates/checklists" element={<ChecklistsPage />} />
+        <Route path="templates/checklists/:id" element={<ChecklistPage />} />
         <Route path="templates/:id" element={<TemplatePage />} />
         <Route path="history" element={<HistoryPage />} />
         <Route path="achievements" element={<AchievementsPage />} />

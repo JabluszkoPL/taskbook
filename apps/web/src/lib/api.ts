@@ -16,6 +16,7 @@ import type {
   AddPeopleRequest,
   AgendaView,
   ApiError,
+  ApplyChecklistResponse,
   ApplyTemplateRequest,
   ApplyTemplateResponse,
   AttachmentInput,
@@ -24,6 +25,7 @@ import type {
   BulkRequest,
   BulkResponse,
   ChangeEntity,
+  CreateChecklistRequest,
   CreatePersonRequest,
   CreateProjectFromTemplateRequest,
   CreateProjectRequest,
@@ -45,6 +47,7 @@ import type {
   QuickAddRequest,
   QuickAddResponse,
   RestoreResponse,
+  SaveChecklistRequest,
   SaveTemplateRequest,
   SearchResults,
   SettingsPatch,
@@ -55,6 +58,7 @@ import type {
   TemplateSummary,
   TimelineQuery,
   TimelineView,
+  UpdateChecklistRequest,
   UpdatePersonRequest,
   UpdateProjectRequest,
   UpdateStageRequest,
@@ -64,6 +68,7 @@ import type {
 import {
   isClosed,
   type Attachment,
+  type Checklist,
   type Comment,
   type ID,
   type Person,
@@ -106,6 +111,7 @@ const WRITE_TOUCHES: ChangeEntity[] = [
   "tasks",
   "people",
   "templates",
+  "checklists",
   "history",
   "notifications",
 ];
@@ -303,6 +309,21 @@ export const api = {
       `/api/templates/${enc(id)}/create-project`,
       req,
     ),
+
+  /* checklists */
+  checklists: () => get<Checklist[]>("/api/checklists"),
+  checklist: (id: ID) => get<Checklist>(`/api/checklists/${enc(id)}`),
+  createChecklist: (req: CreateChecklistRequest) =>
+    post<Checklist>("/api/checklists", req),
+  updateChecklist: (id: ID, req: UpdateChecklistRequest) =>
+    patch<Checklist>(`/api/checklists/${enc(id)}`, req),
+  deleteChecklist: (id: ID) => del(`/api/checklists/${enc(id)}`),
+  applyChecklist: (id: ID, taskId: ID) =>
+    post<ApplyChecklistResponse>(`/api/checklists/${enc(id)}/apply`, {
+      taskId,
+    }),
+  saveAsChecklist: (taskId: ID, req: SaveChecklistRequest) =>
+    post<Checklist>(`/api/tasks/${enc(taskId)}/save-as-checklist`, req),
 
   /* history and notifications */
   achievements: () => get<AchievementList>("/api/achievements"),

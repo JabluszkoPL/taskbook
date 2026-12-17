@@ -9,6 +9,7 @@ import type {
   AchievementUnlock,
   Attachment,
   BlockerLink,
+  Checklist,
   Comment,
   HistoryEvent,
   ID,
@@ -44,6 +45,11 @@ export interface BackupData {
   comments: Comment[];
   history: HistoryEvent[];
   templates: Template[];
+  /**
+   * Checklists (left out by builds from before them: a restore of such a
+   * backup keeps the checklists already there).
+   */
+  checklists?: Checklist[];
   notifications: Notification[];
   settings: Settings;
   /**
@@ -86,7 +92,7 @@ export function checkBackup(value: unknown): string | null {
   ]) {
     if (!Array.isArray(d[key])) return `Backup data.${key} must be a list.`;
   }
-  for (const key of ["achievements", "completions"]) {
+  for (const key of ["achievements", "completions", "checklists"]) {
     if (d[key] !== undefined && !Array.isArray(d[key]))
       return `Backup data.${key} must be a list.`;
   }

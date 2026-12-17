@@ -1,0 +1,131 @@
+/* Checklists: the editor's item rows, the cards' preview and the picker. */
+
+.checklist-preview {
+  margin: 0;
+  padding-left: 1.2em;
+  font-size: 13px;
+  color: var(--text);
+}
+.checklist-preview li + li {
+  margin-top: 2px;
+}
+
+.checklist-editor {
+  position: relative;
+  list-style: none;
+  margin: 0;
+  padding: 0 0 6px;
+}
+.checklist-edit-row {
+  position: relative;
+  padding: 6px 0;
+  border-top: 1px solid var(--row-border);
+  cursor: grab;
+}
+.checklist-edit-row:first-child {
+  border-top: 0;
+}
+.checklist-edit-row.dragging {
+  opacity: 0.5;
+}
+.checklist-edit-row .drag-handle {
+  opacity: 1;
+}
+.checklist-edit-row.drop-before::before,
+.checklist-edit-row.drop-after::after,
+.checklist-editor.drop-end::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.checklist-edit-row.drop-before::before {
+  top: -1px;
+}
+.checklist-edit-row.drop-after::after {
+  bottom: -1px;
+}
+.checklist-editor.drop-end::after {
+  bottom: 2px;
+}
+.checklist-edit-main {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.checklist-edit-main input {
+  flex: 1;
+  min-width: 0;
+}
+.checklist-edit-notes {
+  margin: var(--space-2) 0 var(--space-1) 20px;
+}
+.checklist-edit-notes textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.checklist-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.checklist-picker input {
+  width: 100%;
+}
+.checklist-options {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+}
+.checklist-option {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.checklist-option > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.checklist-option.active {
+  background: var(--accent-soft);
+}
+.checklist-option-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.checklist-option-name {
+  font-weight: 500;
+}
+.checklist-option-items {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.checklist-option-count {
+  flex: none;
+  font-size: 12px;
+}
+.checklist-none {
+  margin: 0;
+}
+
+.subtask-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
