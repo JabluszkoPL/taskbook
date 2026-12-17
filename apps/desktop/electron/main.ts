@@ -97,6 +97,7 @@ import {
   planDeepLink,
   planOpenTask,
   popoverBounds,
+  POPOVER_WORKSPACES,
   portHolderFromHealth,
   registerProtocolClient,
   relaunchOpenArgs,
@@ -596,7 +597,7 @@ function createPopover(): BrowserWindow {
   });
   popover = w;
   popoverPainted = false;
-  w.setVisibleOnAllWorkspaces(true);
+  w.setVisibleOnAllWorkspaces(true, POPOVER_WORKSPACES);
   w.once("ready-to-show", () => {
     popoverPainted = true;
     if (popoverWanted) revealPopover(w);

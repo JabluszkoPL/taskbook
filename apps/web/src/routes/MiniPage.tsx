@@ -8,13 +8,14 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import type { AgendaView, TaskView } from "@taskbook/contracts";
-import { isClosed, type ID } from "@taskbook/core";
+import { achievementById, isClosed, type ID } from "@taskbook/core";
 import { api, errorMessage } from "../lib/api";
 import { useAppData } from "../lib/appData";
 import { focusSiblingRow } from "../lib/dom";
 import { longDate, plural } from "../lib/format";
 import { hostMini } from "../lib/hostBridge";
-import { connectLive, invalidate } from "../lib/live";
+import { celebrate } from "../lib/celebrate";
+import { connectLive, invalidate, onLiveEvent } from "../lib/live";
 import {
   keepJustDone,
   MINI_GROUP_LABEL,
@@ -54,7 +55,29 @@ export function MiniPage() {
     ["tasks", "projects"],
   );
 
+  // The host's day, which the agenda carries; the app's own clock ticks once
+  // a minute and slower while the popover is hidden.
+  const today = data?.today ?? app.today;
+
   useEffect(() => connectLive(), []);
+
+  // A badge a completion here unlocked: the popover has no banner for it
+  // (the main window only announces its own), so a toast says it.
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
+  useEffect(
+    () =>
+      onLiveEvent((event) => {
+        if (event.type !== "change" || !event.achievements?.length) return;
+        if (event.actor === "mcp" || !celebrate.completedHereRecently()) return;
+        for (const u of event.achievements) {
+          const def = achievementById(u.id);
+          if (def)
+            toastRef.current(`Badge unlocked: ${def.emoji} ${def.title}`);
+        }
+      }),
+    [],
+  );
 
   // The popover only hides and shows: each time it comes back, fresh data
   // and the caret in quick add.
@@ -76,11 +99,18 @@ export function MiniPage() {
     };
   }, []);
 
-  // Esc closes the popover (quick add's own Esc clears its line first).
+  // Esc closes the popover (quick add's own Esc clears its line first);
+  // Down in quick add moves to the first task.
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      void mini?.hide();
+      if (e.defaultPrevented) return;
+      if (e.key === "Escape") void mini?.hide();
+      else if (e.key === "ArrowDown" && e.target === inputRef.current) {
+        const first = document.querySelector<HTMLElement>("[data-task-row]");
+        if (!first) return;
+        e.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -123,12 +153,22 @@ export function MiniPage() {
     );
   };
 
+  // Completions on their way, so a quick uncheck reopens only after the
+  // completion has landed (else the reopen could arrive first).
+  const completing = useRef(new Map<ID, Promise<unknown>>());
+
   const toggle = async (task: TaskView) => {
     if (isClosed(task.status)) {
       // Unchecked again while it lingers: reopen it.
       clearTimeout(timers.current.get(task.id));
       setKeptTask(task.id, { ...task, status: "todo" });
       try {
+        const pending = completing.current.get(task.id);
+        if (pending && !(await pending)) {
+          // The completion failed: the task is open already.
+          setKeptTask(task.id, null);
+          return;
+        }
         await api.reopenTask(task.id);
       } catch (err) {
         toast(errorMessage(err), { isError: true });
@@ -138,9 +178,19 @@ export function MiniPage() {
     }
     setKeptTask(task.id, { ...task, status: "done" });
     letGoLater(task.id);
+    const request = api.completeTask(task.id);
+    const landed = request.then(
+      () => true,
+      () => false,
+    );
+    completing.current.set(task.id, landed);
+    void landed.finally(() => {
+      if (completing.current.get(task.id) === landed)
+        completing.current.delete(task.id);
+    });
     try {
-      const done = await api.completeTask(task.id);
-      const message = doneMessage(done, app.today);
+      const done = await request;
+      const message = doneMessage(done, today);
       if (message) toast(message);
     } catch (err) {
       clearTimeout(timers.current.get(task.id));
@@ -172,7 +222,7 @@ export function MiniPage() {
         <div className="mini-heading">
           <h1 className="mini-title">Today</h1>
           <p className="mini-sub">
-            <span>{longDate(app.today)}</span>
+            <span>{longDate(today)}</span>
             {data && (
               <span className="mini-count">
                 {plural(dueToday, "task")} today

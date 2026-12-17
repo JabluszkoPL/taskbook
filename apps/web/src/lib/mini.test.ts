@@ -100,6 +100,67 @@ describe("rows just checked here", () => {
     expect(keepJustDone(after, before, new Map())).toHaveLength(2);
   });
 
+  it("go back into their own group, and the list stays at 8", () => {
+    const today = many("t", 2, TODAY);
+    const tomorrow = many("n", 6, TOMORROW);
+    const before = miniItems(
+      agenda({
+        dueToday: today,
+        upcoming: [{ date: TOMORROW, tasks: tomorrow }],
+      }),
+    );
+    expect(before.map((i) => i.task.id)).toEqual([
+      "t0",
+      "t1",
+      "n0",
+      "n1",
+      "n2",
+      "n3",
+      "n4",
+      "n5",
+    ]);
+    // t1 done: the fresh list has one today row, so tomorrow fills up again.
+    const after = miniItems(
+      agenda({
+        dueToday: [today[0]!],
+        upcoming: [
+          { date: TOMORROW, tasks: [...tomorrow, ...many("m", 2, TOMORROW)] },
+        ],
+      }),
+    );
+    const kept = keepJustDone(
+      after,
+      before,
+      new Map([["t1", { ...today[1]!, status: "done" as const }]]),
+    );
+    expect(kept.map((i) => [i.task.id, i.group])).toEqual([
+      ["t0", "today"],
+      ["t1", "today"],
+      ["n0", "tomorrow"],
+      ["n1", "tomorrow"],
+      ["n2", "tomorrow"],
+      ["n3", "tomorrow"],
+      ["n4", "tomorrow"],
+      ["n5", "tomorrow"],
+    ]);
+  });
+
+  it("keep a group that the fresh list no longer has", () => {
+    const o = task({ id: "o", title: "O", dueDate: "2026-12-10" });
+    const t = task({ id: "t", title: "T", dueDate: TODAY });
+    const before = miniItems(agenda({ overdue: [o], dueToday: [t] }));
+    const after = miniItems(agenda({ dueToday: [t] }));
+    const kept = keepJustDone(
+      after,
+      before,
+      new Map([["o", { ...o, status: "done" as const }]]),
+    );
+    expect(kept.map((i) => [i.task.id, i.group])).toEqual([
+      ["o", "overdue"],
+      ["t", "today"],
+    ]);
+  });
+
   it("show the done copy while the fresh list still has the open one", () => {
     const a = task({ id: "a", title: "A", dueDate: TODAY });
     const items = miniItems(agenda({ dueToday: [a] }));

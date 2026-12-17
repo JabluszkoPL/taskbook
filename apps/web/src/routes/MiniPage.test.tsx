@@ -1,5 +1,6 @@
-import { screen, waitFor, within } from "@testing-library/react";
-import type { AgendaView } from "@taskbook/contracts";
+import { act, screen, waitFor, within } from "@testing-library/react";
+import type { AgendaView, ChangeEvent } from "@taskbook/contracts";
+import { dispatchLiveEvent } from "../lib/live";
 import { renderApp } from "../test/render";
 import { task, TODAY } from "../test/fixtures";
 
@@ -54,7 +55,22 @@ function setup(over: Partial<AgendaView> = {}) {
     "POST /api/tasks/:id/open": () => undefined,
     "GET /api/tasks/:id": () => ({ status: 404, body: { error: {} } }),
   });
-  return utils;
+  const setAgenda = (next: Partial<AgendaView>) => {
+    current = { ...current, ...next };
+  };
+  return { ...utils, setAgenda };
+}
+
+function change(over: Partial<ChangeEvent> = {}): ChangeEvent {
+  return {
+    type: "change",
+    actor: "user",
+    entities: ["tasks"],
+    taskIds: [],
+    projectIds: [],
+    at: "2026-12-14T10:00:00.000Z",
+    ...over,
+  };
 }
 
 /** A fake Mac app bridge with the popover's calls. */
@@ -190,6 +206,129 @@ describe("Mini Today", () => {
         { line: "Send deck #alpha tomorrow 15:00" },
       ),
     );
+  });
+
+  it("follows the host's live changes", async () => {
+    const { setAgenda } = setup();
+    await screen.findByText("Meet art team");
+    setAgenda({
+      dueToday: [
+        NOW,
+        task({ id: "t-mcp", title: "Added elsewhere", dueDate: TODAY }),
+      ],
+    });
+    act(() => dispatchLiveEvent(change({ actor: "mcp", taskIds: ["t-mcp"] })));
+    expect(await screen.findByText("Added elsewhere")).toBeInTheDocument();
+    expect(await screen.findByText(/2 tasks today/)).toBeInTheDocument();
+  });
+
+  it("refetches and puts the caret in quick add each time it shows", async () => {
+    const { server, setAgenda } = setup();
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await screen.findByText("Meet art team");
+    const before = server.called("GET /api/agenda").length;
+    input.blur();
+    expect(input).not.toHaveFocus();
+    setAgenda({ overdue: [] });
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await waitFor(() =>
+      expect(server.called("GET /api/agenda").length).toBeGreaterThan(before),
+    );
+    expect(input).toHaveFocus();
+    await waitFor(() =>
+      expect(screen.queryByText("Vendor env setup")).not.toBeInTheDocument(),
+    );
+  });
+
+  it("moves from quick add to the first task with Down", async () => {
+    const { user } = setup();
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await screen.findByText("Vendor env setup");
+    input.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(
+      screen.getByRole("listitem", { name: "Vendor env setup" }),
+    ).toHaveFocus();
+  });
+
+  it("toasts a badge its own completion unlocked, and only that", async () => {
+    const { user, server } = setup();
+    act(() =>
+      dispatchLiveEvent(
+        change({
+          achievements: [
+            {
+              id: "night-owl",
+              unlockedAt: "2026-12-14T10:00:00.000Z",
+              taskId: "t-old",
+            },
+          ],
+        }),
+      ),
+    );
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'Mark "Meet art team" done',
+      }),
+    );
+    expect(screen.queryByText(/Badge unlocked/)).toBeNull();
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/t-now/complete")).toHaveLength(1),
+    );
+    act(() =>
+      dispatchLiveEvent(
+        change({
+          achievements: [
+            {
+              id: "night-owl",
+              unlockedAt: "2026-12-14T10:00:00.000Z",
+              taskId: "t-now",
+            },
+          ],
+        }),
+      ),
+    );
+    expect(
+      await screen.findByText(/Badge unlocked: .*Night Owl/),
+    ).toBeInTheDocument();
+  });
+
+  it("reopens a quick uncheck only after the completion has landed", async () => {
+    const { user, server } = setup();
+    let land: () => void = () => {};
+    server.on(
+      "POST /api/tasks/:id/complete",
+      () =>
+        new Promise((resolve) => {
+          land = () => resolve({ ...NOW, status: "done" });
+        }),
+    );
+    server.on("POST /api/tasks/:id/reopen", () => NOW);
+    await user.click(
+      await screen.findByRole("checkbox", {
+        name: 'Mark "Meet art team" done',
+      }),
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: 'Reopen "Meet art team"' }),
+    );
+    await new Promise((r) => setTimeout(r, 50));
+    expect(server.called("POST /api/tasks/t-now/reopen")).toHaveLength(0);
+    land();
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/t-now/reopen")).toHaveLength(1),
+    );
+    const complete = server.calls.findIndex((c) =>
+      c.path.endsWith("/complete"),
+    );
+    const reopen = server.calls.findIndex((c) => c.path.endsWith("/reopen"));
+    expect(complete).toBeLessThan(reopen);
   });
 
   it("in a browser, a row opens the task in the full app", async () => {

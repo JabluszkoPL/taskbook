@@ -264,13 +264,14 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   line, Quit) is a right-click or Ctrl-click away, and the popover's "..."
   button pops the same menu. The popover shows the date and the day's
   count (tasks due today, and overdue), quick add (the full parser and its
-  preview; Esc on a line clears it first), and the next tasks: overdue,
-  then today, then tomorrow only while that makes fewer than 5, at most 8 in
-  all, under small group headings. Each row has a checkbox (completes it
-  with the check's sparkle and keeps the row, checked, for 1.5 s; no
-  full-window celebration or achievement banner shows there, though the
-  completion counts as usual), its time (or, when overdue, its due date),
-  and its project. Clicking a row (or Enter; X toggles done, arrows move)
+  preview; Esc on a line clears it first, Down moves to the first task),
+  and the next tasks: overdue, then today, then tomorrow when overdue and
+  today together are fewer than 5, at most 8 in all, under small group
+  headings. Each row has a checkbox (completes it with the check's sparkle
+  and keeps the row, checked, for 1.5 s; no full-window celebration or
+  achievement banner shows there, though the completion counts as usual,
+  and a badge it unlocks shows as a toast), its time (or, when overdue, its
+  due date), and its project. Clicking a row (or Enter; X toggles done, arrows move)
   opens the main window at that task (`?task=`); "Open Taskbook" at the
   foot brings up the main window. Live over SSE like the app, light or dark
   with the app's appearance. In a browser `/mini` works too: a row opens the

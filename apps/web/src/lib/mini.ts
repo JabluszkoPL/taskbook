@@ -44,25 +44,39 @@ export function miniItems(agenda: AgendaView): MiniItem[] {
   return out;
 }
 
+const GROUP_ORDER: readonly MiniGroup[] = ["overdue", "today", "tomorrow"];
+
 /**
  * The list with the rows just checked here kept where they were (the check
  * gets to sparkle before the row goes): each kept row goes back at its old
- * place, once the fresh list no longer has it. Pure, for tests.
+ * place within its own group, once the fresh list no longer has it, so the
+ * groups stay whole. The rows it brings back push the fresh list's last
+ * open rows out rather than go past MINI_LIMIT. Pure, for tests.
  */
 export function keepJustDone(
   items: readonly MiniItem[],
   previous: readonly MiniItem[],
   kept: ReadonlyMap<ID, TaskView>,
 ): MiniItem[] {
-  const out = [...items];
   const ids = new Set(items.map((i) => i.task.id));
-  previous.forEach((item, i) => {
+  const groups = new Map<MiniGroup, MiniItem[]>(
+    GROUP_ORDER.map((g) => [g, items.filter((i) => i.group === g)]),
+  );
+  const before = new Map<MiniGroup, number>();
+  for (const item of previous) {
+    const at = before.get(item.group) ?? 0;
+    before.set(item.group, at + 1);
     const task = kept.get(item.task.id);
-    if (!task || ids.has(task.id)) return;
-    out.splice(Math.min(i, out.length), 0, { task, group: item.group });
-  });
-  return out.map((item) => {
+    if (!task || ids.has(task.id)) continue;
+    const list = groups.get(item.group)!;
+    list.splice(Math.min(at, list.length), 0, { task, group: item.group });
+    ids.add(task.id);
+  }
+  const out = GROUP_ORDER.flatMap((g) => groups.get(g)!).map((item) => {
     const task = kept.get(item.task.id);
     return task ? { ...item, task } : item;
   });
+  for (let i = out.length - 1; out.length > MINI_LIMIT && i >= 0; i--)
+    if (!kept.has(out[i]!.task.id)) out.splice(i, 1);
+  return out;
 }

@@ -5,6 +5,7 @@ import {
   MINI_SIZE,
   miniUrl,
   popoverBounds,
+  POPOVER_WORKSPACES,
   trayClickAction,
 } from "./logic";
 
@@ -112,6 +113,15 @@ describe("menu-bar icon click", () => {
         now: 1000 + MINI_REOPEN_MS,
       }),
     ).toBe("show");
+  });
+});
+
+it("joins every Space without making the app a Dock app", () => {
+  // Without skipTransformProcessType Electron turns the process into a
+  // foreground app: the Dock icon would come up with the popover and stay.
+  expect(POPOVER_WORKSPACES).toEqual({
+    visibleOnFullScreen: true,
+    skipTransformProcessType: true,
   });
 });
 

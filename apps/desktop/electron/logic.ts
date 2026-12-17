@@ -726,6 +726,17 @@ export function trayClickAction(input: {
   return "show";
 }
 
+/**
+ * How the popover joins every Space (`setVisibleOnAllWorkspaces(true, ...)`):
+ * over a full-screen app too, and without Electron turning the process into
+ * a foreground app for it, which would bring up the Dock icon and a Cmd-Tab
+ * entry that syncDock (it never sees that change) would not take away.
+ */
+export const POPOVER_WORKSPACES = {
+  visibleOnFullScreen: true,
+  skipTransformProcessType: true,
+} as const;
+
 /** The page the popover loads: the web app's `/mini`. */
 export function miniUrl(base: string): string {
   return new URL("/mini", base).toString();
