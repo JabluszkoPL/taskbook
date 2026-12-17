@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ChangeEvent } from "@taskbook/contracts";
 import { StoreError } from "./context";
-import type { Store } from "./store";
+import { openNodeDatabase } from "./node";
+import { MIGRATIONS, migrate, setMeta } from "./schema";
+import { Store } from "./store";
 import { makeTestStore } from "./testing";
 
 let store: Store;
@@ -32,6 +34,29 @@ describe("checklists", () => {
       a.close();
       const b = makeTestStore(undefined, file).store;
       expect(b.listChecklists()).toEqual([]);
+      b.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("seeds the example once into a database from before checklists", () => {
+    const dir = mkdtempSync(join(tmpdir(), "taskbook-checklists-"));
+    try {
+      const file = join(dir, "t.sqlite");
+      const old = openNodeDatabase(file);
+      migrate(old, MIGRATIONS.slice(0, 8));
+      setMeta(old, "seeded_example_template", "2026-01-01T00:00:00.000Z");
+      old.close();
+      const a = new Store(openNodeDatabase(file));
+      expect(a.listChecklists().map((c) => c.name)).toEqual([
+        "Release checklist",
+      ]);
+      expect(a.listTemplates()).toEqual([]);
+      a.close();
+      const b = new Store(openNodeDatabase(file));
+      expect(b.listChecklists()).toHaveLength(1);
+      expect(b.listTemplates()).toEqual([]);
       b.close();
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -154,10 +179,37 @@ describe("checklists", () => {
       }).items,
     ).toEqual([{ title: "Laptop", notes: "Order" }]);
 
+    expect(() =>
+      store.saveChecklistFromTask(task.id, {
+        name: "x",
+        includeDone: "false" as never,
+      }),
+    ).toThrow(/includeDone must be true or false/);
+
     const lone = store.createTask({ title: "Lone" });
     expect(() =>
       store.saveChecklistFromTask(lone.id, { name: "Empty" }),
     ).toThrow(/no subtasks/);
+  });
+
+  it("restores odd checklists: no id, repeated id, messy name", () => {
+    const backup = JSON.parse(JSON.stringify(store.exportBackup("1.0.0")));
+    const [seed] = backup.data.checklists;
+    backup.data.checklists = [
+      { name: "  No   id ", items: [] },
+      { name: "Also no id", items: [{ title: "a" }] },
+      seed,
+      { ...seed, name: "Same id" },
+      { id: "x", name: "   ", items: [] },
+      { id: "y", name: "Bad items", items: [{ title: "" }] },
+    ];
+    const other = makeTestStore().store;
+    expect(other.restoreBackup(backup).checklists).toBe(3);
+    expect(other.listChecklists().map((c) => c.name)).toEqual([
+      "Also no id",
+      "No id",
+      "Release checklist",
+    ]);
   });
 
   it("travel in backups; an older backup keeps the checklists here", () => {

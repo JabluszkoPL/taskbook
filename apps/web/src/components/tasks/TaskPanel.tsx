@@ -27,7 +27,10 @@ import {
   type ID,
 } from "@taskbook/core";
 import { api } from "../../lib/api";
-import { onApplyChecklistRequest } from "../../lib/checklists";
+import {
+  onApplyChecklistRequest,
+  takeApplyChecklistRequest,
+} from "../../lib/checklists";
 import { useCopyText } from "../../lib/clipboard";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { isEditable } from "../../lib/dom";
@@ -238,19 +241,22 @@ function TaskDetailView({
   const update = (req: UpdateTaskRequest) =>
     act.run(api.updateTask(task.id, req));
 
-  // "Apply checklist to task" from the command palette.
+  // "Apply checklist to task" from the command palette: asked before this
+  // detail loaded (a pending request) or while it shows.
   const isSubtask = !!parent;
-  useEffect(
-    () =>
-      onApplyChecklistRequest(() => {
-        if (isSubtask)
-          toast(
-            "A subtask cannot have subtasks: open its parent to add a checklist.",
-          );
-        else setChecklistOpen(true);
-      }),
-    [isSubtask, toast],
-  );
+  useEffect(() => {
+    const answer = () => {
+      if (!takeApplyChecklistRequest(task.id)) return;
+      if (isSubtask)
+        toast(
+          "A subtask cannot have subtasks: open its parent to add a checklist.",
+        );
+      else setChecklistOpen(true);
+    };
+    answer();
+    return onApplyChecklistRequest(answer);
+  }, [task.id, isSubtask, toast]);
+  const canSaveChecklist = subtasks.some((s) => s.status !== "cancelled");
 
   // Links in the title (pasted or typed) become attachments.
   const addLinks = (urls: string[]) => {
@@ -743,7 +749,7 @@ function TaskDetailView({
               >
                 Add checklist…
               </Button>
-              {subtasks.length > 0 && (
+              {canSaveChecklist && (
                 <Button
                   small
                   variant="ghost"

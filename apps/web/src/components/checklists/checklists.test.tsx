@@ -1,6 +1,7 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { Checklist } from "@taskbook/core";
 import { detail, task } from "../../test/fixtures";
+import { requestApplyChecklist } from "../../lib/checklists";
 import { renderApp } from "../../test/render";
 import { appliedMessage, checklistMatches } from "./ChecklistModals";
 
@@ -117,6 +118,36 @@ describe("checklists in the task panel", () => {
     await screen.findByRole("button", { name: "Add checklist…" });
     expect(
       screen.queryByRole("button", { name: "Save subtasks as checklist" }),
+    ).toBe(null);
+  });
+
+  it("does not offer saving when every subtask is cancelled", async () => {
+    panel([{ ...SUB, status: "cancelled" }]);
+    await screen.findByRole("button", { name: "Add checklist…" });
+    expect(
+      screen.queryByRole("button", { name: "Save subtasks as checklist" }),
+    ).toBe(null);
+  });
+
+  it("opens the picker for a palette request made while the task loads", async () => {
+    requestApplyChecklist("t1");
+    panel();
+    expect(
+      await screen.findByRole("dialog", { name: "Add a checklist" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers the palette action only while a task is open", async () => {
+    const { user } = renderApp("/");
+    await screen.findByRole("heading", { name: "Today" });
+    await user.keyboard("{Meta>}k{/Meta}");
+    const input = await screen.findByRole("combobox", { name: /Search tasks/ });
+    await user.type(input, "checklist");
+    expect(
+      await screen.findByRole("option", { name: /^Checklists/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: /Apply checklist to task/ }),
     ).toBe(null);
   });
 

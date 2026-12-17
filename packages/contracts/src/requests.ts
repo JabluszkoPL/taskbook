@@ -316,7 +316,10 @@ export interface ApplyChecklistResponse {
   taskId: ID;
   /** Subtasks created, in checklist order. */
   taskIds: ID[];
-  /** Item titles left out because the task already has such a subtask. */
+  /**
+   * Item titles left out: already a subtask of the task (ignoring case and
+   * spacing), or repeated in the list.
+   */
   skipped: string[];
 }
 

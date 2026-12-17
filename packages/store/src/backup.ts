@@ -18,6 +18,8 @@ import {
 } from "@taskbook/contracts";
 import {
   checkStageDates,
+  CHECKLIST_LIMITS,
+  cleanChecklistText,
   findBlockerCycle,
   parseChecklistItems,
   type BlockerEdge,
@@ -141,6 +143,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
   db.run("DELETE FROM sqlite_sequence WHERE name = 'history'");
 
   const kept: BlockerEdge[] = [];
+  let checklistCount: number | null = null;
   try {
     for (const p of d.projects) db.run(PROJECT_INSERT, projectParams(p));
     for (const s of d.stages) {
@@ -235,26 +238,37 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
         ],
       );
     }
-    // A backup from before checklists has none: keep the ones here. A
-    // malformed item list is dropped with its checklist.
+    // A backup from before checklists has none: keep the ones here. One
+    // without a name or with a malformed item list is dropped; one without
+    // an id gets a new one, a repeated id is dropped.
     if (d.checklists) {
       db.run("DELETE FROM checklists");
+      const ids = new Set<string>();
       for (const c of d.checklists) {
         if (typeof c !== "object" || c === null) continue;
         const items = parseChecklistItems(c.items);
-        if ("error" in items || typeof c.name !== "string" || !c.name.trim())
-          continue;
+        const name =
+          typeof c.name === "string"
+            ? cleanChecklistText(c.name).slice(0, CHECKLIST_LIMITS.name)
+            : "";
+        if ("error" in items || !name) continue;
+        const id = typeof c.id === "string" && c.id ? c.id : tx.newId();
+        if (ids.has(id)) continue;
+        ids.add(id);
         db.run(
           CHECKLIST_INSERT,
           checklistParams({
-            id: String(c.id),
-            name: c.name,
+            id,
+            name,
             items: items.items,
-            createdAt: c.createdAt ?? tx.nowIso,
-            updatedAt: c.updatedAt ?? tx.nowIso,
+            createdAt:
+              typeof c.createdAt === "string" ? c.createdAt : tx.nowIso,
+            updatedAt:
+              typeof c.updatedAt === "string" ? c.updatedAt : tx.nowIso,
           }),
         );
       }
+      checklistCount = ids.size;
     }
     for (const n of d.notifications) {
       db.run(
@@ -331,7 +345,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     taskBlockers: kept.length,
     comments: d.comments.length,
     templates: d.templates.length,
-    ...(d.checklists ? { checklists: d.checklists.length } : {}),
+    ...(checklistCount === null ? {} : { checklists: checklistCount }),
     history: d.history.length,
     notifications: d.notifications.length,
   };

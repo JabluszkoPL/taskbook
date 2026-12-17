@@ -308,8 +308,22 @@ function ChecklistEditor({ checklist }: { checklist: Checklist }) {
       "Checklist saved",
     );
     if (res) {
+      seen.current = res.updatedAt;
       setDirty(false);
-      setDraft(toDraft(res));
+      // Keep rows (and their open notes) where the saved list matches.
+      setDraft((d) => {
+        const kept = d.items.filter((i) => i.title.trim());
+        const next = toDraft(res);
+        if (kept.length !== next.items.length) return next;
+        return {
+          name: next.name,
+          items: next.items.map((i, n) => ({
+            ...i,
+            key: kept[n]!.key,
+            open: kept[n]!.open,
+          })),
+        };
+      });
     }
   };
 

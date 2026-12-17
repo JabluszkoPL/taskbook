@@ -219,6 +219,8 @@ export function saveChecklistFromTask(
   if (typeof req !== "object" || req === null)
     throw badRequest("Body must be an object.");
   const task = requireTask(tx.db, taskId);
+  if (req.includeDone !== undefined && typeof req.includeDone !== "boolean")
+    throw badRequest("includeDone must be true or false.");
   const includeDone = req.includeDone ?? true;
   const items = cleanItems(
     subtasksOf(tx.db, task.id)

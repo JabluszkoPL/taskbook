@@ -162,7 +162,7 @@ export function CommandPalette({
         group: "Actions",
         label: "Apply checklist to task",
         icon: "list",
-        run: requestApplyChecklist,
+        run: () => requestApplyChecklist(taskId),
       });
     const views: PaletteItem[] = VIEWS.map((v) => ({
       id: `v-${v.to}`,
