@@ -446,10 +446,21 @@ export type DeepLinkParse =
    */
   | { kind: "ignore"; route: string | null; reason: string };
 
-/** Longer than any id or route; a link past this is not read at all. */
-const MAX_LINK_LENGTH = 8192;
+/**
+ * A link past this is not read at all. Room for the longest valid text
+ * percent-encoded at its worst (QUICK_ADD_LINK_MAX characters at 9 encoded
+ * characters each, as `%E4%BB%BB` for one CJK character; an emoji is 12 for
+ * two) plus the route and the other parameters.
+ */
+const MAX_LINK_LENGTH = 16384;
 /** Task ids are UUIDs; anything else that could only be an id is allowed too. */
 const TASK_ID = /^[A-Za-z0-9-]{1,64}$/;
+const KNOWN_ROUTES: ReadonlySet<string> = new Set([
+  "add",
+  "task",
+  "today",
+  "search",
+]);
 
 function flag(value: string | null): boolean {
   if (value === null) return false;
@@ -466,8 +477,16 @@ function flag(value: string | null): boolean {
 export function parseDeepLink(raw: string): DeepLinkParse {
   const ignore = (reason: string, route: string | null = null) =>
     ({ kind: "ignore", route, reason }) as const;
-  if (typeof raw !== "string" || raw.length > MAX_LINK_LENGTH)
-    return ignore("not a link, or too long");
+  if (typeof raw !== "string") return ignore("not a link");
+  if (raw.length > MAX_LINK_LENGTH) {
+    // Still name the route, so a refused add can say so.
+    const named = /^\s*taskbook:\/*([a-z]+)/i.exec(raw.slice(0, 64));
+    const route = named?.[1]?.toLowerCase() ?? null;
+    return ignore(
+      "the link is too long",
+      route && KNOWN_ROUTES.has(route) ? route : null,
+    );
+  }
   let url: URL;
   try {
     url = new URL(raw.trim());

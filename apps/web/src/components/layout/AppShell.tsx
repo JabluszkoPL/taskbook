@@ -6,7 +6,7 @@ import {
   useNavigate,
   useSearchParams,
 } from "react-router-dom";
-import { quickAddLinkText } from "@taskbook/core";
+import { QUICK_ADD_LINK_MAX, quickAddLinkText } from "@taskbook/core";
 import { api } from "../../lib/api";
 import { dialogOpen, isEditable } from "../../lib/dom";
 import {
@@ -36,12 +36,6 @@ import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
 
 /**
- * The frame around every page: sidebar, the routed page, the task panel,
- * the bulk bar, the quick-add dialog, the command palette and the milestone
- * celebration. Also where the live connection, `open_task`, browser
- * notifications and the global keyboard shortcuts are wired.
- */
-/**
  * What a dialog opens with: quick add's line or the palette's query, from a
  * `taskbook://` link (or `/?quickadd=1&text=`, `/?search=`). `seq` changes
  * with every request, so a second link while the dialog is open still lands.
@@ -51,12 +45,23 @@ interface Prefill {
   seq: number;
 }
 
-/** A link's text as one clean line; a refused (too long) one opens empty. */
-function linkText(raw: string | null): string {
+/**
+ * A link's text as one clean line. A refused (too long) one opens empty and
+ * `refused` says so.
+ */
+function linkText(raw: string | null, refused: () => void): string {
   const r = quickAddLinkText(raw);
-  return r.ok ? r.text : "";
+  if (r.ok) return r.text;
+  refused();
+  return "";
 }
 
+/**
+ * The frame around every page: sidebar, the routed page, the task panel,
+ * the bulk bar, the quick-add dialog, the command palette and the milestone
+ * celebration. Also where the live connection, `open_task`, browser
+ * notifications and the global keyboard shortcuts are wired.
+ */
 export function AppShell() {
   const [quickOpen, setQuickOpenState] = useState(false);
   const [paletteOpen, setPaletteOpenState] = useState(false);
@@ -69,13 +74,16 @@ export function AppShell() {
     seq: 0,
   });
   const navigate = useNavigate();
-  // Opening by hand (N, the sidebar, Cmd+K) starts empty.
+  // Opening by hand (N, the sidebar, Cmd+K) starts empty. A dialog that is
+  // already open keeps what was typed unless a link brings text of its own.
   const setQuickOpen = (open: boolean, text = "") => {
-    if (open) setQuickPrefill((p) => ({ text, seq: p.seq + 1 }));
+    if (open && (text || !quickOpen))
+      setQuickPrefill((p) => ({ text, seq: p.seq + 1 }));
     setQuickOpenState(open);
   };
   const setPaletteOpen = (open: boolean, query = "") => {
-    if (open) setPalettePrefill((p) => ({ text: query, seq: p.seq + 1 }));
+    if (open && (query || !paletteOpen))
+      setPalettePrefill((p) => ({ text: query, seq: p.seq + 1 }));
     setPaletteOpenState(open);
   };
   const openers = useRef({
@@ -99,15 +107,29 @@ export function AppShell() {
 
   useEffect(() => connectLive(), []);
 
+  const refused = () =>
+    latest.current.toast(
+      `The link's text was over ${QUICK_ADD_LINK_MAX} characters.`,
+      { isError: true },
+    );
+  const refusedRef = useRef(refused);
+  refusedRef.current = refused;
+
   // The desktop app's "Quick add" and `taskbook://` links (hostBridge.ts).
   useEffect(() => {
     const onQuickAdd = (e: Event) => {
       e.preventDefault();
-      openers.current.setQuickOpen(true, linkText(eventDetail(e, "text")));
+      openers.current.setQuickOpen(
+        true,
+        linkText(eventDetail(e, "text"), refusedRef.current),
+      );
     };
     const onSearch = (e: Event) => {
       e.preventDefault();
-      openers.current.setPaletteOpen(true, linkText(eventDetail(e, "query")));
+      openers.current.setPaletteOpen(
+        true,
+        linkText(eventDetail(e, "query"), refusedRef.current),
+      );
     };
     const onNavigate = (e: Event) => {
       const path = appPath(eventDetail(e, "path"));
@@ -129,8 +151,16 @@ export function AppShell() {
     const quick = params.get("quickadd") === "1";
     const search = params.get("search");
     if (!quick && search === null) return;
-    if (quick) openers.current.setQuickOpen(true, linkText(params.get("text")));
-    else openers.current.setPaletteOpen(true, linkText(search));
+    if (quick)
+      openers.current.setQuickOpen(
+        true,
+        linkText(params.get("text"), refusedRef.current),
+      );
+    else
+      openers.current.setPaletteOpen(
+        true,
+        linkText(search, refusedRef.current),
+      );
     setParams(
       (p) => {
         const next = new URLSearchParams(p);

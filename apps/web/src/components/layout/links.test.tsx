@@ -63,6 +63,38 @@ describe("taskbook:// links in the page", () => {
     );
   });
 
+  it("keeps a typed draft when Quick add is asked for again without text", async () => {
+    const { user } = renderApp("/");
+    await screen.findByRole("heading", { name: "Today" });
+    hostEvent(QUICK_ADD_EVENT, {});
+    const input = await quickAddDialog();
+    await user.type(input, "Half a thought");
+    const again = new Event(QUICK_ADD_EVENT, { cancelable: true });
+    act(() => {
+      window.dispatchEvent(again);
+    });
+    expect(again.defaultPrevented).toBe(true);
+    expect(await quickAddDialog()).toHaveValue("Half a thought");
+  });
+
+  it("keeps a typed query when a search link brings none", async () => {
+    const { user } = renderApp("/");
+    await screen.findByRole("heading", { name: "Today" });
+    hostEvent(SEARCH_EVENT, { query: "" });
+    const input = await screen.findByRole("combobox", { name: /Search tasks/ });
+    await user.type(input, "deck");
+    hostEvent(SEARCH_EVENT, { query: "" });
+    expect(screen.getByRole("combobox", { name: /Search tasks/ })).toHaveValue(
+      "deck",
+    );
+    hostEvent(SEARCH_EVENT, { query: "plan" });
+    await waitFor(() =>
+      expect(
+        screen.getByRole("combobox", { name: /Search tasks/ }),
+      ).toHaveValue("plan"),
+    );
+  });
+
   it("opens quick add prefilled from /?quickadd=1&text=", async () => {
     renderApp(
       "/?quickadd=1&text=Read%20this%0Apage%20https%3A%2F%2Fexample.com",
@@ -72,9 +104,12 @@ describe("taskbook:// links in the page", () => {
     );
   });
 
-  it("opens an empty quick add for text over the limit", async () => {
+  it("opens an empty quick add for text over the limit, and says why", async () => {
     renderApp(`/?quickadd=1&text=${"x".repeat(1001)}`);
     expect(await quickAddDialog()).toHaveValue("");
+    expect(
+      await screen.findByText("The link's text was over 1000 characters."),
+    ).toBeInTheDocument();
   });
 
   it("opens the palette with a link's query and searches", async () => {

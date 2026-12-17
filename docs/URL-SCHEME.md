@@ -36,6 +36,18 @@ started at all: a link that launches the app opens straight where it points.
 In a browser (`pnpm dev`, or the host on its own) the same works as URLs on
 the app: `/?quickadd=1&text=<line>` and `/?search=<query>`.
 
+## Safety
+
+A silent add saves whatever the link says, and any web page can try to open
+a `taskbook://` link. The browser asks before it opens Taskbook; if you tick
+"Always allow" for a site, that site can add tasks without asking again. So:
+
+- Only "always allow" sites you trust, never one you just landed on.
+- Use links without `silent=1` in bookmarklets and on web pages: quick add
+  shows the line and nothing is saved until you press Enter.
+- Every silent add shows its "Added:" notification, so nothing is added
+  unseen.
+
 ## Try it
 
 ```bash

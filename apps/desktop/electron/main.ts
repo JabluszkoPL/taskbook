@@ -1230,6 +1230,8 @@ async function boot(): Promise<void> {
 
 if (!app.requestSingleInstanceLock()) {
   // Another Taskbook owns the data dir and the port: it shows itself instead.
+  // Known limit: a second copy LaunchServices starts for a taskbook:// link
+  // (`open -n`, a copy on a disk image) gets the link as open-url and loses it.
   app.quit();
 } else {
   // Opening Taskbook again shows the window; a background start (watchdog,

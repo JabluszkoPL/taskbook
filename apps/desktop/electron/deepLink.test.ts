@@ -74,6 +74,27 @@ describe("taskbook:// links", () => {
     ).toMatchObject({ kind: "add" });
   });
 
+  it("reads a 1000-character line however long its encoding", () => {
+    // Nine encoded characters each (%E4%BB%BB): the worst case.
+    const cjk = "\u4efb".repeat(QUICK_ADD_LINK_MAX);
+    const raw = `taskbook://add?silent=1&text=${encodeURIComponent(cjk)}`;
+    expect(raw.length).toBeGreaterThan(9000);
+    expect(link(raw)).toEqual({ kind: "add", text: cjk, silent: true });
+    const emoji = "\u{1F600}".repeat(QUICK_ADD_LINK_MAX / 2);
+    expect(
+      link(`taskbook://add?text=${encodeURIComponent(emoji)}`),
+    ).toMatchObject({ text: emoji });
+  });
+
+  it("names the add route of a link too long to read, so it can say so", () => {
+    expect(
+      parseDeepLink(`taskbook://add?silent=1&text=${"x".repeat(20000)}`),
+    ).toEqual({ kind: "ignore", route: "add", reason: "the link is too long" });
+    expect(
+      parseDeepLink(`taskbook://nope?x=${"x".repeat(20000)}`),
+    ).toMatchObject({ kind: "ignore", route: null });
+  });
+
   it("reads a task link", () => {
     expect(link(`taskbook://task/${ID}`)).toEqual({ kind: "task", taskId: ID });
     expect(link(`taskbook://task/${ID}/`)).toEqual({
@@ -128,7 +149,7 @@ describe("taskbook:// links", () => {
       kind: "ignore",
     });
     expect(
-      parseDeepLink(`taskbook://add?text=${"x".repeat(9000)}`),
+      parseDeepLink(`taskbook://today?x=${"x".repeat(17000)}`),
     ).toMatchObject({ kind: "ignore" });
   });
 
