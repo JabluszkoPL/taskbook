@@ -42,6 +42,8 @@ import type {
   PersonView,
   PostponeRequest,
   ProjectView,
+  QuickAddBatchRequest,
+  QuickAddBatchResponse,
   QuickAddRequest,
   QuickAddResponse,
   RestoreResponse,
@@ -215,6 +217,8 @@ export const api = {
   createTask: (req: CreateTaskRequest) => post<TaskView>("/api/tasks", req),
   quickAdd: (req: QuickAddRequest) =>
     post<QuickAddResponse>("/api/tasks/quick-add", req),
+  quickAddBatch: (req: QuickAddBatchRequest) =>
+    post<QuickAddBatchResponse>("/api/tasks/quick-add/batch", req),
   bulk: (req: BulkRequest) => {
     if (req.action === "status" && isClosed(req.status))
       markClosedHere(req.ids);

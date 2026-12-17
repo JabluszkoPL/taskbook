@@ -44,6 +44,7 @@ describe("catalogue", () => {
         "get_history",
         "list_notifications",
         "create_task",
+        "create_tasks",
         "update_task",
         "complete_task",
         "reopen_task",
@@ -287,6 +288,47 @@ describe("write tools", () => {
       /either title or line/,
     );
     expect(fails("create_task", { title: "a", stage: "Beta" })).toMatch(
+      /needs project/,
+    );
+  });
+
+  it("create_tasks from many quick-add lines, all or nothing", () => {
+    const alpha = store.createProject({ name: "Alpha", stages: ["Beta"] });
+    const res = run("create_tasks", {
+      lines: ["- Ping @jess tomorrow", "[x] Book room", "Pack #inbox"],
+      project: "Alpha",
+      stage: "Beta",
+    });
+    expect(res.count).toBe(3);
+    expect(res.created).toMatchObject([
+      {
+        title: "Ping @jess",
+        project: "Alpha",
+        stage: "Beta",
+        due: "2026-12-15",
+      },
+      { title: "Book room", project: "Alpha", status: "done" },
+      { title: "Pack", project: "Inbox" },
+    ]);
+    expect(actorOf(res.created[0].id)).toBe("mcp");
+
+    const text = run("create_tasks", {
+      text: "1. One\n2. Two every monday",
+      dry_run: true,
+    });
+    expect(text.preview).toMatchObject([
+      { line: "One", title: "One" },
+      { line: "Two every monday", title: "Two" },
+    ]);
+    expect(text.preview[1].parsed).toContain("repeat: Weekly on Mon");
+    // The dry run created nothing: only the open "Ping" is listed.
+    expect(store.listTasks({ projectId: alpha.id })).toHaveLength(1);
+
+    expect(fails("create_tasks", { lines: ["Fine", "#alpha"] })).toMatch(
+      /Line 2/,
+    );
+    expect(fails("create_tasks", {})).toMatch(/either lines or text/);
+    expect(fails("create_tasks", { lines: ["a"], stage: "Beta" })).toMatch(
       /needs project/,
     );
   });

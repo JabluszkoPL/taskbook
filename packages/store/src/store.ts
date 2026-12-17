@@ -29,6 +29,8 @@ import type {
   PersonView,
   PostponeRequest,
   ProjectView,
+  QuickAddBatchRequest,
+  QuickAddBatchResponse,
   QuickAddRequest,
   QuickAddResponse,
   SaveTemplateRequest,
@@ -53,6 +55,8 @@ import {
   undoPlan,
   parseGoogleDocMarkdown,
   parseQuickAdd,
+  readQuickAddLine,
+  QUICK_ADD_MAX_LINES,
   warsawParts,
   warsawToday,
   type Actor,
@@ -63,6 +67,8 @@ import {
   type Notification,
   type Person,
   type Project,
+  type QuickAddContext,
+  type QuickAddResult,
   type Settings,
   type Stage,
   type Task,
@@ -156,6 +162,40 @@ export interface StoreOptions {
 export type ChangeListener = (event: ChangeEvent) => void;
 
 class DryRunRollback extends Error {}
+
+/**
+ * The task a parsed quick-add line creates. The list's project and stage
+ * apply when the line names none; `extra` fields are added (a due date,
+ * time or repeat in them overrides the line's).
+ */
+function quickAddTask(
+  parsed: QuickAddResult,
+  req: { projectId?: ID; stageId?: ID | null; parentId?: ID | null },
+  extra: Omit<
+    CreateTaskRequest,
+    "title" | "projectId" | "stageId" | "parentId"
+  >,
+): CreateTaskRequest {
+  const projectId = parsed.projectId ?? req.projectId;
+  const stageId =
+    parsed.stageId ??
+    (parsed.projectId && parsed.projectId !== req.projectId
+      ? null
+      : req.stageId);
+  return {
+    ...extra,
+    title: parsed.title,
+    projectId,
+    stageId: stageId ?? null,
+    parentId: req.parentId ?? null,
+    dueDate: extra.dueDate !== undefined ? extra.dueDate : parsed.dueDate,
+    dueTime: extra.dueTime !== undefined ? extra.dueTime : parsed.dueTime,
+    recurrence:
+      extra.recurrence !== undefined ? extra.recurrence : parsed.recurrence,
+    handles: [...parsed.people.map((p) => p.handle), ...(extra.handles ?? [])],
+    attachments: [...parsed.attachments, ...(extra.attachments ?? [])],
+  };
+}
 
 export class Store {
   readonly db: SqliteDriver;
@@ -609,7 +649,73 @@ export class Store {
     ) {
       throw badRequest("Quick add needs a line.");
     }
-    const parsed = parseQuickAdd(req.line, {
+    const parsed = parseQuickAdd(req.line, this.quickAddContext(req.projectId));
+    if (req.dryRun) return { parsed };
+    if (!parsed.title)
+      throw badRequest("Nothing left for a title after reading the line.");
+    const task = this.createTask(quickAddTask(parsed, req, extra), actor);
+    return { parsed, task };
+  }
+
+  /**
+   * Many quick-add lines in one transaction (a pasted list): one task per
+   * non-empty line, its list marker stripped and a checked box read as done
+   * (core `quickAddLines.ts`); each gets its own history. All or nothing: a
+   * line with nothing left for a title creates no task at all. In a subtask
+   * batch (`parentId`) `#project` and `/stage` are not read.
+   */
+  quickAddBatch(
+    req: QuickAddBatchRequest,
+    actor: Actor = "user",
+  ): QuickAddBatchResponse {
+    if (
+      typeof req !== "object" ||
+      req === null ||
+      !Array.isArray(req.lines) ||
+      req.lines.some((l) => typeof l !== "string")
+    ) {
+      throw badRequest("Quick add needs lines (a list of strings).");
+    }
+    const lines = req.lines
+      .flatMap((l) => l.split(/\r\n|\r|\n/))
+      .map((l) => readQuickAddLine(l))
+      .filter((l) => l.text !== "");
+    if (lines.length === 0) throw badRequest("No lines to add.");
+    if (lines.length > QUICK_ADD_MAX_LINES)
+      throw badRequest(
+        `At most ${QUICK_ADD_MAX_LINES} tasks at once; this has ${lines.length} lines.`,
+      );
+    const subtask = Boolean(req.parentId);
+    const ctx = this.quickAddContext(req.projectId);
+    const items = lines.map((l) => ({
+      line: l.text,
+      done: l.done,
+      parsed: parseQuickAdd(
+        l.text,
+        subtask ? { ...ctx, projects: [], stages: [] } : ctx,
+      ),
+    }));
+    if (req.dryRun) return { items };
+    const untitled = items.findIndex((i) => !i.parsed.title);
+    if (untitled >= 0)
+      throw badRequest(
+        `Line ${untitled + 1} ("${items[untitled]!.line}") has nothing left for a title.`,
+      );
+    const ids = this.mutate(actor, (tx) =>
+      items.map(
+        (i) =>
+          createTask(
+            tx,
+            quickAddTask(i.parsed, req, i.done ? { status: "done" } : {}),
+          ).id,
+      ),
+    );
+    return { items, tasks: ids.map((id) => this.taskView(id)) };
+  }
+
+  /** What the quick-add parser needs, read from the database. */
+  private quickAddContext(defaultProjectId?: ID): QuickAddContext {
+    return {
       today: this.today(),
       projects: reads.allProjects(this.db),
       stages: this.db
@@ -618,38 +724,9 @@ export class Store {
         )
         .map((r) => ({ id: r.id, projectId: r.project_id, name: r.name })),
       people: reads.allPeople(this.db),
-      defaultProjectId: req.projectId ?? null,
+      defaultProjectId: defaultProjectId ?? null,
       nowTime: warsawParts(this.clock()).time,
-    });
-    if (req.dryRun) return { parsed };
-    if (!parsed.title)
-      throw badRequest("Nothing left for a title after reading the line.");
-    const projectId = parsed.projectId ?? req.projectId;
-    const stageId =
-      parsed.stageId ??
-      (parsed.projectId && parsed.projectId !== req.projectId
-        ? null
-        : req.stageId);
-    const task = this.createTask(
-      {
-        ...extra,
-        title: parsed.title,
-        projectId,
-        stageId: stageId ?? null,
-        parentId: req.parentId ?? null,
-        dueDate: extra.dueDate !== undefined ? extra.dueDate : parsed.dueDate,
-        dueTime: extra.dueTime !== undefined ? extra.dueTime : parsed.dueTime,
-        recurrence:
-          extra.recurrence !== undefined ? extra.recurrence : parsed.recurrence,
-        handles: [
-          ...parsed.people.map((p) => p.handle),
-          ...(extra.handles ?? []),
-        ],
-        attachments: [...parsed.attachments, ...(extra.attachments ?? [])],
-      },
-      actor,
-    );
-    return { parsed, task };
+    };
   }
 
   updateTask(

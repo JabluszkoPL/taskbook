@@ -22,6 +22,7 @@ import type {
   McpInfo,
   MoveTaskRequest,
   PostponeRequest,
+  QuickAddBatchRequest,
   QuickAddRequest,
   ReorderRequest,
   SaveTemplateRequest,
@@ -273,6 +274,11 @@ export function buildApi(deps: ApiDeps): Router {
   r.post("/api/tasks/quick-add", (c) => {
     const req = body<QuickAddRequest>(c);
     const res = store.quickAdd(req);
+    return req.dryRun ? res : created(res);
+  });
+  r.post("/api/tasks/quick-add/batch", (c) => {
+    const req = body<QuickAddBatchRequest>(c);
+    const res = store.quickAddBatch(req);
     return req.dryRun ? res : created(res);
   });
   r.post("/api/tasks/bulk", (c): BulkResponse => ({

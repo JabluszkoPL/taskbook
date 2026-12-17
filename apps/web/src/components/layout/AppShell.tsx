@@ -196,7 +196,7 @@ export function AppShell() {
             <code>@name</code> people · <code>#project</code> ·{" "}
             <code>/stage</code> · <code>tomorrow</code>, <code>fri</code>,{" "}
             <code>+3d</code>, <code>15.12</code> · <code>15:00</code> · paste
-            links
+            links, or a list for many tasks
           </>
         }
       >

@@ -1,4 +1,4 @@
-import { screen, waitFor } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import { renderApp } from "../../test/render";
 import { task } from "../../test/fixtures";
 
@@ -124,6 +124,134 @@ describe("quick add", () => {
         { projectId: "alpha" },
       ),
     );
+  });
+
+  it("turns a pasted list into one task per line", async () => {
+    const { user, server } = renderApp("/", {
+      "POST /api/tasks/quick-add/batch": () => ({
+        status: 201,
+        body: {
+          items: [],
+          tasks: [
+            task({ id: "b1", title: "Send deck to @jess" }),
+            task({ id: "b2", title: "Pack" }),
+          ],
+        },
+      }),
+    });
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await user.click(input);
+    await user.paste(
+      "- Send deck to @jess tomorrow\n- [x] Pay rent\n\n3. Pack #alpha /beta",
+    );
+
+    expect(document.querySelector(".quick-preview")).toBeNull();
+    const batch = document.querySelector(".quick-batch") as HTMLElement;
+    expect(batch).toHaveTextContent("3 tasks");
+    const rows = within(batch).getAllByRole("listitem");
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent("Send deck to @jess");
+    expect(rows[0]).toHaveTextContent("Tomorrow (2026-12-15)");
+    expect(rows[0]).toHaveTextContent("Jess");
+    expect(rows[1]).toHaveTextContent("Pay rent");
+    expect(rows[1]).toHaveTextContent("Done");
+    expect(rows[2]).toHaveTextContent("Pack");
+    expect(rows[2]).toHaveTextContent("Alpha Launch");
+    expect(rows[2]).toHaveTextContent("Beta");
+    // Outside a project, lines without #project go to the Inbox.
+    expect(
+      within(batch).getByRole("combobox", {
+        name: "Project for lines without #project",
+      }),
+    ).toHaveValue("");
+
+    await user.click(
+      within(batch).getByRole("button", { name: "Remove line 2 (Pay rent)" }),
+    );
+    expect(batch).toHaveTextContent("2 tasks");
+    expect(input).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/quick-add/batch")).toHaveLength(1),
+    );
+    expect(server.called("POST /api/tasks/quick-add/batch")[0]!.body).toEqual({
+      lines: ["- Send deck to @jess tomorrow", "3. Pack #alpha /beta"],
+      stageId: null,
+      parentId: null,
+    });
+    expect(server.called("POST /api/tasks/quick-add")).toHaveLength(0);
+    expect(await screen.findByText("Added 2 tasks")).toBeInTheDocument();
+    expect(input).toHaveValue("");
+  });
+
+  it("starts a list with Shift+Enter, for the page's project by default", async () => {
+    const { user, server } = renderApp("/projects/alpha", {
+      "POST /api/tasks/quick-add/batch": () => ({
+        status: 201,
+        body: {
+          items: [],
+          tasks: [
+            task({ id: "b1", title: "Book flights" }),
+            task({ id: "b2", title: "Pack bags" }),
+          ],
+        },
+      }),
+    });
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await user.type(input, "Book flights{Shift>}{Enter}{/Shift}Pack bags");
+    const batch = document.querySelector(".quick-batch") as HTMLElement;
+    expect(batch).toHaveTextContent("2 tasks");
+    const picker = within(batch).getByRole("combobox", {
+      name: "Project for lines without #project",
+    });
+    expect(picker).toHaveValue("alpha");
+    expect(
+      within(batch)
+        .getAllByRole("listitem")[1]!
+        .querySelector(".token-project.token-implied"),
+    ).toHaveTextContent("Alpha Launch");
+
+    await user.selectOptions(picker, "");
+    expect(batch.querySelector(".token-project")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Add 2 tasks" }));
+    await waitFor(() =>
+      expect(
+        server.called("POST /api/tasks/quick-add/batch")[0]?.body,
+      ).toMatchObject({ lines: ["Book flights", "Pack bags"] }),
+    );
+    expect(
+      server.called("POST /api/tasks/quick-add/batch")[0]!.body,
+    ).not.toHaveProperty("projectId");
+  });
+
+  it("keeps a single line as before, and refuses more than 100 lines", async () => {
+    const { user, server } = renderApp("/");
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await user.type(input, "- Call the bank");
+    expect(document.querySelector(".quick-batch")).toBeNull();
+    expect(document.querySelector(".quick-preview-title")).toHaveTextContent(
+      "- Call the bank",
+    );
+
+    await user.clear(input);
+    await user.paste(
+      Array.from({ length: 101 }, (_, i) => `Task ${i + 1}`).join("\n"),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "At most 100 tasks at once: this list has 101. Remove 1 line to add it.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Add 101 tasks" }),
+    ).toBeDisabled();
+    await user.keyboard("{Enter}");
+    expect(server.called("POST /api/tasks/quick-add/batch")).toHaveLength(0);
   });
 
   it("opens from anywhere with N", async () => {

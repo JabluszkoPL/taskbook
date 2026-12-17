@@ -355,6 +355,28 @@ const ENTRIES: ToolEntry[] = [
     (ctx, args) => write.createTask(ctx, args),
   ),
   writeTool(
+    "create_tasks",
+    "Create many tasks",
+    "Create up to 100 tasks at once, one per quick-add line (same syntax as create_task's line), in one transaction: all or nothing. List markers (- , * , 1. , [ ] ) are stripped and a checked box ([x]) makes the task done. project / stage apply to lines without #project. dry_run previews. Returns the created tasks.",
+    obj({
+      lines: list("Quick-add lines, one task each.", undefined, 100),
+      text: text(
+        "Multi-line text, one task per non-empty line. Give this or lines.",
+      ),
+      project: str(
+        "Project for lines without #project: id or exact name. Default the Inbox.",
+      ),
+      stage: STAGE,
+      parent: str(
+        "Make them subtasks of this task (id or exact title); #project and /stage are then not read.",
+      ),
+      dry_run: bool(
+        "Only show how each line is read; create nothing (default false).",
+      ),
+    }),
+    (ctx, args) => write.createTasks(ctx, args),
+  ),
+  writeTool(
     "update_task",
     "Update a task",
     "Change a task's title, notes, draft, status, who it waits on, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
@@ -765,4 +787,4 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
 - Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today).
-- create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields.`;
+- create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields; create_tasks takes many such lines at once (a list the user pasted).`;

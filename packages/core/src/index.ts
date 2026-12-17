@@ -20,6 +20,7 @@ export {
   type RepeatSpec,
 } from "./repeatText";
 export * from "./quickAdd";
+export * from "./quickAddLines";
 export * from "./templates";
 export * from "./history";
 export * from "./importer";

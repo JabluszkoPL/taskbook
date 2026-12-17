@@ -161,6 +161,38 @@ export interface QuickAddResponse {
   task?: TaskView;
 }
 
+/**
+ * Many quick-add lines at once (a pasted list): one task per non-empty
+ * line, list markers stripped and a checked box (`[x]`, `☑`) read as done
+ * (core `quickAddLines.ts`). At most `QUICK_ADD_MAX_LINES` (100) lines.
+ */
+export interface QuickAddBatchRequest {
+  lines: string[];
+  /** Project for lines without `#project` (default the Inbox). */
+  projectId?: ID;
+  /** Stage for lines without `#project` or `/stage`. */
+  stageId?: ID | null;
+  /** Makes them subtasks: `#project` and `/stage` are then not read. */
+  parentId?: ID | null;
+  /** Parse only, create nothing. */
+  dryRun?: boolean;
+}
+
+export interface QuickAddBatchItem {
+  /** The line without its list marker. */
+  line: string;
+  /** A checked box: the task is created done. */
+  done: boolean;
+  parsed: QuickAddResult;
+}
+
+export interface QuickAddBatchResponse {
+  /** One per non-empty line, in order. */
+  items: QuickAddBatchItem[];
+  /** Absent for a dry run; in line order. */
+  tasks?: TaskView[];
+}
+
 export type PostponeRequest = PostponeBy & {
   /** Saturday/Sunday results move to Monday. Default true. */
   weekendAware?: boolean;

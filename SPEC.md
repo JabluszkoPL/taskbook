@@ -212,6 +212,21 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   `repeat`) beats the line's.
   URLs -> attachments. Show a live preview of what was parsed before saving,
   the repeat in the same words as on task rows.
+  **Many lines at once** (core `quickAddLines.ts`): pasting several lines,
+  or Shift+Enter for a new line, makes a batch, one task per non-empty line,
+  each parsed on its own. A leading list marker is stripped (`- `, `* `,
+  `+ `, `• `, `1. `, `1) `, `[ ] `, `- [ ] `, `☐`); a checked box (`[x]`,
+  `- [x] `, `☑`, `☒`, `✅`, `✔`) creates the task done. A single line stays
+  as typed (its marker too). The preview turns into a list of rows (title
+  and chips, Done for a ticked line), each with a remove button, under a
+  header "7 tasks" and a "Project for lines without #project" picker that
+  defaults to the list's project (the project page quick add was opened on;
+  else the Inbox); the list's stage goes with that project only. Enter (or
+  "Add 7 tasks") creates them all in one request and one transaction, each
+  with its own history, then a toast "Added 7 tasks"; all or nothing, so a
+  line with nothing left for a title creates none. At most 100 lines: more
+  shows a message and adds nothing. Works in the dialog and in every list;
+  in a subtask list `#project` and `/stage` are not read.
 - **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
   then Today, then the next 7 days, then Waiting grouped by the person waited
   on, nobody named last; rows show "Waiting on Maya · 3d"; a waiting task
@@ -399,7 +414,7 @@ Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
-line), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
+line), `create_tasks` (up to 100 quick-add lines in one transaction), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
 `complete_task`, `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task`,
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,

@@ -1795,6 +1795,87 @@ describe("search and agenda", () => {
   });
 });
 
+describe("quick add batch", () => {
+  it("creates one task per line in one transaction, history for each", () => {
+    const p = store.createProject({ name: "Alpha", stages: ["Beta"] });
+    const q = store.createProject({ name: "Omega", stages: ["Gamma"] });
+    const before = historyCount();
+    const changes: ChangeEvent[] = [];
+    store.onChange((e) => changes.push(e));
+    const res = store.quickAddBatch({
+      lines: [
+        "- Send deck @zoe tomorrow",
+        "",
+        "2. [x] Pay rent",
+        "Pack #omega /gamma",
+        "Ping @zoe /beta every monday",
+      ],
+      projectId: p.id,
+      stageId: p.stages[0].id,
+    });
+    expect(changes).toHaveLength(1);
+    expect(historyCount() - before).toBeGreaterThanOrEqual(4);
+    expect(res.items.map((i) => i.line)).toEqual([
+      "Send deck @zoe tomorrow",
+      "Pay rent",
+      "Pack #omega /gamma",
+      "Ping @zoe /beta every monday",
+    ]);
+    expect(
+      res.tasks!.map((t) => [t.title, t.status, t.projectId, t.stageId]),
+    ).toEqual([
+      ["Send deck @zoe", "todo", p.id, p.stages[0].id],
+      ["Pay rent", "done", p.id, p.stages[0].id],
+      ["Pack", "todo", q.id, q.stages[0].id],
+      ["Ping @zoe", "todo", p.id, p.stages[0].id],
+    ]);
+    expect(res.tasks![3].recurrence).toEqual({
+      kind: "weekly",
+      weekdays: [1],
+    });
+    // A new handle on two lines makes one person.
+    expect(store.listPeople().filter((x) => x.handle === "zoe")).toHaveLength(
+      1,
+    );
+    expect(res.tasks![0].personIds).toEqual(res.tasks![3].personIds);
+  });
+
+  it("is all or nothing, previews on a dry run and caps the count", () => {
+    expect(
+      store.quickAddBatch({ lines: ["One", "Two"], dryRun: true }).tasks,
+    ).toBeUndefined();
+    expect(() =>
+      store.quickAddBatch({ lines: ["Good one", "#inbox tomorrow"] }),
+    ).toThrow(/Line 2 .*nothing left for a title/);
+    expect(store.listTasks()).toEqual([]);
+    expect(() => store.quickAddBatch({ lines: ["", " - "] })).toThrow(
+      /No lines/,
+    );
+    expect(() =>
+      store.quickAddBatch({
+        lines: Array.from({ length: 101 }, (_, i) => `Task ${i}`),
+      }),
+    ).toThrow(/At most 100/);
+    // A multi-line string inside the list is split too.
+    expect(
+      store.quickAddBatch({ lines: ["One\nTwo\r\nThree"] }).tasks,
+    ).toHaveLength(3);
+  });
+
+  it("makes subtasks without reading #project or /stage", () => {
+    const p = store.createProject({ name: "Alpha", stages: ["Beta"] });
+    const parent = store.createTask({ title: "Trip", projectId: p.id });
+    const res = store.quickAddBatch({
+      lines: ["Book #alpha", "Pack /beta"],
+      parentId: parent.id,
+    });
+    expect(res.tasks!.map((t) => [t.title, t.parentId])).toEqual([
+      ["Book #alpha", parent.id],
+      ["Pack /beta", parent.id],
+    ]);
+  });
+});
+
 describe("review fixes", () => {
   it("quick add dates a time alone today, or tomorrow once it has passed", () => {
     // Clock: 10:00 in Warsaw.

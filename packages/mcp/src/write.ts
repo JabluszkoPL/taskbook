@@ -173,6 +173,54 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
   return { created: summary(ctx, id), ...(parsed ? { parsed } : {}) };
 }
 
+export interface CreateTasksArgs {
+  lines?: string[];
+  text?: string;
+  project?: string;
+  stage?: string;
+  parent?: string;
+  dry_run?: boolean;
+}
+
+/**
+ * Many tasks from quick-add lines in one transaction (all or nothing): one
+ * per non-empty line, list markers (`- `, `1. `, `[ ] `) stripped and a
+ * checked box (`[x]`) read as done.
+ */
+export function createTasks(ctx: ToolContext, args: CreateTasksArgs) {
+  if (!args.lines === (args.text === undefined))
+    throw new ToolError("Give either lines or text, not both.");
+  const project = args.project
+    ? findProject(ctx.store, args.project)
+    : undefined;
+  if (args.stage && !project) throw new ToolError("stage needs project.");
+  const stage = project && args.stage ? findStage(project, args.stage) : null;
+  const parent = args.parent ? findTask(ctx.store, args.parent) : undefined;
+  const res = ctx.store.quickAddBatch(
+    {
+      lines: args.lines ?? [args.text!],
+      projectId: project?.id,
+      stageId: stage?.id ?? null,
+      parentId: parent?.id ?? null,
+      dryRun: args.dry_run ?? false,
+    },
+    ACTOR,
+  );
+  if (!res.tasks)
+    return {
+      preview: res.items.map((i) => ({
+        line: i.line,
+        title: i.parsed.title,
+        ...(i.done ? { done: true } : {}),
+        parsed: i.parsed.tokens.map((t) => `${t.kind}: ${t.label}`),
+      })),
+    };
+  return {
+    count: res.tasks.length,
+    created: res.tasks.map((t) => summary(ctx, t.id)),
+  };
+}
+
 export interface UpdateTaskArgs {
   task: string;
   in_project?: string;

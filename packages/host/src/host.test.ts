@@ -404,6 +404,55 @@ describe("REST API", () => {
     expect(agenda.data.waiting).toHaveLength(1);
   });
 
+  it("quick-adds a pasted list in one request", async () => {
+    await start();
+    const project = await api<ProjectView>("POST", "/api/projects", {
+      name: "Alpha",
+    });
+    const lines = [
+      "- Call vendor tomorrow",
+      "",
+      "* [x] Pay rent",
+      "Pack #alpha",
+    ];
+    const preview = await api<{
+      items: { line: string; done: boolean }[];
+      tasks?: unknown;
+    }>("POST", "/api/tasks/quick-add/batch", { lines, dryRun: true });
+    expect(preview.status).toBe(200);
+    expect(preview.data.tasks).toBeUndefined();
+    expect(preview.data.items.map((i) => [i.line, i.done])).toEqual([
+      ["Call vendor tomorrow", false],
+      ["Pay rent", true],
+      ["Pack #alpha", false],
+    ]);
+
+    const res = await api<{ tasks: TaskView[] }>(
+      "POST",
+      "/api/tasks/quick-add/batch",
+      { lines },
+    );
+    expect(res.status).toBe(201);
+    expect(
+      res.data.tasks.map((t) => [t.title, t.status, t.dueDate, t.projectId]),
+    ).toEqual([
+      ["Call vendor", "todo", "2026-12-15", expect.any(String)],
+      ["Pay rent", "done", "2026-12-14", expect.any(String)],
+      ["Pack", "todo", "2026-12-14", project.data.id],
+    ]);
+
+    const tooMany = await api<{ error: { message: string } }>(
+      "POST",
+      "/api/tasks/quick-add/batch",
+      { lines: Array.from({ length: 101 }, (_, i) => `Task ${i}`) },
+    );
+    expect(tooMany.status).toBe(400);
+    expect(tooMany.data.error.message).toMatch(/At most 100/);
+    expect(
+      (await api("POST", "/api/tasks/quick-add/batch", { lines: "x" })).status,
+    ).toBe(400);
+  });
+
   it("maps errors to status codes with a message", async () => {
     await start();
     const bad = await api<{ error: { code: string; message: string } }>(
