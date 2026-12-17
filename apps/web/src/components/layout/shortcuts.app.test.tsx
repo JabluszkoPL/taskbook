@@ -1,4 +1,6 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
+import { LEAVE_MS } from "../../lib/lingering";
+import { dispatchLiveEvent } from "../../lib/live";
 import { renderApp } from "../../test/render";
 import { detail, task, TODAY } from "../../test/fixtures";
 
@@ -101,6 +103,95 @@ describe("keyboard: moving between rows", () => {
     await ready();
     await user.keyboard("jj");
     (document.activeElement as HTMLElement).blur();
+    await user.keyboard("j");
+    expect(row("Meet art team")).toHaveFocus();
+  });
+});
+
+describe("keyboard: when the focused row leaves", () => {
+  beforeEach(() => {
+    // Timers fake too (setup.ts fakes only Date), still moving on their own
+    // so user-event works.
+    vi.useRealTimers();
+    vi.useFakeTimers({
+      now: new Date("2026-12-14T10:00:00Z"),
+      shouldAdvanceTime: true,
+      toFake: [
+        "Date",
+        "setTimeout",
+        "clearTimeout",
+        "setInterval",
+        "clearInterval",
+      ],
+    });
+  });
+
+  it("moves focus to the row now in its place after X and the countdown", async () => {
+    let done = false;
+    const { user } = renderApp("/", {
+      "GET /api/agenda": () => ({
+        today: TODAY,
+        overdue: [],
+        dueToday: done ? [NOW] : [OLD, NOW],
+        upcoming: [],
+        waiting: [],
+        days: 7,
+      }),
+      "POST /api/tasks/:id/complete": () => {
+        done = true;
+        return { ...OLD, status: "done" };
+      },
+    });
+    const first = await screen.findByRole("listitem", {
+      name: "Vendor env setup",
+    });
+    act(() => first.focus());
+    await user.keyboard("x");
+    await screen.findByRole("checkbox", { name: 'Reopen "Vendor env setup"' });
+    act(() => vi.advanceTimersByTime(5000 + LEAVE_MS));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("listitem", { name: "Vendor env setup" }),
+      ).toBeNull(),
+    );
+    expect(row("Meet art team")).toHaveFocus();
+  });
+
+  it("does not take focus back after the user moved on", async () => {
+    let moved = false;
+    const LATER = { ...NOW, dueDate: "2026-12-15" };
+    const { user } = renderApp("/", {
+      "GET /api/agenda": () => ({
+        today: TODAY,
+        overdue: [],
+        dueToday: moved ? [] : [NOW],
+        upcoming: moved ? [{ date: "2026-12-15", tasks: [LATER] }] : [],
+        waiting: [],
+        days: 7,
+      }),
+    });
+    const before = await screen.findByRole("listitem", {
+      name: "Meet art team",
+    });
+    act(() => before.focus());
+    act(() => before.blur());
+    expect(document.activeElement).toBe(document.body);
+    // An AI assistant moves it; the live change redraws it in another group.
+    moved = true;
+    act(() =>
+      dispatchLiveEvent({
+        type: "change",
+        actor: "mcp",
+        entities: ["tasks"],
+        taskIds: ["t-now"],
+        projectIds: [],
+        at: "",
+      }),
+    );
+    const next7 = await screen.findByRole("region", { name: "Next 7 days" });
+    await within(next7).findByRole("listitem", { name: "Meet art team" });
+    expect(document.activeElement).toBe(document.body);
+    // J still starts from it.
     await user.keyboard("j");
     expect(row("Meet art team")).toHaveFocus();
   });
@@ -302,7 +393,7 @@ describe("keyboard: the cheat sheet", () => {
     for (const name of ["General", "Task lists", "Go to"])
       expect(within(sheet).getByRole("heading", { name })).toBeInTheDocument();
     expect(
-      within(sheet).getByText("Snooze to the next working day"),
+      within(sheet).getByText("Snooze a day (skips weekends)"),
     ).toBeInTheDocument();
     // Shortcuts stand aside while it is open.
     await user.keyboard("gu");

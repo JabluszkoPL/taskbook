@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ProjectView, TaskView } from "@taskbook/contracts";
 import { isClosed, type ID, type TaskStatus } from "@taskbook/core";
 import {
@@ -238,9 +238,11 @@ function BoardCard({
   const { openTask } = useTaskPanel();
   const selection = useSelection();
   const closed = isClosed(task.status);
-  const roving = useRovingRow(task.id);
+  const cardRef = useRef<HTMLLIElement>(null);
+  const roving = useRovingRow(task.id, cardRef);
   return (
     <li
+      ref={cardRef}
       className={
         "board-card" +
         (closed ? " closed" : "") +
@@ -275,8 +277,12 @@ function BoardCard({
         openTask(task.id);
       }}
       onKeyDown={(e) => {
-        if (e.target === e.currentTarget && e.key === "Enter")
-          openTask(task.id);
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter") openTask(task.id);
+        else if (e.key === " ") {
+          e.preventDefault();
+          selection.toggle(task.id);
+        }
       }}
     >
       <div className="board-card-top">

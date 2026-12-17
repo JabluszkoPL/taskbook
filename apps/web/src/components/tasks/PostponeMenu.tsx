@@ -15,6 +15,7 @@ export function postponeChoices(
     { label: "Today", by: { to: today } },
     { label: "+1 day", by: { days: 1 } },
     { label: "+1 week", by: { weeks: 1 } },
+    { label: "Next Monday", by: { nextMonday: true } },
   ];
 }
 
@@ -42,11 +43,6 @@ export function PostponeMenu({
             label: c.label,
             onSelect: () => void actions.postpone(task.id, c.by),
           })),
-          {
-            label: "Next Monday",
-            onSelect: () =>
-              void actions.postpone(task.id, { nextMonday: true }),
-          },
           {
             label: "Pick date…",
             icon: "calendar" as const,

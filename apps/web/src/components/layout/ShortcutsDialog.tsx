@@ -16,7 +16,7 @@ export function ShortcutsDialog({
       onClose={onClose}
       title="Keyboard shortcuts"
       className="shortcuts-modal"
-      subtitle="Task list keys act on the focused row. None of them fire while you type."
+      subtitle="Task list keys act on the focused row. Most keys stand aside while you type."
     >
       <div className="shortcuts-groups">
         {SHORTCUT_GROUPS.map((group) => (

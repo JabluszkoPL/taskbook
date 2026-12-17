@@ -95,7 +95,7 @@ export function TaskRow({
   const linger = useLingeringEntry(task.id);
   const phase = linger?.phase;
   const rowRef = useRef<HTMLLIElement>(null);
-  const roving = useRovingRow(task.id);
+  const roving = useRovingRow(task.id, rowRef);
   // Collapsing animates from the row's measured height down to nothing.
   const [collapseFrom, setCollapseFrom] = useState<number | null>(null);
   useLayoutEffect(() => {

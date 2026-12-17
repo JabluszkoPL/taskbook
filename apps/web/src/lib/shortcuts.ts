@@ -129,14 +129,14 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: "snooze",
     keys: ["s"],
-    label: "Snooze to the next working day",
+    label: "Snooze a day (skips weekends)",
     group: "Task lists",
     scope: "row",
   },
   {
     id: "postponeMenu",
     keys: ["Shift+s"],
-    label: "Postpone to…",
+    label: "Postpone to… (list rows)",
     group: "Task lists",
     scope: "row",
   },
@@ -151,7 +151,7 @@ export const SHORTCUTS: readonly Shortcut[] = [
   {
     id: "rename",
     keys: ["F2"],
-    label: "Rename",
+    label: "Rename (list rows)",
     group: "Task lists",
     scope: "row",
     local: true,
@@ -220,9 +220,16 @@ function parseChord(chord: string): string {
 
 /** The chord a key press makes, spelled as `parseChord` spells it. */
 export function eventChord(
-  e: Pick<KeyboardEvent, "key" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey">,
+  e: Pick<
+    KeyboardEvent,
+    "key" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey"
+  > &
+    Partial<Pick<KeyboardEvent, "code">>,
 ): string {
   let key = e.key === " " ? "Space" : e.key;
+  // A letter on a non-Latin layout (Cyrillic, Greek): read the key's place.
+  const latin = /^Key([A-Z])$/.exec(e.code ?? "");
+  if (key.length === 1 && key.charCodeAt(0) > 0x7f && latin) key = latin[1]!;
   if (key.length === 1) key = key.toLowerCase();
   const mods = new Set<string>();
   if (e.metaKey || e.ctrlKey) mods.add("Mod");

@@ -63,10 +63,10 @@ pnpm build:web
   (drag to re-date), History, Settings (stages, links, templates, archive).
 - **Keyboard**: `?` lists every shortcut. `N` new, `Cmd+K` or `/` palette,
   `J` / `K` or arrows move between rows, `Enter` open, `X` done, `T` due
-  today, `S` snooze a working day, `Shift+S` postpone menu, `G` then `T` /
-  `U` / `A` / `P` / `H` go to a view, `Space` / `Cmd`-click / `Shift`-click
-  select for bulk actions, `F2` rename, `Esc` clears the selection, then
-  closes the panel.
+  today, `S` snooze a day (skips weekends), `Shift+S` postpone menu, `G`
+  then `T` / `U` / `A` / `P` / `H` go to a view, `Space` / `Cmd`-click /
+  `Shift`-click select for bulk actions, `F2` rename, `Esc` clears the
+  selection, then closes the panel.
 
 ## Mac app
 

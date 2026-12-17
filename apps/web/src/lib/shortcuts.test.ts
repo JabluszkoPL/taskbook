@@ -22,6 +22,13 @@ const press = (
     ...mods,
   });
 
+const plain = {
+  shiftKey: false,
+  metaKey: false,
+  ctrlKey: false,
+  altKey: false,
+};
+
 const idOf = (chord: string, pending: string[] = []) => {
   const m = matchShortcut(chord, pending);
   return m.kind === "match" ? m.shortcut.id : m.kind;
@@ -36,6 +43,15 @@ describe("shortcut matching", () => {
     expect(press("k", { metaKey: true })).toBe("Mod+k");
     expect(press("k", { ctrlKey: true })).toBe("Mod+k");
     expect(press(" ")).toBe("Space");
+  });
+
+  it("reads letters by their place on a non-Latin layout", () => {
+    expect(eventChord({ ...plain, key: "о", code: "KeyJ" })).toBe("j");
+    expect(
+      eventChord({ ...plain, key: "Ы", code: "KeyS", shiftKey: true }),
+    ).toBe("Shift+s");
+    // A Latin key keeps its own letter (Dvorak and friends).
+    expect(eventChord({ ...plain, key: "x", code: "KeyB" })).toBe("x");
   });
 
   it("matches a symbol by its character, whatever Shift it took", () => {

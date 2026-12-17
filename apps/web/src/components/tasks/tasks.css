@@ -176,6 +176,15 @@
 .task-row:hover {
   background: var(--hover);
 }
+/* J/K scroll a row into view clear of the Mac app's title bar and, while
+   rows are selected, the bulk bar at the bottom (lib/rowFocus.ts). */
+[data-task-row] {
+  scroll-margin-top: calc(var(--titlebar-h) + var(--space-2));
+  scroll-margin-bottom: var(--space-2);
+}
+body:has(.bulk-bar) [data-task-row] {
+  scroll-margin-bottom: calc(22px + 52px + var(--space-2));
+}
 .task-row:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;

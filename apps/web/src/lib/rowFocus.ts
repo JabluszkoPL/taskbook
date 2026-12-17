@@ -2,12 +2,18 @@
  * Keyboard focus across task rows and board cards (`[data-task-row]`):
  * J/K and the arrow keys move it, across every list and group on the page.
  *
- * Roving tabindex: once a row has had focus it is the list's one Tab stop
- * (the others take -1), so Tab leaves the lists and Shift+Tab comes back to
- * the same row. Before that, or once that row is gone, every row is a Tab
- * stop as before.
+ * Roving tabindex: once a row has had focus, the rows themselves take one
+ * Tab stop, that row (the others take -1; their buttons stay reachable), so
+ * Tab leaves the lists and Shift+Tab comes back to the same row. Before
+ * that, or once that row is gone, every row is a Tab stop as before.
  */
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
+  type RefObject,
+} from "react";
 
 let current: string | null = null;
 const listeners = new Set<() => void>();
@@ -23,40 +29,65 @@ function subscribe(l: () => void): () => void {
   return () => listeners.delete(l);
 }
 
-/** The row that last had focus, if it is still on the page. */
-export function currentRowId(): string | null {
-  return current;
-}
-
-/** For tests: forget the current row. */
-export function resetRowFocus(): void {
-  setCurrent(null);
-}
+/**
+ * The current row as it left the page, noted while its node was still
+ * there: where it stood, whether focus was in it, and on which page.
+ */
+let leaving: {
+  id: string;
+  index: number;
+  hadFocus: boolean;
+  path: string;
+} | null = null;
 
 /**
- * The current row left the page. A change can redraw a task in another
- * group (S moves it from Today to a later day): focus follows it there if
- * focus was lost with the old row. Otherwise the current row is forgotten.
- * Runs as the old row's effect cleanup, after React has updated the page,
- * so the redrawn row is already there.
+ * The current row left the page. If focus went with it (not when the user
+ * had already moved on), focus goes to the same task redrawn in another
+ * group (S moves it from Today to a later day), else to the row now in its
+ * place (the next one, or the last), so J/K carry on from there. Runs as the
+ * old row's passive cleanup, after React has updated the page; never across
+ * a change of page.
  */
 function followRow(id: string): void {
+  const left = leaving?.id === id ? leaving : null;
+  leaving = null;
   setCurrent(null);
-  const lost =
-    !document.activeElement || document.activeElement === document.body;
-  const row = rows().find((r) => r.dataset.taskId === id);
+  if (!left?.hadFocus || left.path !== location.pathname) return;
+  const active = document.activeElement;
+  if (active && active !== document.body) return;
+  const all = rows();
+  const row =
+    all.find((r) => r.dataset.taskId === id) ??
+    all[Math.min(left.index, all.length - 1)];
   // Focusing it makes it the current row again.
-  if (lost && row) focusRow(row);
+  if (row) focusRow(row);
 }
 
-/** Tab stop and focus tracking for one row. */
-export function useRovingRow(id: string): {
+/** Tab stop and focus tracking for one row (`ref` is the row's node). */
+export function useRovingRow(
+  id: string,
+  ref: RefObject<HTMLElement>,
+): {
   tabIndex: 0 | -1;
   onFocus: () => void;
 } {
   // Each row re-renders only when its own answer changes.
   const tabIndex = useSyncExternalStore(subscribe, () =>
     current === null || current === id ? 0 : -1,
+  );
+  // Layout cleanups run before React removes the node: note it then.
+  useLayoutEffect(
+    () => () => {
+      const el = ref.current;
+      if (current !== id || !el?.isConnected) return;
+      leaving = {
+        id,
+        index: rows().indexOf(el),
+        hadFocus: el.contains(document.activeElement),
+        path: location.pathname,
+      };
+    },
+    [id, ref],
   );
   useEffect(
     () => () => {
