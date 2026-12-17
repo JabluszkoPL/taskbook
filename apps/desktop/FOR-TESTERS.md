@@ -5,7 +5,9 @@ you allow it by hand, once. After that it opens like any other app.
 
 ## Install
 
-1. Open **Taskbook-…-universal.dmg** and drag **Taskbook** into
+1. Download the .dmg for your Mac's chip (Apple menu -> **About This Mac**
+   shows it): **Taskbook-…-arm64.dmg** for Apple Silicon (M1 and later),
+   **Taskbook-…-x64.dmg** for Intel. Open it and drag **Taskbook** into
    **Applications**. Run it from Applications, not from the mounted .dmg
    (open at login and notifications need a stable location).
 2. Double-click Taskbook. macOS refuses to open it - that is expected.
@@ -21,7 +23,8 @@ xattr -dr com.apple.quarantine /Applications/Taskbook.app
 
 ## What to expect
 
-- Works on Apple Silicon and Intel Macs (one universal app).
+- Works on Apple Silicon and Intel Macs, one build for each. Updates fetch
+  the one for your Mac.
 - Runs **entirely on your Mac**: no account, nothing uploaded. Your data is in
   `~/Library/Application Support/Taskbook/taskbook.sqlite`, daily JSON
   snapshots in `backups/` next to it.

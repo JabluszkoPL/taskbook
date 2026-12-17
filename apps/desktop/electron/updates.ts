@@ -166,8 +166,8 @@ export interface LatestRelease {
   /** The release's page on github.com (notes, every asset). */
   pageUrl: string;
   /**
-   * What "Download" opens: the .dmg, else the Mac .zip, else the release
-   * page when the release has no Mac build attached.
+   * What "Download" opens: the .dmg for this Mac's chip, else the Mac .zip,
+   * else the release page when the release has no Mac build attached.
    */
   downloadUrl: string;
   /** Name of the file `downloadUrl` fetches; null when it is the page. */
@@ -185,10 +185,36 @@ export interface ReleaseArchive {
   sha256: string | null;
 }
 
+/** The chips a release builds for, as `process.arch` names them. */
+export type MacArch = "arm64" | "x64";
+
+/**
+ * The chip whose build this Mac should install. An Intel build running under
+ * Rosetta on Apple Silicon moves to the arm64 build; an unknown chip gets
+ * universal files only.
+ */
+export function macArch(
+  processArch: string,
+  translated: boolean,
+): MacArch | undefined {
+  if (translated || processArch === "arm64") return "arm64";
+  if (processArch === "x64") return "x64";
+  return undefined;
+}
+
+/** Files built for one chip end in `-arm64.<ext>` or `-x64.<ext>`. */
+const CHIP_FILE = /-(arm64|x64)\.(dmg|zip)$/i;
+
 /**
  * Read GitHub's `releases/latest` response. That endpoint never returns
  * drafts or prereleases; they are rejected here too in case a caller passes
  * an entry from the full list.
+ *
+ * Releases from v0.1.20 have one build per chip (`Taskbook-<v>-arm64.zip`,
+ * `-x64.zip`, and a .dmg of each); older ones one universal build
+ * (`-universal-mac.zip`, `-universal.dmg`). This takes the files for `arch`,
+ * else the universal ones, and never another chip's. With no `arch` only
+ * universal files count.
  *
  * Links are only accepted when they point into this repository's own pages
  * and release downloads, so a response that named another host is never
@@ -198,6 +224,7 @@ export function parseLatestRelease(
   body: unknown,
   repoSlug: string,
   feed: UpdateFeed = GITHUB_FEED,
+  arch?: MacArch,
 ): LatestRelease | null {
   if (typeof body !== "object" || body === null) return null;
   const r = body as Record<string, unknown>;
@@ -240,8 +267,16 @@ export function parseLatestRelease(
   const pageUrl = htmlUrl.startsWith(repoPrefix)
     ? htmlUrl
     : releasesPageUrl(repoSlug, feed);
-  const zip = assets.find((a) => /-mac\.zip$/i.test(a.name)) ?? null;
-  const build = assets.find((a) => /\.dmg$/i.test(a.name)) ?? zip;
+  const chip = (ext: "dmg" | "zip") =>
+    arch
+      ? assets.find((a) => a.name.toLowerCase().endsWith(`-${arch}.${ext}`))
+      : undefined;
+  const zip =
+    chip("zip") ?? assets.find((a) => /-mac\.zip$/i.test(a.name)) ?? null;
+  const build =
+    chip("dmg") ??
+    assets.find((a) => /\.dmg$/i.test(a.name) && !CHIP_FILE.test(a.name)) ??
+    zip;
   return {
     version,
     tag,
@@ -334,6 +369,8 @@ type Fetch = (
 export async function checkForUpdate(input: {
   repo: string;
   currentVersion: string;
+  /** This Mac's chip: picks the release's files built for it. */
+  arch?: MacArch;
   fetch: Fetch;
   feed?: UpdateFeed;
   now?: () => Date;
@@ -387,7 +424,7 @@ export async function checkForUpdate(input: {
   } catch {
     body = null;
   }
-  const latest = parseLatestRelease(body, input.repo, feed);
+  const latest = parseLatestRelease(body, input.repo, feed, input.arch);
   if (!latest) {
     return done({
       status: "error",
@@ -433,8 +470,9 @@ export function installPlan(input: {
   latest: LatestRelease | null;
   writable: (bundlePath: string) => boolean;
 }): InstallPlan {
-  const browser = (reason: Extract<InstallPlan, { kind: "browser" }>["reason"]) =>
-    ({ kind: "browser", reason }) as const;
+  const browser = (
+    reason: Extract<InstallPlan, { kind: "browser" }>["reason"],
+  ) => ({ kind: "browser", reason }) as const;
   if (input.platform !== "darwin") return browser("not-mac");
   if (!input.packaged) return browser("not-packaged");
   if (!input.latest?.install) return browser("no-archive");

@@ -101,6 +101,8 @@ jobs:
             --target "$GITHUB_SHA" \
             --title "Taskbook v$VERSION" \
             --generate-notes \
-            "Taskbook-$VERSION-universal.dmg" \
-            "Taskbook-$VERSION-universal-mac.zip" \
+            "Taskbook-$VERSION-arm64.dmg" \
+            "Taskbook-$VERSION-arm64.zip" \
+            "Taskbook-$VERSION-x64.dmg" \
+            "Taskbook-$VERSION-x64.zip" \
             FOR-TESTERS.md

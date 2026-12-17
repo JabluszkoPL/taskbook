@@ -17,8 +17,19 @@ That push changes `package.json` on `main`, which runs
    already exists, so other edits to `package.json` release nothing.
 2. **check** (Mikrus): typecheck, lint, format check, tests, web build.
 3. **mac** (GitHub's macOS runner): `pnpm build:mac` and
-   `gh release create v<version>` with the universal `.dmg`, the `-mac.zip`
-   and `FOR-TESTERS.md`. The release creates the tag.
+   `gh release create v<version>` with a `.dmg` and a `.zip` for each chip
+   (`Taskbook-<v>-arm64.*` for Apple Silicon, `Taskbook-<v>-x64.*` for
+   Intel) and `FOR-TESTERS.md`. The release creates the tag.
+
+Up to v0.1.19 the app was one universal build (`-universal.dmg`,
+`-universal-mac.zip`), which carries Electron twice: about 200 MB to download
+against about 100 MB for one chip. v0.1.20 also carries a universal
+`-mac.zip`, built with
+`pnpm --filter @taskbook/desktop exec electron-builder --mac zip --universal
+--config electron-builder.yml -c.mac.artifactName='${productName}-${version}-universal-mac.${ext}'
+-c.extraMetadata.version=0.1.20`, because apps up to v0.1.19 install only a
+`-mac.zip`. An older app that finds a later release without one opens the
+release page instead of updating itself.
 
 A failed run can be re-run from the Actions tab, or started by hand with
 **Run workflow** (`workflow_dispatch`); it releases whatever version `main`
@@ -26,9 +37,8 @@ has, if that tag does not exist yet. Edit the generated notes on GitHub
 afterwards if you want.
 
 Nothing is built on a developer's Mac. Packaging needs macOS (`hdiutil` for the
-disk image, `lipo` for the universal binary, `codesign` for the ad-hoc
-signature), so that one job runs on GitHub's hosted macOS runner, as Planner's
-does.
+disk image, `codesign` for the ad-hoc signature), so that one job runs on
+GitHub's hosted macOS runner, as Planner's does.
 
 ## How the Mac app updates itself
 
@@ -40,8 +50,10 @@ fork that changes the field updates from its own releases.
 The app checks on its own (30 s after launch, then every six hours);
 Settings > About's **Check for updates** and the menus' **Check for
 Updates…** ask right away. A click on the sidebar's update button (or the
-update line in the menus, or **Update now** in Settings > About) downloads the release's `Taskbook-<v>-universal-mac.zip` (so every release
-needs it, with that name), checks its size and GitHub's sha256 digest, unpacks
+update line in the menus, or **Update now** in Settings > About) downloads the
+release's `.zip` for this Mac's chip, `Taskbook-<v>-arm64.zip` or
+`Taskbook-<v>-x64.zip` (so every release needs both, with those names; an
+Intel build under Rosetta moves to arm64), checks its size and GitHub's sha256 digest, unpacks
 it with `ditto` and checks the bundle's version and ad-hoc signature. The
 button then shows a restart icon and asks to restart; on yes the app quits and
 a detached `sh` script (`SWAP_SCRIPT`) waits for the old process to end, swaps

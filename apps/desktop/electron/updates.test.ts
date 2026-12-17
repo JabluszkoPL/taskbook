@@ -18,6 +18,7 @@ import {
   downloadProgress,
   githubRepoSlug,
   initialUpdateState,
+  macArch,
   installPlan,
   isNewerVersion,
   parseLatestRelease,
@@ -131,6 +132,45 @@ describe("latest release", () => {
     expect(bare?.install).toMatchObject({ size: null, sha256: null });
   });
 
+  it("takes the files built for this Mac's chip, never another chip's", () => {
+    const file = (name: string) => ({
+      name,
+      browser_download_url: `${DL}/${name}`,
+    });
+    const split = release({
+      assets: [
+        file("Taskbook-0.2.0-arm64.dmg"),
+        file("Taskbook-0.2.0-arm64.zip"),
+        file("Taskbook-0.2.0-x64.dmg"),
+        file("Taskbook-0.2.0-x64.zip"),
+      ],
+    });
+    const arm = parseLatestRelease(split, REPO, undefined, "arm64");
+    expect(arm?.downloadName).toBe("Taskbook-0.2.0-arm64.dmg");
+    expect(arm?.install?.name).toBe("Taskbook-0.2.0-arm64.zip");
+    const intel = parseLatestRelease(split, REPO, undefined, "x64");
+    expect(intel?.downloadName).toBe("Taskbook-0.2.0-x64.dmg");
+    expect(intel?.install?.name).toBe("Taskbook-0.2.0-x64.zip");
+
+    // An unknown chip installs nothing built for one: the page instead.
+    const unknown = parseLatestRelease(split, REPO);
+    expect(unknown?.install).toBeNull();
+    expect(unknown?.downloadUrl).toBe(unknown?.pageUrl);
+
+    // Releases before the split: the universal files, whatever the chip.
+    const old = parseLatestRelease(release(), REPO, undefined, "x64");
+    expect(old?.downloadName).toBe("Taskbook-0.2.0-universal.dmg");
+    expect(old?.install?.name).toBe("Taskbook-0.2.0-universal-mac.zip");
+  });
+
+  it("knows which chip's build this Mac takes", () => {
+    expect(macArch("arm64", false)).toBe("arm64");
+    expect(macArch("x64", false)).toBe("x64");
+    // The Intel build under Rosetta moves to the Apple Silicon one.
+    expect(macArch("x64", true)).toBe("arm64");
+    expect(macArch("ia32", false)).toBeUndefined();
+  });
+
   it("falls back to the Mac zip, then to the release page", () => {
     const zipOnly = release({
       assets: [release().assets[0]],
@@ -203,6 +243,25 @@ describe("checkForUpdate", () => {
       status,
       json: async () => body,
     }));
+
+  it("passes this Mac's chip on to pick the release's files", async () => {
+    const state = await checkForUpdate({
+      repo: REPO,
+      currentVersion: "0.1.0",
+      arch: "x64",
+      fetch: answer(
+        200,
+        release({
+          assets: ["arm64", "x64"].map((chip) => ({
+            name: `Taskbook-0.2.0-${chip}.zip`,
+            browser_download_url: `${DL}/Taskbook-0.2.0-${chip}.zip`,
+          })),
+        }),
+      ),
+      now,
+    });
+    expect(state.latest?.install?.name).toBe("Taskbook-0.2.0-x64.zip");
+  });
 
   it("asks the repository's latest release", async () => {
     const fetch = answer(200, release());
@@ -343,9 +402,9 @@ describe("menus, notifications and dialogs", () => {
     });
     expect(updateView(available)).toMatchObject({ install: false });
     // A re-check, or a failed one, keeps offering the release found before.
-    expect(updateView({ ...available, status: "checking" }, true)).toMatchObject(
-      { kind: "available" },
-    );
+    expect(
+      updateView({ ...available, status: "checking" }, true),
+    ).toMatchObject({ kind: "available" });
     expect(updateView({ ...available, status: "error" }, true)).toMatchObject({
       kind: "available",
     });
@@ -430,7 +489,9 @@ describe("update feed", () => {
     expect(updateFeed("file:///tmp/x")).toMatchObject({
       web: "https://github.com",
     });
-    expect(updateFeed("not a url")).toMatchObject({ web: "https://github.com" });
+    expect(updateFeed("not a url")).toMatchObject({
+      web: "https://github.com",
+    });
   });
 
   it("reads releases and downloads from the fake feed only", async () => {
@@ -508,7 +569,9 @@ describe("installing in place", () => {
     ).toBe("no-archive");
     expect(reason({ execPath: "/usr/bin/electron" })).toBe("no-bundle");
     expect(
-      reason({ execPath: "/Volumes/Taskbook/Taskbook.app/Contents/MacOS/Taskbook" }),
+      reason({
+        execPath: "/Volumes/Taskbook/Taskbook.app/Contents/MacOS/Taskbook",
+      }),
     ).toBe("disk-image");
     expect(
       reason({
@@ -613,8 +676,21 @@ describe("SWAP_SCRIPT", () => {
       new Promise<number | null>((resolve) => {
         spawn(
           "/bin/sh",
-          ["-c", SWAP_SCRIPT, "swap", "999999", target, staged, work, "1", ...extra],
-          { stdio: "ignore", env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` } },
+          [
+            "-c",
+            SWAP_SCRIPT,
+            "swap",
+            "999999",
+            target,
+            staged,
+            work,
+            "1",
+            ...extra,
+          ],
+          {
+            stdio: "ignore",
+            env: { ...process.env, PATH: `${bin}:/usr/bin:/bin` },
+          },
         ).on("exit", resolve);
       });
     expect(await run(["-g", target, "--args", "--hidden"])).toBe(0);

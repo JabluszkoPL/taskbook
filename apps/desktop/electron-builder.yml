@@ -25,12 +25,18 @@ mac:
   # No LSUIElement: the Dock icon comes and goes with the window at run time
   # (main.ts syncDock), so a normal launch still looks like a normal app.
 
-  # One universal binary (Apple Silicon and Intel), as Planner.
+  # One app per chip, not a universal one: a universal bundle carries
+  # Electron twice (~200 MB to download instead of ~100 MB). The updater
+  # (electron/updates.ts) fetches the zip named for its own chip.
   target:
     - target: dmg
-      arch: [universal]
+      arch: [arm64, x64]
     - target: zip
-      arch: [universal]
+      arch: [arm64, x64]
+  # Taskbook-<v>-arm64.dmg / .zip and Taskbook-<v>-x64.dmg / .zip. No "-mac"
+  # before ".zip": apps up to v0.1.19 install the first "-mac.zip" they find,
+  # so a chip-specific zip must never match that.
+  artifactName: ${productName}-${version}-${arch}.${ext}
 
   # No certificate: afterPack.mjs applies an ad-hoc signature instead. Proper
   # distribution needs a Developer ID Application certificate plus

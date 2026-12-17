@@ -70,7 +70,8 @@ pnpm build:web
 ```bash
 pnpm dev:desktop     # Electron against the dev servers (data in ./.dev-data)
 pnpm build:mac       # builds apps/web (if present), then the unsigned app:
-                     # apps/desktop/release/Taskbook-<version>-universal.dmg
+                     # apps/desktop/release/Taskbook-<version>-arm64.dmg
+                     # and -x64.dmg (Apple Silicon, Intel), with a .zip each
 ```
 
 The app runs the host in its main process on `127.0.0.1:5291` with data in

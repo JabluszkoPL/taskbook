@@ -100,6 +100,7 @@ import {
   githubRepoSlug,
   initialUpdateState,
   installPlan,
+  macArch,
   releasesPageUrl,
   shouldNotify,
   SWAP_SCRIPT,
@@ -129,6 +130,7 @@ const UPDATE_REPO = githubRepoSlug(
   process.env.TASKBOOK_UPDATE_REPO || __TASKBOOK_REPOSITORY__,
 );
 const UPDATE_FEED = updateFeed(process.env.TASKBOOK_UPDATE_FEED);
+const UPDATE_ARCH = macArch(process.arch, app.runningUnderARM64Translation);
 
 const DEV = !app.isPackaged;
 const DEV_URL = process.env.TASKBOOK_DEV_URL || null;
@@ -586,6 +588,7 @@ function checkUpdates(): Promise<UpdateState> {
   updateRun = checkForUpdate({
     repo: UPDATE_REPO,
     currentVersion: VERSION,
+    arch: UPDATE_ARCH,
     feed: UPDATE_FEED,
     // Electron's net follows the system proxy settings.
     fetch: (url, init) => net.fetch(url, init),
