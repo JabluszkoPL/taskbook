@@ -116,7 +116,7 @@ export function RecurrenceField({
         <option value="monthly_weekday">Monthly on a weekday…</option>
         <option value="monthly_last_day">Monthly on the last day</option>
         <option value="every_n_days">Every N days</option>
-        <option value="after_done">Some time after done…</option>
+        <option value="after_done">After done…</option>
       </select>
       {value?.kind === "weekly" && (
         <div className="weekday-toggles" role="group" aria-label="Weekdays">

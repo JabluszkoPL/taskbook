@@ -142,12 +142,28 @@ const PL_ON_LAST = `\\s+(?<last>ostatniego\\s+dnia|w\\s+ostatni\\s+dzien|w\\s+os
 const PL_MONTH_ON = `(?:${PL_ON_NTH}|${PL_ON_LAST}|${PL_ON_DAY})`;
 /** "every month", "every other month", "every 3 months", "every quarter". */
 const EN_PER = `(?:(?<n>\\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\\s+months|(?<other>other|second|2nd)\\s+month|(?<q>quarter)|month)${A}`;
-/** A "do" (by) before it makes a deadline, not a rule: "do ostatniego dnia". */
-const NOT_BY = `(?<!(?:^|[^${L}])do\\s+)`;
+/**
+ * A preposition before it makes a deadline or a reference, not a rule: "do
+ * ostatniego dnia miesiąca", "Raport z ostatniego dnia miesiąca".
+ */
+const NOT_BY = `(?<!(?:^|[^${L}])(?:do|z|ze|od|przed|po|za|na)\\s+)`;
 
-/** After a days / weeks / months rule: count from the completion instead. */
+/**
+ * What may follow an after-done phrase: the end of the line, punctuation, a
+ * mention (blanked to \0) or the start of a date or time ("tomorrow", "on
+ * fri", "15:00", "+3d", "jutro", "w piątek"). Anything else means the words
+ * go on ("after finishing work"), so they are not a rule.
+ */
+const AFTER_END = `(?=\\s*(?:$|[.,;:!?)\\u0000]|(?:(?:on|by|due|at|in|until|w|we|do|na|za|o)\\s+)?(?:\\d|\\+|(?:today|tomorrow|tonight|next|this|dzis|dzisiaj|jutro|pojutrze|${EN_DAY_ALT}|${PL_DAY_ALT})(?![${L}]))))`;
+
+/**
+ * After a days / weeks / months rule: count from the completion instead.
+ * "after done", "after completion" (not "completion of ..."), "after
+ * finishing / completing (it)"; "od wykonania", "po wykonaniu", "po
+ * zrobieniu"; each only where the phrase ends ({@link AFTER_END}).
+ */
 const AFTER_DONE = new RegExp(
-  `\\s+(?:(?:after|from)\\s+(?:(?:it\\s+is|it[’']s|being)\\s+)?(?:done|completed|completion|completing|finished|finishing)(?:\\s+it)?|(?:od|po)\\s+(?:ostatniego\\s+|ostatnim\\s+)?(?:wykonani[ua]|zrobieni[ua]|ukonczeni[ua]|zakonczeni[ua]))${A}`,
+  `\\s+(?:(?:after|from)\\s+(?:(?:(?:it\\s+is|it[’']s|being)\\s+)?done|(?:the\\s+)?(?:last\\s+)?completion(?!\\s+of${A})|(?:completing|finishing|completed|finished)(?:\\s+it)?)|(?:od|po)\\s+(?:ostatniego\\s+|ostatnim\\s+)?(?:wykonani[ua]|zrobieni[ua]|ukonczeni[ua]|zakonczeni[ua]))${A}${AFTER_END}`,
   "uy",
 );
 
@@ -266,7 +282,13 @@ const RULES: readonly RepeatRuleText[] = [
   rule(`monthly${EN_MONTH_ON}`, (g) => months(1, g)),
   rule(`quarterly${EN_MONTH_ON}`, (g) => months(3, g)),
   // "every 2nd tuesday", "every last friday (of the month)": monthly.
-  rule(`${EVERY}\\s+${EN_ORD}\\s+${EN_WD}(?:${OF_MONTH})?`, (g) =>
+  // "every second tuesday" alone means every other one in plain English,
+  // so the word "second" needs "of the month".
+  rule(
+    `${EVERY}\\s+(?<ord>first|1st|2nd|third|3rd|fourth|4th|last)\\s+${EN_WD}(?:${OF_MONTH})?`,
+    (g) => months(1, g),
+  ),
+  rule(`${EVERY}\\s+(?<ord>second)\\s+${EN_WD}${OF_MONTH}`, (g) =>
     months(1, g),
   ),
   // "(the) last friday of every month", "first monday of every quarter".
@@ -276,7 +298,7 @@ const RULES: readonly RepeatRuleText[] = [
   ),
   // "(the) last day of every month", "end of every quarter".
   rule(
-    `(?<last>(?:the\\s+)?last\\s+day|end)\\s+of\\s+(?:every|each)\\s+${EN_PER}`,
+    `(?<last>(?:the\\s+)?(?:last\\s+day|end))\\s+of\\s+(?:every|each)\\s+${EN_PER}`,
     (g) => months(per(g), g),
   ),
   rule(

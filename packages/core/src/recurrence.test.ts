@@ -250,3 +250,16 @@ describe("recurrence: words, checks and canonical form", () => {
     ).toBe("2026-12-16");
   });
 });
+
+describe("recurrence: a rule this build cannot read", () => {
+  const odd = { kind: "yearly", month: 9 } as unknown as Recurrence;
+
+  it("never loops: steps forward, catches nothing up, words it plainly", () => {
+    expect(nextOccurrence(odd, "2026-12-14")).toBe("2026-12-15");
+    expect(catchUp(odd, "2026-01-01", "2026-12-14")).toBeNull();
+    expect(dueAfterCompletion(odd, "2026-01-01", "2026-12-14")).toBe(
+      "2026-12-15",
+    );
+    expect(describeRecurrence(odd)).toBe("Repeats");
+  });
+});

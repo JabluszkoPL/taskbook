@@ -191,19 +191,25 @@ export function nextOccurrence(rule: Recurrence, from: IsoDate): IsoDate {
       const n = dateParts(addMonths(makeDate(year, month, 1), monthStep(rule)));
       return dayInMonth(rule, n.year, n.month);
     }
+    default:
+      // A kind this build does not know (a newer backup): a day on, so a
+      // caller stepping through dates always moves forward.
+      return addDays(from, 1);
   }
 }
 
 /**
  * When the occurrence after one due `due` (or, undated, completed `today`)
  * falls: the rule's next date, but never before today. An `after_done` rule
- * counts from `today`, the day it was completed, whatever the due date.
+ * counts from `today`, the day it was completed, whatever the due date; a
+ * malformed rule gives tomorrow.
  */
 export function dueAfterCompletion(
   rule: Recurrence,
   due: IsoDate | null,
   today: IsoDate,
 ): IsoDate {
+  if (validateRecurrence(rule)) return addDays(today, 1);
   if (rule.kind === "after_done") return nextOccurrence(rule, today);
   let next = nextOccurrence(rule, due ?? today);
   while (next < today) next = nextOccurrence(rule, next);
@@ -221,7 +227,7 @@ export interface CatchUp {
 /**
  * Null while the next date after `due` is still to come (an occurrence is
  * simply overdue), and always for an `after_done` rule (its next date waits
- * for the completion); else the latest date on or before `today`, with the
+ * for the completion) or a malformed one; else the latest date on or before `today`, with the
  * missed dates it replaces.
  */
 export function catchUp(
@@ -229,7 +235,7 @@ export function catchUp(
   due: IsoDate,
   today: IsoDate,
 ): CatchUp | null {
-  if (rule.kind === "after_done") return null;
+  if (rule.kind === "after_done" || validateRecurrence(rule)) return null;
   const missed: IsoDate[] = [];
   let date = due;
   for (;;) {
@@ -284,5 +290,7 @@ export function describeRecurrence(rule: Recurrence): string {
       return rule.n === 1
         ? `Every ${rule.unit} after done`
         : `Every ${rule.n} ${rule.unit}s after done`;
+    default:
+      return "Repeats";
   }
 }

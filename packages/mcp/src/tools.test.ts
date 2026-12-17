@@ -359,6 +359,25 @@ describe("write tools", () => {
       run("update_task", { task: obj.created.id, repeat_text: "monthly" })
         .updated.repeats,
     ).toBe("Monthly on day 25");
+    // A rule on set days moves a task due today (Monday) to its first day.
+    const monday = run("create_task", { title: "Rent" }).created;
+    expect(
+      run("update_task", { task: monday.id, repeat_text: "every last friday" })
+        .updated,
+    ).toMatchObject({ due: "2026-12-25", repeats: "Every last Fri" });
+    expect(
+      run("update_task", {
+        task: monday.id,
+        repeat_text: "every 2 weeks",
+      }).updated.due,
+    ).toBe("2026-12-25");
+    expect(
+      run("update_task", {
+        task: monday.id,
+        due: "2027-01-04",
+        repeat_text: "every first monday",
+      }).updated.due,
+    ).toBe("2027-01-04");
     expect(
       fails("update_task", {
         task: obj.created.id,

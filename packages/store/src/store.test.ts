@@ -1460,6 +1460,42 @@ describe("Google Doc import", () => {
 });
 
 describe("backup", () => {
+  it("drops a repeat rule it cannot read, and the scheduler keeps going", () => {
+    t.setNow("2026-09-01T09:00:00.000Z");
+    const odd = store.createTask({
+      title: "Yearly review",
+      dueDate: "2026-09-02",
+      recurrence: { kind: "daily" },
+    });
+    const fine = store.createTask({
+      title: "Payroll",
+      dueDate: "2026-09-25",
+      recurrence: { kind: "monthly_weekday", weekday: 5, nth: -1 },
+    });
+    const backup = JSON.parse(JSON.stringify(store.exportBackup("1.0.0")));
+    for (const task of backup.data.tasks)
+      if (task.id === odd.id) task.recurrence = { kind: "yearly", month: 9 };
+    const other = makeTestStore().store;
+    other.restoreBackup(backup);
+    expect(other.getTask(odd.id).task.recurrence).toBeNull();
+    expect(other.getTask(fine.id).task.recurrence).toEqual({
+      kind: "monthly_weekday",
+      weekday: 5,
+      nth: -1,
+    });
+    // A rule that got into the database anyway is skipped, not looped on.
+    other.db.run("UPDATE tasks SET recurrence = ? WHERE id = ?", [
+      JSON.stringify({ kind: "yearly" }),
+      odd.id,
+    ]);
+    expect(other.catchUpRecurring()).toEqual([fine.id]);
+    // Completing it works; it makes no next occurrence.
+    expect(other.completeTask(odd.id).status).toBe("done");
+    expect(
+      other.listTasks().find((x) => x.title === "Yearly review"),
+    ).toBeUndefined();
+  });
+
   it("round-trips everything into a fresh store", () => {
     store.importMarkdown(GOOGLE_DOC_FIXTURE, { dryRun: false });
     const task = store.createTask({

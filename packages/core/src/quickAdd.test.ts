@@ -525,7 +525,8 @@ describe("quick add: repeats", () => {
   // January 2027 starts on a Friday.
   it.each([
     ["every 2nd tuesday", NW(2, 2), "2027-01-12"],
-    ["every second tuesday", NW(2, 2), "2027-01-12"],
+    ["every second tuesday of the month", NW(2, 2), "2027-01-12"],
+    ["second tuesday of every month", NW(2, 2), "2027-01-12"],
     ["every 2nd tue", NW(2, 2), "2027-01-12"],
     ["every first monday of the month", NW(1, 1), "2027-01-04"],
     ["every 2nd monday", NW(2, 1), TODAY],
@@ -610,10 +611,72 @@ describe("quick add: repeats", () => {
 
   it("leaves a deadline on the last day of the month a date, not a repeat", () => {
     expect(parse("Zapłać do ostatniego dnia miesiąca").recurrence).toBeNull();
+    const ref = parse("Raport z ostatniego dnia miesiąca");
+    expect(ref.recurrence).toBeNull();
+    expect(ref.title).toBe("Raport z ostatniego dnia miesiąca");
     // "after done" only follows a days, weeks or months rule.
     const r = parse("Gym every monday after done");
     expect(r.recurrence).toEqual(W(1));
     expect(r.title).toBe("Gym after done");
+  });
+
+  it("reads after done only where the phrase ends", () => {
+    // The words go on: a plain rule, the rest stays in the title.
+    for (const [line, rule, title] of [
+      [
+        "Stretch every day after finishing work",
+        DAILY,
+        "Stretch after finishing work",
+      ],
+      [
+        "Review every week after completing the sprint",
+        W(1),
+        "Review after completing the sprint",
+      ],
+      [
+        "Sprzątanie co tydzień po zrobieniu zakupów",
+        W(1),
+        "Sprzątanie po zrobieniu zakupów",
+      ],
+      [
+        "Retro every 2 weeks after completion of the sprint",
+        N(14),
+        "Retro after completion of the sprint",
+      ],
+    ] as const) {
+      const r = parse(line);
+      expect(r.recurrence).toEqual(rule);
+      expect(r.title).toBe(title);
+    }
+    const adjective = parse("Check logs daily after done reviewing");
+    expect(adjective.recurrence).toBeNull();
+    expect(adjective.title).toBe("Check logs daily after done reviewing");
+    // At the end, before punctuation, a mention or a date it counts.
+    expect(parse("Stretch every day after finishing").recurrence).toEqual(
+      AD(1, "day"),
+    );
+    expect(parse("Mop co tydzień po zrobieniu @jess").recurrence).toEqual(
+      AD(1, "week"),
+    );
+    const dated = parse("Mow every 10 days after done on friday");
+    expect(dated.recurrence).toEqual(AD(10, "day"));
+    expect(dated.dueDate).toBe("2026-12-18");
+    expect(dated.title).toBe("Mow");
+  });
+
+  it("leaves look-alike titles alone", () => {
+    for (const line of [
+      "Prepare second tuesday report",
+      "End of month review",
+      "Plan after done items",
+    ]) {
+      expect(parse(line).recurrence).toBeNull();
+    }
+    // "every second tuesday" means every other one: not the monthly rule.
+    expect(parse("Gym every second tuesday").recurrence).toBeNull();
+    const end = parse("Plan the end of each quarter");
+    expect(end.recurrence).toEqual(LD(3));
+    expect(end.title).toBe("Plan");
   });
 
   it("ignores case and Polish diacritics", () => {

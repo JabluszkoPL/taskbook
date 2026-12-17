@@ -60,6 +60,13 @@ function readRepeatText(args: {
   return spec;
 }
 
+/** A rule that falls on days of its own, not on the due date's. */
+const namesDays = (spec: RepeatSpec): boolean =>
+  spec.kind === "weekdays" ||
+  spec.kind === "monthWeekday" ||
+  spec.kind === "lastDay" ||
+  (spec.kind === "months" && spec.day !== undefined);
+
 /** The stored rule for a spec, its gaps filled from the due date. */
 const ruleFor = (spec: RepeatSpec, due: IsoDate): Recurrence =>
   normalizeRecurrence(repeatRule(spec, due));
@@ -197,7 +204,18 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
   if (args.reminder !== undefined) patch.reminderAt = args.reminder;
   if (args.repeat !== undefined) patch.recurrence = args.repeat;
   const spec = readRepeatText(args);
-  if (spec) patch.recurrence = ruleFor(spec, args.due ?? t.dueDate);
+  if (spec) {
+    // A rule on set days ("every last friday") moves the task to its first
+    // one from today (or from a later due date), as quick add dates it;
+    // "every 2 weeks" takes its anchor from the due date as it is.
+    let due = args.due ?? t.dueDate;
+    if (!args.due && namesDays(spec)) {
+      const today = ctx.store.today();
+      due = firstRepeatDate(spec, due > today ? due : today);
+      if (due !== t.dueDate) patch.dueDate = due;
+    }
+    patch.recurrence = ruleFor(spec, due);
+  }
   if (args.waiting_on !== undefined)
     patch.waitingOn =
       args.waiting_on === null || !args.waiting_on.trim()
