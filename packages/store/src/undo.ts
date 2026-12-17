@@ -5,23 +5,30 @@
  * the host hands back in the `Taskbook-Undo` header. Undoing the token
  * reverts those events as one new change (with its own history):
  *
- *  - Field changes go back to their old values (core `changeUndo`), but
- *    only where the field still holds what the change left: a later change
- *    to that field refuses the undo, and a field already back (a subtask
- *    that followed its parent) is left alone.
+ *  - Field changes go back to their old values (core `changeUndo`). A later
+ *    change to the same field (an undoable history event after the token,
+ *    even one that set it back to the same value) refuses the undo; a field
+ *    already back (a subtask that followed its parent) is left alone.
+ *  - A task closed again (an undone reopen) gets its old completion time
+ *    back; that re-completion is logged as a status change, so it does not
+ *    count as a completion today (badges, the day's count).
  *  - Tasks the change moved to the trash come back (a subtask with its
  *    parent), unless trashed again since or deleted for good.
  *  - A repeating task whose completion is undone also loses the next
  *    occurrence that completion made, when nothing has touched that
  *    occurrence (or its subtasks) since: no history event after the change,
- *    not in the trash. A touched occurrence stays.
+ *    no blocker link to or from it, not in the trash. A touched occurrence
+ *    stays.
  */
 import {
   changeUndo,
+  isClosed,
+  undoPlan,
   type ChangeUndo,
   type HistoryEvent,
   type ID,
   type Task,
+  type TaskStatus,
 } from "@taskbook/core";
 import { badRequest, conflict, type Tx } from "./context";
 import type { SqliteDriver, SqlValue } from "./driver";
@@ -64,36 +71,54 @@ export function undoToken(db: SqliteDriver, from: number): string | null {
 
 const TOO_OLD = "That change can no longer be undone.";
 
-function tokenEvents(
-  db: SqliteDriver,
-  token: unknown,
-): { events: HistoryEvent[]; to: number } {
+interface Token {
+  from: number;
+  to: number;
+  lastId: string;
+}
+
+function parseToken(token: unknown): Token {
   const m =
     typeof token === "string" ? /^(\d+)\.(\d+)\.(.+)$/.exec(token) : null;
-  if (!m) throw badRequest("Not an undo token.");
-  const from = Number(m[1]);
-  const to = Number(m[2]);
-  const events = eventsBetween(db, from - 1, to);
-  // History was pruned, or replaced by a backup restore, since.
-  if (!events.length || events[events.length - 1]!.id !== m[3])
+  if (!m || Number(m[1]) > Number(m[2])) throw badRequest("Not an undo token.");
+  return { from: Number(m[1]), to: Number(m[2]), lastId: m[3]! };
+}
+
+function tokenEvents(db: SqliteDriver, t: Token): HistoryEvent[] {
+  const events = eventsBetween(db, t.from - 1, t.to);
+  // History was pruned (even partly), or replaced by a backup restore.
+  if (
+    events.length !== t.to - t.from + 1 ||
+    events[0]!.seq !== t.from ||
+    events[events.length - 1]!.id !== t.lastId
+  )
     throw conflict(TOO_OLD);
-  return { events, to };
+  return events;
 }
 
 const norm = (k: string, v: unknown) =>
   JSON.stringify(k === "draft" ? (v ?? "") : (v ?? null));
 
-/** Undo the changes behind `tokens`, newest first, as one change. */
+/**
+ * Undo the changes behind `tokens`, newest first (by their history, not
+ * the order given), as one change.
+ */
 export function undoChanges(tx: Tx, tokens: readonly unknown[]): void {
   if (!Array.isArray(tokens) || tokens.length === 0)
     throw badRequest("tokens must be a list of undo tokens.");
-  for (const token of [...tokens].reverse()) {
-    const { events, to } = tokenEvents(tx.db, token);
+  const parsed = tokens.map(parseToken).sort((a, b) => b.to - a.to);
+  // What was there before this undo wrote anything: later events by this
+  // undo itself are not "changed since".
+  const top = historySeq(tx.db);
+  const undone: Token[] = [];
+  for (const token of parsed) {
+    const events = tokenEvents(tx.db, token);
     const plan = changeUndo(events);
     if (!plan) throw badRequest("This change cannot be undone.");
     restore(tx, plan);
-    revertFields(tx, plan);
-    dropNextOccurrences(tx, plan, events, to);
+    revertFields(tx, plan, { token, top, undone });
+    dropNextOccurrences(tx, plan, events, token.to);
+    undone.push(token);
   }
 }
 
@@ -128,7 +153,57 @@ function current(tx: Tx, entity: string, id: ID): Record<string, unknown> {
   return found as unknown as Record<string, unknown>;
 }
 
-function revertFields(tx: Tx, plan: ChangeUndo): void {
+/** Where in history a later change to a field would be. */
+interface Since {
+  token: Token;
+  /** The newest seq before this undo began. */
+  top: number;
+  /** Newer tokens this undo already took back (their events don't count). */
+  undone: Token[];
+}
+
+/** Has `field` of the entity been changed (undoably) since the token? */
+function changedSince(
+  tx: Tx,
+  p: ChangeUndo["plans"][number],
+  field: string,
+  since: Since,
+): boolean {
+  const later = tx.db
+    .all<Row>(
+      "SELECT * FROM history WHERE seq > ? AND seq <= ? AND entity = ? AND entity_id = ? ORDER BY seq",
+      [since.token.to, since.top, p.entity, p.id],
+    )
+    .map(historyFromRow)
+    .filter((e) => !since.undone.some((t) => e.seq >= t.from && e.seq <= t.to));
+  return later.some((e) => {
+    const plan = undoPlan(e);
+    return !!plan && field in plan.patch;
+  });
+}
+
+/**
+ * When the task last closed before the change: its completion time, put
+ * back when an undone reopen closes it again. Null when history no longer
+ * has it.
+ */
+function closedAt(tx: Tx, id: ID, before: number): string | null {
+  const rows = tx.db.all<Row>(
+    "SELECT * FROM history WHERE entity = 'task' AND entity_id = ? AND seq < ? AND kind IN ('task_completed', 'status_changed') ORDER BY seq DESC",
+    [id, before],
+  );
+  for (const e of rows.map(historyFromRow)) {
+    if (typeof e.after === "string" && isClosed(e.after as TaskStatus))
+      return e.at;
+    return null;
+  }
+  return null;
+}
+
+const CHANGED =
+  "It has changed since; undo the newer change first, or change it by hand.";
+
+function revertFields(tx: Tx, plan: ChangeUndo, since: Since): void {
   // Parents first: their subtasks follow them back.
   const isSub = (p: (typeof plan.plans)[number]) =>
     p.entity === "task" && !!reads.getTask(tx.db, p.id)?.parentId;
@@ -140,20 +215,50 @@ function revertFields(tx: Tx, plan: ChangeUndo): void {
     const now = current(tx, p.entity, p.id);
     const patch: Record<string, unknown> = {};
     for (const [k, before] of Object.entries(p.patch)) {
+      if (changedSince(tx, p, k, since)) throw conflict(CHANGED);
       const at = norm(k, now[k]);
       if (at === norm(k, p.expect[k])) patch[k] = before;
-      else if (at !== norm(k, before))
-        throw conflict(
-          "It has changed since; undo the newer change first, or change it by hand.",
-        );
+      else if (at !== norm(k, before)) throw conflict(CHANGED);
     }
     if (Object.keys(patch).length === 0) continue;
     const body = patch as never;
-    if (p.entity === "task") updateTask(tx, p.id, body);
-    else if (p.entity === "project") updateProject(tx, p.id, body);
+    if (p.entity === "task") {
+      const reclose =
+        typeof patch.status === "string" &&
+        isClosed(patch.status as TaskStatus) &&
+        !isClosed(now.status as TaskStatus);
+      const at = reclose ? closedAt(tx, p.id, since.token.from) : null;
+      const mark = historySeq(tx.db);
+      updateTask(tx, p.id, body);
+      if (reclose) recloseAsBefore(tx, p.id, at, mark);
+    } else if (p.entity === "project") updateProject(tx, p.id, body);
     else if (p.entity === "stage") updateStage(tx, p.id, body);
     else updatePerson(tx, p.id, body);
   }
+}
+
+/**
+ * An undone reopen closed the task again: it was done (or cancelled) all
+ * along, so it keeps its old completion time, and the completion the
+ * update recorded is logged as a status change instead, which the day's
+ * count and badges leave out.
+ */
+function recloseAsBefore(
+  tx: Tx,
+  id: ID,
+  completedAt: string | null,
+  mark: number,
+): void {
+  if (completedAt)
+    tx.db.run("UPDATE tasks SET completed_at = ? WHERE id = ?", [
+      completedAt,
+      id,
+    ]);
+  tx.db.run(
+    "UPDATE history SET kind = 'status_changed', summary = ? WHERE seq > ? AND entity = 'task' AND entity_id = ? AND kind = 'task_completed'",
+    ["Done again: the reopen was undone", mark, id],
+  );
+  tx.notCompleted(id);
 }
 
 /** The task and its subtasks (live or trashed). */
@@ -196,6 +301,12 @@ function dropNextOccurrences(
       [to, ...ids, ...ids],
     );
     if (Number(touched?.n ?? 0) > 0) continue;
+    // A blocker link another task added is logged on that task only.
+    const linked = tx.db.get<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM task_blockers WHERE task_id IN (${marks}) OR blocked_by_id IN (${marks})`,
+      [...ids, ...ids],
+    );
+    if (Number(linked?.n ?? 0) > 0) continue;
     removeOccurrence(tx, task, next);
   }
 }

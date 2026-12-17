@@ -162,6 +162,75 @@ describe("undo", () => {
     expect(() => store.undo(["1.999.x"])).toThrow(/no longer/);
     expect(() => store.undo([])).toThrow(/tokens/);
   });
+
+  it("refuses a token whose history was partly pruned", () => {
+    const ids = [make("a"), make("b")];
+    const t = token(() =>
+      store.bulk({ ids, action: "status", status: "done" }),
+    );
+    const [from] = t.split(".").map(Number);
+    store.db.run("DELETE FROM history WHERE seq = ?", [from]);
+    expect(() => store.undo([t])).toThrow(/no longer/);
+    expect(store.taskView(ids[1]!).status).toBe("done");
+  });
+
+  it("refuses when the field was changed since, even back to the same value", () => {
+    const id = make("a", { dueDate: "2026-12-14" });
+    const t = token(() => store.postponeTask(id, { days: 1 }));
+    store.updateTask(id, { dueDate: "2026-12-20" });
+    store.updateTask(id, { dueDate: "2026-12-15" });
+    expect(() => store.undo([t])).toThrow(/changed since/);
+    expect(store.taskView(id).dueDate).toBe("2026-12-15");
+    // Another field changing is fine.
+    const t2 = token(() => store.postponeTask(id, { days: 1 }));
+    store.updateTask(id, { title: "renamed" });
+    store.undo([t2]);
+    expect(store.taskView(id).dueDate).toBe("2026-12-15");
+  });
+
+  it("undoes tokens newest first whatever order they come in", () => {
+    const id = make("a", { dueDate: "2026-12-14" });
+    const t1 = token(() => store.postponeTask(id, { days: 1 }));
+    const t2 = token(() => store.postponeTask(id, { days: 1 }));
+    store.undo([t2, t1]);
+    expect(store.taskView(id).dueDate).toBe("2026-12-14");
+  });
+
+  it("undoes nothing when one of several tokens is refused", () => {
+    const a = make("a", { dueDate: "2026-12-14" });
+    const b = make("b", { dueDate: "2026-12-14" });
+    const ta = token(() => store.postponeTask(a, { days: 1 }));
+    const tb = token(() => store.postponeTask(b, { days: 1 }));
+    store.updateTask(a, { dueDate: "2026-12-30" });
+    expect(() => store.undo([ta, tb])).toThrow(/changed since/);
+    expect(store.taskView(b).dueDate).toBe("2026-12-15");
+    expect(store.taskView(a).dueDate).toBe("2026-12-30");
+  });
+
+  it("closes a reopened task again with its old completion time, not counted as done today", () => {
+    const id = make("a");
+    store.completeTask(id);
+    const was = store.taskView(id).completedAt;
+    // The next day: reopen, then undo that.
+    t0.setNow("2026-12-15T09:00:00.000Z");
+    expect(store.bootstrap("t").doneToday).toBe(0);
+    const t = token(() => store.reopenTask(id));
+    const events: string[] = [];
+    store.onChange((e) => {
+      if (e.completed?.length) events.push("completed");
+      if (e.achievements?.length) events.push("achievements");
+    });
+    store.undo([t]);
+    expect(store.taskView(id)).toMatchObject({
+      status: "done",
+      completedAt: was,
+    });
+    expect(store.bootstrap("t").doneToday).toBe(0);
+    expect(events).toEqual([]);
+    expect(store.history({ taskId: id, limit: 1 }).events[0]).toMatchObject({
+      kind: "status_changed",
+    });
+  });
 });
 
 describe("undoing a repeating task's completion", () => {
@@ -211,6 +280,21 @@ describe("undoing a repeating task's completion", () => {
     store.addComment(sub.id, "noted");
     store.undo([t]);
     expect(store.taskView(next.id).id).toBe(next.id);
+  });
+
+  it("keeps it when another task was linked to it as a blocker", () => {
+    const id = weekly();
+    const other = make("Other");
+    const t = token(() => store.completeTask(id));
+    const next = occurrences().find(
+      (x) => x.id !== id && x.title === "Weekly",
+    )!;
+    store.addBlocker(other, next.id);
+    store.undo([t]);
+    expect(store.taskView(next.id).id).toBe(next.id);
+    expect(store.taskView(other).openBlockers.map((b) => b.id)).toEqual([
+      next.id,
+    ]);
   });
 
   it("keeps an occurrence an earlier completion made", () => {

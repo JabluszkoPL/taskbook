@@ -22,3 +22,18 @@ export function focusSiblingRow(from: HTMLElement, step: 1 | -1): void {
   const at = rows.indexOf(from);
   rows[at + step]?.focus();
 }
+
+/** On a Mac (Cmd shortcuts) rather than elsewhere (Ctrl). */
+export function isMac(): boolean {
+  const nav = navigator as Navigator & {
+    userAgentData?: { platform?: string };
+  };
+  return /mac|iphone|ipad|ipod/i.test(
+    nav.userAgentData?.platform || nav.platform || "",
+  );
+}
+
+/** The undo shortcut as this platform writes it. */
+export function undoKeyLabel(): string {
+  return isMac() ? "⌘Z" : "Ctrl+Z";
+}

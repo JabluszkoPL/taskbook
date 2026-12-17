@@ -6,7 +6,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import { api } from "../../lib/api";
-import { dialogOpen, isEditable } from "../../lib/dom";
+import { dialogOpen, isEditable, isMac } from "../../lib/dom";
 import { QUICK_ADD_EVENT } from "../../lib/hostBridge";
 import { connectLive, onLiveEvent } from "../../lib/live";
 import { showBrowserNotification } from "../../lib/notify";
@@ -137,10 +137,13 @@ export function AppShell() {
         return;
       }
       if (e.defaultPrevented || dialogOpen()) return;
-      // Cmd+Z (Ctrl+Z): take back the last change made here. In a text
-      // field it stays the field's own undo (a select has none).
+      // Cmd+Z (Ctrl+Z off a Mac): take back the last change made here. In
+      // a text field it stays the field's own undo (a select has none).
+      const undoMod = isMac()
+        ? e.metaKey && !e.ctrlKey
+        : e.ctrlKey && !e.metaKey;
       if (
-        mod &&
+        undoMod &&
         !e.altKey &&
         !e.shiftKey &&
         e.key.toLowerCase() === "z" &&

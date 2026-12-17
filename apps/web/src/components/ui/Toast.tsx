@@ -87,7 +87,9 @@ export function ToastHost() {
     <div className="toast-host" role="status" aria-live="polite">
       {ctx.toasts.map((t) => (
         <div key={t.id} className={"toast" + (t.isError ? " toast-error" : "")}>
-          <span className="toast-message">{t.message}</span>
+          <span className="toast-message" title={t.message}>
+            {t.message}
+          </span>
           {t.action && (
             <button
               type="button"

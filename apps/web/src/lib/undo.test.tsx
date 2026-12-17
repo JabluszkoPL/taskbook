@@ -1,5 +1,6 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type { TaskView } from "@taskbook/contracts";
+import { vi } from "vitest";
 import { renderApp } from "../test/render";
 import { detail, task, TODAY } from "../test/fixtures";
 import type { Handler } from "../test/server";
@@ -70,8 +71,9 @@ const check = (title: string) =>
   screen.findByRole("checkbox", { name: new RegExp(`"${title}"`) });
 const undoCalls = (server: ReturnType<typeof setup>["server"]) =>
   server.called("POST /api/undo").map((c) => c.body);
+/** Ctrl+Z: jsdom is not a Mac (see the Mac test below). */
 const cmdZ = () =>
-  fireEvent.keyDown(document.body, { key: "z", metaKey: true });
+  fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
 
 describe("undo toasts", () => {
   it("says what was done, and Undo takes it back", async () => {
@@ -172,22 +174,51 @@ describe("Cmd+Z", () => {
     expect(
       await screen.findByText("Undone: Postponed to 15 Dec: Read the notes"),
     ).toBeInTheDocument();
-    fireEvent.keyDown(document.body, { key: "z", ctrlKey: true });
+    cmdZ();
     await waitFor(() => expect(undoCalls(server)).toHaveLength(2));
     expect(undoCalls(server)[1]).toEqual({ tokens: ["undo-1"] });
   });
 
-  it("leaves Cmd+Z in a text field (and Cmd+Shift+Z) alone", async () => {
+  it("is Cmd+Z on a Mac (Ctrl+Z does nothing there), and says so", async () => {
+    const platform = vi
+      .spyOn(navigator, "platform", "get")
+      .mockReturnValue("MacIntel");
+    try {
+      const { user, server } = setup();
+      await user.click(await check("Write the brief"));
+      expect(
+        await screen.findByRole("button", { name: "Undo" }),
+      ).toHaveAttribute("title", "Undo (⌘Z)");
+      cmdZ();
+      await new Promise((r) => setTimeout(r, 50));
+      expect(undoCalls(server)).toEqual([]);
+      fireEvent.keyDown(document.body, { key: "z", metaKey: true });
+      await waitFor(() => expect(undoCalls(server)).toHaveLength(1));
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
+  it("says Ctrl+Z off a Mac", async () => {
+    const { user } = setup();
+    await user.click(await check("Write the brief"));
+    expect(await screen.findByRole("button", { name: "Undo" })).toHaveAttribute(
+      "title",
+      "Undo (Ctrl+Z)",
+    );
+  });
+
+  it("leaves Ctrl+Z in a text field (and Ctrl+Shift+Z) alone", async () => {
     const { user, server } = setup();
     await user.click(await check("Write the brief"));
     await screen.findByText("Done: Write the brief");
     const field = document.createElement("input");
     document.body.append(field);
     field.focus();
-    fireEvent.keyDown(field, { key: "z", metaKey: true });
+    fireEvent.keyDown(field, { key: "z", ctrlKey: true });
     fireEvent.keyDown(document.body, {
       key: "z",
-      metaKey: true,
+      ctrlKey: true,
       shiftKey: true,
     });
     field.remove();
@@ -237,7 +268,7 @@ describe("what can be undone", () => {
     // Focus is on the select: Cmd+Z still undoes (a select has no undo).
     fireEvent.keyDown(screen.getByLabelText("Project"), {
       key: "z",
-      metaKey: true,
+      ctrlKey: true,
     });
     await waitFor(() =>
       expect(undoCalls(server)).toEqual([{ tokens: ["undo-2"] }]),

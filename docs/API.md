@@ -244,10 +244,14 @@ change: changed fields go back (core `changeUndo`, the same per-field rules
 as history undo, folded per task), tasks the write moved to the trash come
 back with their subtasks, and a repeating task whose completion is undone
 also loses the next occurrence that completion created, unless something
-touched that occurrence (or its subtasks) since; then only the task
-reopens. `409` (nothing undone) when a field has changed since, a task was
-trashed again or deleted for good, or the token's history is gone (pruned,
-or replaced by a backup restore); `400` for something that is not a token.
+touched that occurrence (or its subtasks, a blocker link included) since;
+then only the task reopens. An undone reopen closes the task with its old
+`completedAt`, logged as `status_changed` (not a new completion). Tokens are
+undone newest first by their history, whatever order they come in. `409`
+(nothing undone) when a field has had any undoable change since (even back
+to the same value), a task was trashed again or deleted for good, or the
+token's history is gone (pruned, even partly, or replaced by a backup
+restore); `400` for something that is not a token.
 
 ## Achievements
 

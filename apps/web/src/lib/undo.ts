@@ -3,7 +3,7 @@
  * take back (it answers with undo tokens, see `withUndo` in api.ts) goes on
  * a stack of the last {@link UNDO_LIMIT} and shows a toast with Undo for
  * {@link UNDO_TOAST_MS}. Undo in the toast takes back that change; Cmd+Z
- * (Ctrl+Z) takes back the newest one still on the stack, toast or not.
+ * (Ctrl+Z off a Mac) takes back the newest one still on the stack, toast or not.
  * Undoing asks the host (`POST /api/undo`), which refuses when the task has
  * changed since; undos run one at a time, in the order asked.
  *
@@ -16,6 +16,7 @@
 import { useMemo } from "react";
 import { useToast } from "../components/ui/Toast";
 import { api, errorMessage } from "./api";
+import { undoKeyLabel } from "./dom";
 
 /** How long a toast offering Undo stays up. */
 export const UNDO_TOAST_MS = 6_000;
@@ -116,7 +117,7 @@ export function useUndo() {
           durationMs: UNDO_TOAST_MS,
           action: {
             label: "Undo",
-            title: "Undo (⌘Z)",
+            title: `Undo (${undoKeyLabel()})`,
             onClick: () => {
               const e = undoStack.take(entry.id);
               if (e) void undo(e);

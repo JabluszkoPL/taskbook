@@ -264,12 +264,15 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   what was undone ("Undone: ...", "Restored: <title>"). The host undoes a
   whole change at once (a bulk action is one undo): fields go back to what
   they were, tasks moved to the trash come back with their subtasks. It
-  refuses, and says so, when a task has changed since (a later edit of the
-  same field), was moved to the trash again or deleted for good. Undoing
+  refuses, and says so, when a task has changed since (any later edit of
+  the same field, even one that set it back), was moved to the trash again
+  or deleted for good. An undone completion still counts toward the day's
+  celebration count and achievements, as reopening does; an undone reopen
+  puts back the task's old completion time and does not count again. Undoing
   the completion of a repeating task reopens it and also removes the next
   occurrence that completion created, but only when nothing has touched
   that occurrence (or its subtasks) since: no edit, comment, postpone,
-  completion or trash. A touched occurrence stays, and the task is just
+  completion, blocker link or trash. A touched occurrence stays, and the task is just
   reopened (completing it again then makes no second occurrence). A change
   that changed nothing (postponing to the date it has) offers no Undo; a
   reorder within a list neither says anything nor can be undone. The undo
