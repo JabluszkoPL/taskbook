@@ -44,6 +44,8 @@ export interface TaskFilter {
    * Needs the blocked task ids (see matchesFilter).
    */
   blocked?: boolean;
+  /** true = only starred tasks, false = only tasks without a star. */
+  starred?: boolean;
 }
 
 export function matchesFilter(
@@ -58,6 +60,8 @@ export function matchesFilter(
     filter.blocked !== undefined &&
     blockedIds.has(task.id) !== filter.blocked
   )
+    return false;
+  if (filter.starred !== undefined && Boolean(task.starred) !== filter.starred)
     return false;
   if (filter.projectId !== undefined && task.projectId !== filter.projectId)
     return false;
@@ -93,9 +97,11 @@ export function matchesFilter(
   return true;
 }
 
-export type TaskSort = "due" | "manual" | "created" | "updated" | "title";
+export type TaskSort =
+  "due" | "starred" | "manual" | "created" | "updated" | "title";
 export const TASK_SORTS: readonly TaskSort[] = [
   "due",
+  "starred",
   "manual",
   "created",
   "updated",
@@ -115,6 +121,19 @@ export function compareByDue(a: Task, b: Task): number {
   return a.sortOrder - b.sortOrder || (a.createdAt < b.createdAt ? -1 : 1);
 }
 
+/** Starred tasks first, the rest of the order unchanged (for a stable sort). */
+export function compareStarred(
+  a: Pick<Task, "starred">,
+  b: Pick<Task, "starred">,
+): number {
+  return Number(Boolean(b.starred)) - Number(Boolean(a.starred));
+}
+
+/** Starred first, then {@link compareByDue}. */
+export function compareStarredThenDue(a: Task, b: Task): number {
+  return compareStarred(a, b) || compareByDue(a, b);
+}
+
 export function sortTasks(
   tasks: readonly Task[],
   sort: TaskSort = "due",
@@ -123,6 +142,8 @@ export function sortTasks(
   switch (sort) {
     case "due":
       return list.sort(compareByDue);
+    case "starred":
+      return list.sort(compareStarredThenDue);
     case "manual":
       return list.sort(
         (a, b) =>
@@ -148,12 +169,16 @@ export interface AgendaDay<T> {
 
 export interface Agenda<T> {
   today: IsoDate;
-  /** Open, due before today: "Overdue - status unknown". */
+  /** Open, due before today: "Overdue - status unknown". Starred first. */
   overdue: T[];
+  /** Starred first. */
   dueToday: T[];
-  /** The next `days` days after today, one entry per day that has tasks. */
+  /**
+   * The next `days` days after today, one entry per day that has tasks,
+   * starred first within each day.
+   */
   upcoming: AgendaDay<T>[];
-  /** Status `waiting`, whatever the date. */
+  /** Status `waiting`, whatever the date; by due date. */
   waiting: T[];
 }
 
@@ -174,13 +199,17 @@ export function buildAgenda<T extends Task>(
       byDay.set(t.dueDate, list);
     }
   }
+  // Array sort is stable: within the star, the due order stays.
+  const starredFirst = (list: T[]) => list.sort(compareStarred);
   return {
     today,
-    overdue: open.filter((t) => t.dueDate !== null && t.dueDate < today),
-    dueToday: open.filter((t) => t.dueDate === today),
+    overdue: starredFirst(
+      open.filter((t) => t.dueDate !== null && t.dueDate < today),
+    ),
+    dueToday: starredFirst(open.filter((t) => t.dueDate === today)),
     upcoming: [...byDay.entries()]
       .sort(([a], [b]) => (a < b ? -1 : 1))
-      .map(([date, list]) => ({ date, tasks: list })),
+      .map(([date, list]) => ({ date, tasks: starredFirst(list) })),
     waiting: open.filter((t) => t.status === "waiting"),
   };
 }

@@ -170,6 +170,8 @@ export interface ListTasksArgs {
   text?: string;
   include_done?: boolean;
   blocked?: boolean;
+  starred?: boolean;
+  sort?: "due" | "starred";
   limit?: number;
 }
 
@@ -197,9 +199,10 @@ export function listTasks(ctx: ToolContext, args: ListTasksArgs) {
       ...(args.overdue !== undefined ? { overdue: args.overdue } : {}),
       ...(args.text ? { text: args.text } : {}),
       ...(args.blocked !== undefined ? { blocked: args.blocked } : {}),
+      ...(args.starred !== undefined ? { starred: args.starred } : {}),
       includeDone: args.include_done ?? false,
     },
-    "due",
+    args.sort === "starred" ? "starred" : "due",
   );
   const l = lookup(ctx.store);
   return {

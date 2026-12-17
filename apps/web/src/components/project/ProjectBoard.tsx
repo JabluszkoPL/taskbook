@@ -17,6 +17,7 @@ import {
   AttachmentChip,
   BlockedChip,
   DraftChip,
+  StarButton,
   DueBadge,
   PeopleAvatars,
   RepeatChip,
@@ -260,6 +261,7 @@ function BoardCard({
         "board-card" +
         (closed ? " closed" : "") +
         (dropBefore ? " drop-before" : "") +
+        (task.starred ? " starred" : "") +
         (selection.has(task.id) ? " selected" : "")
       }
       tabIndex={0}
@@ -267,7 +269,8 @@ function BoardCard({
       data-task-row=""
       data-task-id={task.id}
       data-status={task.status}
-      aria-label={task.title}
+      data-starred={task.starred ? "true" : undefined}
+      aria-label={(task.starred ? "Starred: " : "") + task.title}
       onDragStart={(e) => startTaskDrag(e, task.id)}
       onDragEnd={() => {
         endTaskDrag();
@@ -301,6 +304,7 @@ function BoardCard({
           onToggle={() => void act.toggleDone(task)}
         />
         <span className="board-card-title">{task.title}</span>
+        <StarButton task={task} onToggle={() => void act.toggleStar(task)} />
         <span onClick={(e) => e.stopPropagation()}>
           <Menu label={`Move "${task.title}"`} items={menu} />
         </span>

@@ -81,6 +81,8 @@ const PROJECT = str("The project's id or exact name (case-insensitive).");
 const STAGE = str("A stage of that project: id or exact name.");
 const DRAFT =
   "Text prepared ahead for the user to copy and paste elsewhere (a message, a reply, a comment): shown on the task's row with a copy button. Write it ready to send. @mentions in it link nobody.";
+const STARRED =
+  "The priority star: starred tasks come first within each day of the agenda and each stage of a project's list. Use it for what the user should do first.";
 const STATUS: JsonSchema = {
   type: "string",
   enum: ["todo", "doing", "waiting", "done", "cancelled"],
@@ -168,7 +170,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_agenda",
     "Get the agenda",
-    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks (with waitingOn, the person, and waitingSince; their due date is the follow-up date). Each task: id, title, status, due, project, stage, people, links.",
+    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks (with waitingOn, the person, and waitingSince; their due date is the follow-up date). Starred tasks come first within overdue, today and each day. Each task: id, title, status, due, project, stage, people, links, starred: true when starred.",
     obj({
       days: int("How many days after today to include (default 7).", 0, 60),
     }),
@@ -210,7 +212,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_tasks",
     "List tasks",
-    "Tasks matching filters, by due date (undated last). Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; blocked tasks with their openBlockers).",
+    "Tasks matching filters, by due date (undated last), or starred first with sort: starred. Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; starred: true when starred; blocked tasks with their openBlockers).",
     obj({
       project: PROJECT,
       stage: STAGE,
@@ -227,6 +229,13 @@ const ENTRIES: ToolEntry[] = [
       blocked: bool(
         "true = only tasks blocked by an open task, false = only tasks that are not.",
       ),
+      starred: bool("true = only starred tasks, false = only unstarred ones."),
+      sort: {
+        type: "string",
+        enum: ["due", "starred"],
+        description:
+          "due (default): by due date. starred: starred first, then by due date.",
+      },
       limit: int("Most tasks to return (default 50).", 1, 500),
     }),
     (ctx, args) => read.listTasks(ctx, args),
@@ -266,7 +275,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_template",
     "Get a template",
-    "One template: its stages and task blueprints with day offsets from the anchor date, weekend rule, time, people and subtasks.",
+    "One template: its stages and task blueprints with day offsets from the anchor date, weekend rule, time, people, star and subtasks.",
     obj({ template: str("The template's id or exact name.") }, ["template"]),
     (ctx, args) => read.getTemplate(ctx, args),
   ),
@@ -321,6 +330,9 @@ const ENTRIES: ToolEntry[] = [
         "Notes (plain text / light markdown). @mentions link people.",
       ),
       draft: text(DRAFT),
+      starred: bool(
+        `${STARRED} Default false; a standalone ! in line stars it too.`,
+      ),
       status: STATUS,
       due: date("Due date; default today (every task has one)"),
       time: time("Due time"),
@@ -342,7 +354,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "update_task",
     "Update a task",
-    "Change a task's title, notes, draft, status, who it waits on, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
+    "Change a task's title, notes, draft, star, status, who it waits on, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
     obj(
       {
         task: TASK,
@@ -350,6 +362,7 @@ const ENTRIES: ToolEntry[] = [
         title: str("New title."),
         notes: text("New notes (replaces the old ones)."),
         draft: text(`${DRAFT} Replaces the old one.`),
+        starred: bool(`${STARRED} true stars it, false removes the star.`),
         status: STATUS,
         waiting_on: {
           type: "string",

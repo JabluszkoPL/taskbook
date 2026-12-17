@@ -71,6 +71,13 @@
   background: var(--info-badge-bg);
   color: var(--info-badge-text);
 }
+.token-star {
+  background: var(--warn-bg);
+  color: var(--warn-mark);
+}
+.token-star svg path {
+  fill: currentColor;
+}
 .token-implied {
   opacity: 0.75;
 }
@@ -332,6 +339,47 @@
 .task-row:hover .task-actions .icon-btn,
 .task-row:focus-within .task-actions .icon-btn,
 .task-actions .icon-btn[aria-expanded="true"] {
+  opacity: 1;
+}
+
+/* --- the priority star --- */
+.star-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--faint);
+  cursor: pointer;
+}
+.star-btn:hover {
+  color: var(--warn-mark);
+  background: var(--hover-soft);
+}
+.star-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.star-btn.on {
+  color: var(--warn-mark);
+}
+.star-btn.on svg path {
+  fill: currentColor;
+}
+/* On rows and cards: shown on hover or keyboard focus, always once starred. */
+.task-row .star-btn:not(.on),
+.board-card .star-btn:not(.on) {
+  opacity: 0;
+}
+.task-row:hover .star-btn,
+.task-row:focus-within .star-btn,
+.board-card:hover .star-btn,
+.board-card:focus-within .star-btn {
   opacity: 1;
 }
 
@@ -1401,4 +1449,12 @@ textarea.title-input.closed {
 .blocker-none {
   margin: var(--space-1) 0 0;
   font-size: 12px;
+}
+
+/* All tasks: the Starred filter chip. */
+.star-chip.on svg {
+  color: var(--warn-mark);
+}
+.star-chip.on svg path {
+  fill: currentColor;
 }

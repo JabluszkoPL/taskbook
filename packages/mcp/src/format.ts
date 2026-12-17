@@ -65,6 +65,7 @@ export function taskSummary(t: TaskView, l: Lookup) {
     id: t.id,
     title: t.title,
     status: t.status,
+    ...(t.starred ? { starred: true } : {}),
     due: t.dueDate
       ? t.dueTime
         ? `${t.dueDate} ${t.dueTime}`
@@ -264,6 +265,7 @@ export function templateDetail(t: Template) {
       ...(s.note ? { note: s.note } : {}),
       tasks: s.tasks.map((b) => ({
         title: b.title,
+        ...(b.starred ? { starred: true } : {}),
         ...(b.offsetDays !== undefined && b.offsetDays !== null
           ? { offsetDays: b.offsetDays }
           : {}),

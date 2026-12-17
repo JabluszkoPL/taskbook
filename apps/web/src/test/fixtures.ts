@@ -99,6 +99,7 @@ export function task(
     parentId: null,
     notes: "",
     draft: "",
+    starred: false,
     status: "todo",
     waitingOn: null,
     waitingSince: null,

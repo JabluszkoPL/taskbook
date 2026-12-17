@@ -149,6 +149,8 @@ export function taskFilterFromQuery(q: URLSearchParams): {
   if (includeDone !== undefined) filter.includeDone = includeDone;
   const blocked = qBool(q, "blocked");
   if (blocked !== undefined) filter.blocked = blocked;
+  const starred = qBool(q, "starred");
+  if (starred !== undefined) filter.starred = starred;
   const sort = (qStr(q, "sort") ?? "due") as TaskSort;
   if (!TASK_SORTS.includes(sort))
     throw badRequest(`sort must be one of: ${TASK_SORTS.join(", ")}.`);

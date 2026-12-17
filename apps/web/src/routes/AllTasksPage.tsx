@@ -17,6 +17,7 @@ import { Page, PageHeader } from "../components/ui/Page";
 
 const SORT_LABEL: Record<TaskSort, string> = {
   due: "Due date",
+  starred: "Starred first",
   manual: "Manual order",
   created: "Newest",
   updated: "Recently changed",
@@ -33,11 +34,12 @@ const FILTER_KEYS = [
   "status",
   "text",
   "includeDone",
+  "starred",
   "sort",
   "subtasks",
 ];
 
-/** Every task, filtered by project, person, status, due and text; sorted. */
+/** Every task, filtered by project, person, status, star and text; sorted. */
 export function AllTasksPage() {
   const app = useAppData();
   const id = useId();
@@ -61,6 +63,7 @@ export function AllTasksPage() {
     status: get("status") || undefined,
     text: get("text") || undefined,
     includeDone: get("includeDone") === "true" ? "true" : undefined,
+    starred: get("starred") === "true" ? "true" : undefined,
     sort: (get("sort") as TaskSort) || "due",
     parent: get("subtasks") === "true" ? undefined : "none",
     limit: String(LIMIT),
@@ -182,6 +185,20 @@ export function AllTasksPage() {
             </button>
           );
         })}
+        <button
+          type="button"
+          aria-pressed={get("starred") === "true"}
+          className={
+            "toggle-chip star-chip " +
+            (get("starred") === "true" ? "on" : "off")
+          }
+          onClick={() =>
+            set("starred", get("starred") === "true" ? "" : "true")
+          }
+        >
+          <Icon name="star" size={12} />
+          Starred
+        </button>
         <label className="check-label" htmlFor={`${id}-done`}>
           <input
             id={`${id}-done`}

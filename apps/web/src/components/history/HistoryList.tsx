@@ -27,6 +27,7 @@ const ACTOR_LABEL: Record<Actor, string> = {
 function kindIcon(kind: HistoryKind): IconName {
   if (kind === "task_completed") return "checkCircle";
   if (kind === "task_reopened") return "refresh";
+  if (kind === "task_starred" || kind === "task_unstarred") return "star";
   if (kind === "due_changed" || kind === "reminder_changed") return "calendar";
   if (kind === "comment_added") return "message";
   if (kind.startsWith("blocker") || kind === "task_unblocked") return "lock";

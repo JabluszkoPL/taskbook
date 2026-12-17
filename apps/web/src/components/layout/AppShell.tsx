@@ -13,7 +13,7 @@ import { showBrowserNotification } from "../../lib/notify";
 import { useTaskPanel } from "../../lib/panel";
 import { useSelection } from "../../lib/selection";
 import { toggleSidebar } from "../../lib/sidebar";
-import { useTaskActions } from "../../lib/taskActions";
+import { starAllNext, useTaskActions } from "../../lib/taskActions";
 import { achievements } from "../../lib/achievements";
 import { AchievementHost } from "../achievements/AchievementHost";
 import { unblockedMessages, unblockedToAnnounce } from "../../lib/unblocked";
@@ -160,6 +160,36 @@ export function AppShell() {
             check.click();
           }
         }
+      } else if (e.key === "*") {
+        // The star: on the selected rows, else the focused row, else the
+        // open task.
+        const starredOf = (id: string) =>
+          [...document.querySelectorAll<HTMLElement>("[data-task-id]")].find(
+            (el) => el.dataset.taskId === id,
+          )?.dataset.starred === "true";
+        if (sel.ids.length) {
+          e.preventDefault();
+          void a.setStars(sel.ids, starAllNext(sel.ids.map(starredOf)));
+          return;
+        }
+        const row = (
+          document.activeElement as HTMLElement | null
+        )?.closest<HTMLElement>("[data-task-row]");
+        if (row?.dataset.taskId) {
+          e.preventDefault();
+          void a.toggleStar({
+            id: row.dataset.taskId,
+            starred: row.dataset.starred === "true",
+          });
+        } else if (open) {
+          const star = document.querySelector<HTMLButtonElement>(
+            ".task-panel-head .star-btn",
+          );
+          if (star) {
+            e.preventDefault();
+            star.click();
+          }
+        }
       } else if (e.key === "[") {
         e.preventDefault();
         toggleSidebar();
@@ -195,8 +225,8 @@ export function AppShell() {
           <>
             <code>@name</code> people · <code>#project</code> ·{" "}
             <code>/stage</code> · <code>tomorrow</code>, <code>fri</code>,{" "}
-            <code>+3d</code>, <code>15.12</code> · <code>15:00</code> · paste
-            links
+            <code>+3d</code>, <code>15.12</code> · <code>15:00</code> ·{" "}
+            <code>!</code> star · paste links
           </>
         }
       >

@@ -73,6 +73,24 @@ export function assistantDoneMessage(
   }`;
 }
 
+/**
+ * Star or unstar one task. Kept as one small function so the toggle can be
+ * registered as an undoable action in one place.
+ */
+export function toggleStar(
+  task: Pick<TaskView, "id" | "starred">,
+): Promise<TaskView> {
+  return api.updateTask(task.id, { starred: !task.starred });
+}
+
+/**
+ * What `*` or the bulk bar does to several tasks: star them all, unless
+ * every one already has a star, then unstar them all.
+ */
+export function starAllNext(starred: readonly boolean[]): boolean {
+  return !starred.every(Boolean);
+}
+
 export function useTaskActions() {
   const toast = useToast();
   const confirm = useConfirm();
@@ -140,6 +158,19 @@ export function useTaskActions() {
         const done = await run(api.nudge(task.id));
         if (done) toast(`Nudged. Follow up ${shortDate(done.dueDate, today)}`);
         return done;
+      },
+      toggleStar: (task: Pick<TaskView, "id" | "starred">) =>
+        run(toggleStar(task)),
+      /** Star (or unstar) several tasks in one transaction. */
+      setStars: async (ids: readonly ID[], starred: boolean) => {
+        const res = await run(
+          api.bulk({ ids: [...ids], action: "star", starred }),
+        );
+        if (res)
+          toast(
+            `${starred ? "Starred" : "Unstarred"} ${ids.length} task${ids.length === 1 ? "" : "s"}`,
+          );
+        return res;
       },
       setDue: (id: ID, dueDate: IsoDate) =>
         run(api.updateTask(id, { dueDate })),

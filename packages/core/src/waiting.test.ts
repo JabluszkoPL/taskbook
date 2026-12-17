@@ -146,6 +146,7 @@ const base: Task = {
   title: "Ask for the build",
   notes: "",
   draft: "",
+  starred: false,
   status: "waiting",
   waitingOn: null,
   waitingSince: EARLIER,

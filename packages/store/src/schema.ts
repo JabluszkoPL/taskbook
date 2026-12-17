@@ -251,6 +251,11 @@ CREATE TABLE task_blockers (
 CREATE INDEX idx_task_blockers_blocked_by ON task_blockers(blocked_by_id);
 `;
 
+/** The priority star (Task.starred). */
+const V_STARRED = `
+ALTER TABLE tasks ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -260,6 +265,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 6, name: "waiting on a person", up: V6 },
   { version: 7, name: "stage dates", up: V7 },
   { version: 8, name: "task blockers", up: V8 },
+  { version: 9, name: "task star", up: V_STARRED },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

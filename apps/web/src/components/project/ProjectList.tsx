@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from "react";
 import type { ProjectView, TaskView } from "@taskbook/contracts";
-import { isClosed, type ID, type Stage } from "@taskbook/core";
+import { compareStarred, isClosed, type ID, type Stage } from "@taskbook/core";
 import {
   acceptTaskDrop,
   draggedTask,
@@ -92,9 +92,10 @@ function useCollapsed(
 }
 
 /**
- * The project's tasks grouped by stage, in manual order. Drag rows to
- * reorder or to move them to another stage; the row menu has Move up / Move
- * down / Move to stage for the keyboard. Done tasks hide behind "Show done".
+ * The project's tasks grouped by stage, starred first, then in manual order.
+ * Drag rows to reorder or to move them to another stage; the row menu has
+ * Move up / Move down / Move to stage for the keyboard. Done tasks hide
+ * behind "Show done".
  */
 export function ProjectList({
   project,
@@ -142,8 +143,12 @@ export function ProjectList({
     visible: TaskView[],
   ): MenuItem[] => {
     const at = visible.findIndex((t) => t.id === task.id);
-    const prev = visible[at - 1];
-    const next = visible[at + 1];
+    // Starred tasks lead their stage, so a row moves only among the rows
+    // with the same star.
+    const sameStar = (t: TaskView | undefined) =>
+      t && t.starred === task.starred ? t : undefined;
+    const prev = sameStar(visible[at - 1]);
+    const next = sameStar(visible[at + 1]);
     const ids = group.all.map((t) => t.id);
     const items: MenuItem[] = [
       {
@@ -230,9 +235,10 @@ export function ProjectList({
       </div>
 
       {groups.map((group) => {
-        const visible = group.all.filter(
-          (t) => showDone || !isClosed(t.status) || live.has(t.id),
-        );
+        // Starred first; the sort is stable, so manual order holds within.
+        const visible = group.all
+          .filter((t) => showDone || !isClosed(t.status) || live.has(t.id))
+          .sort(compareStarred);
         const open = group.all.filter((t) => !isClosed(t.status)).length;
         const isCollapsed = collapsed.has(group.key);
         const listId = `stage-${group.key}`;

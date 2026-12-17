@@ -33,6 +33,7 @@ import {
   DueBadge,
   PeopleAvatars,
   RepeatChip,
+  StarButton,
   StatusBadge,
   STATUS_ICON,
   TaskCheck,
@@ -68,7 +69,7 @@ const STATUS_CHOICES: TaskStatus[] = [
  * One task in a list: done checkbox, title (double-click to rename), due,
  * people, attachments and counts, plus postpone and more menus. Click opens
  * the side panel; Cmd/Ctrl/Shift-click selects for bulk actions; Enter opens,
- * X toggles done, arrows move between rows.
+ * X toggles done, * the star, arrows move between rows.
  */
 export function TaskRow({
   task,
@@ -140,6 +141,11 @@ export function TaskRow({
         setRenaming(true);
       },
     },
+    {
+      label: task.starred ? "Remove star" : "Star",
+      icon: "star",
+      onSelect: () => void act.toggleStar(task),
+    },
     ...(task.draft.trim()
       ? [
           {
@@ -182,6 +188,7 @@ export function TaskRow({
         (closed ? " closed" : "") +
         (app.settings.taskRows === "twoLine" ? " two-line" : "") +
         (task.recurrence ? " repeating" : "") +
+        (task.starred ? " starred" : "") +
         (phase && phase !== "reopened" ? " lingering" : "") +
         (phase === "counting" ? " counting" : "") +
         (leaving ? " leaving" : "") +
@@ -193,7 +200,12 @@ export function TaskRow({
       data-task-row=""
       data-task-id={task.id}
       data-status={task.status}
-      aria-label={selected ? `${task.title} (selected)` : task.title}
+      data-starred={task.starred ? "true" : undefined}
+      aria-label={
+        (task.starred ? "Starred: " : "") +
+        task.title +
+        (selected ? " (selected)" : "")
+      }
       onClick={(e) => {
         if (renaming) return;
         if (
@@ -316,6 +328,7 @@ export function TaskRow({
         <PeopleAvatars ids={task.personIds} />
       </div>
       <div className="task-actions" onClick={(e) => e.stopPropagation()}>
+        <StarButton task={task} onToggle={() => void act.toggleStar(task)} />
         {actions}
         {nudge && (
           <button

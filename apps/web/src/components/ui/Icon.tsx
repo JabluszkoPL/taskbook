@@ -264,6 +264,9 @@ const PATHS = {
     "M18 2H6v7a6 6 0 0 0 12 0V2Z",
   ],
   sparkle: ["M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z"],
+  star: [
+    "M12 2.5l2.94 5.96 6.56.95-4.75 4.63 1.12 6.54L12 17.5l-5.87 3.08 1.12-6.54L2.5 9.41l6.56-.95L12 2.5Z",
+  ],
 } as const;
 
 export type IconName = keyof typeof PATHS;

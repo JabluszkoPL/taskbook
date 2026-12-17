@@ -30,6 +30,8 @@
  *                     today (from tomorrow when a time alone has passed).
  *  - `@mentions` are never read as dates, times or repeats
  *  - URLs          -> attachments (kind detected), removed from the title
+ *  - `!`           -> starred, when it stands alone (`Fix crash ! tomorrow`);
+ *                     a `!` inside a word or a URL stays
  *
  * The first date, time and repeat win; later ones stay in the title.
  * Pure: the caller passes today's date and the known projects, stages and
@@ -73,7 +75,14 @@ export interface QuickAddContext {
 }
 
 export type QuickAddTokenKind =
-  "project" | "stage" | "date" | "time" | "repeat" | "person" | "attachment";
+  | "project"
+  | "stage"
+  | "date"
+  | "time"
+  | "repeat"
+  | "person"
+  | "attachment"
+  | "star";
 
 export interface QuickAddToken {
   kind: QuickAddTokenKind;
@@ -104,6 +113,8 @@ export interface QuickAddResult {
   recurrence: Recurrence | null;
   people: QuickAddPerson[];
   attachments: AttachmentData[];
+  /** A standalone `!` was typed. */
+  starred: boolean;
   tokens: QuickAddToken[];
 }
 
@@ -183,6 +194,9 @@ function maskMentions(text: string): string {
   return text.replace(/@[\p{L}\p{N}._-]*/gu, (m) => "\u0000".repeat(m.length));
 }
 
+/** A `!` on its own, between spaces: the priority star. */
+const STAR_TOKEN = /(?<=\s)!(?=\s)/u;
+
 const PROJECT_TOKEN = new RegExp(`(?<=^|\\s)#([${L}][${L}._-]*)`, "gu");
 const STAGE_TOKEN = new RegExp(`(?<=^|\\s)/([${L}][${L}._-]*)`, "gu");
 
@@ -223,6 +237,15 @@ export function parseQuickAdd(
   }
   for (const a of attachments) {
     tokens.push({ kind: "attachment", text: a.url, label: a.kind });
+  }
+
+  // The star: a `!` standing alone (URLs are gone, so never one of theirs).
+  let starred = false;
+  const star = STAR_TOKEN.exec(text);
+  if (star) {
+    starred = true;
+    tokens.push({ kind: "star", text: "!", label: "Starred" });
+    text = cut(text, star.index, star.index + 1);
   }
 
   // Project.
@@ -358,6 +381,7 @@ export function parseQuickAdd(
     recurrence,
     people,
     attachments,
+    starred,
     tokens,
   };
 }

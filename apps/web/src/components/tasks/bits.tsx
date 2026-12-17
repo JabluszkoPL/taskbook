@@ -1,5 +1,5 @@
 /**
- * Small pieces every task surface shares: the done checkbox, the due label,
+ * Small pieces every task surface shares: the done checkbox, the star, the due label,
  * the repeat chip, the draft chip, the waiting-on chip, the blocked chip, people avatars,
  * attachment chips and the status badge.
  */
@@ -34,6 +34,47 @@ import {
 } from "../../lib/format";
 import { Avatar } from "../ui/IconTile";
 import { Icon, type IconName } from "../ui/Icon";
+
+/**
+ * The priority star toggle. On rows and cards it shows on hover or keyboard
+ * focus, and always once starred (see tasks.css). `*` does the same from the
+ * keyboard.
+ */
+export function StarButton({
+  task,
+  onToggle,
+  size = 14,
+  className = "",
+}: {
+  task: Pick<TaskView, "title" | "starred">;
+  onToggle: () => void;
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <button
+      type="button"
+      className={
+        "star-btn" +
+        (task.starred ? " on" : "") +
+        (className ? ` ${className}` : "")
+      }
+      aria-pressed={task.starred}
+      aria-label={
+        task.starred
+          ? `Remove star from "${task.title}"`
+          : `Star "${task.title}"`
+      }
+      title={task.starred ? "Remove star (*)" : "Star: do it first (*)"}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggle();
+      }}
+    >
+      <Icon name="star" size={size} />
+    </button>
+  );
+}
 
 export function TaskCheck({
   status,

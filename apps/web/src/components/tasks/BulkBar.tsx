@@ -13,7 +13,8 @@ import { postponeChoices } from "./PostponeMenu";
 
 /**
  * Shown while rows are selected (Cmd/Shift-click): postpone, move, set
- * status or delete them all in one transaction (`POST /api/tasks/bulk`).
+ * status, star / unstar or delete them all in one transaction
+ * (`POST /api/tasks/bulk`).
  */
 export function BulkBar() {
   const selection = useSelection();
@@ -36,6 +37,10 @@ export function BulkBar() {
   };
   const status = async (s: TaskStatus) => {
     if (await act.run(api.bulk({ ids, action: "status", status: s }))) done();
+  };
+
+  const star = async (starred: boolean) => {
+    if (await act.setStars(ids, starred)) done();
   };
 
   const moveAll = async (projectId: string, stageId: string | null) => {
@@ -90,6 +95,12 @@ export function BulkBar() {
           (s) => ({ label: STATUS_LABEL[s], onSelect: () => void status(s) }),
         )}
       />
+      <Button small icon="star" onClick={() => void star(true)}>
+        Star
+      </Button>
+      <Button small onClick={() => void star(false)}>
+        Unstar
+      </Button>
       <Button
         small
         variant="danger"

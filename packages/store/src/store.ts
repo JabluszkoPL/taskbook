@@ -660,6 +660,7 @@ export class Store {
         dueTime: extra.dueTime !== undefined ? extra.dueTime : parsed.dueTime,
         recurrence:
           extra.recurrence !== undefined ? extra.recurrence : parsed.recurrence,
+        starred: extra.starred !== undefined ? extra.starred : parsed.starred,
         handles: [
           ...parsed.people.map((p) => p.handle),
           ...(extra.handles ?? []),
