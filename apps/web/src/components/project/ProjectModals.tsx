@@ -7,52 +7,9 @@ import { longDate, plural } from "../../lib/format";
 import { useTaskActions } from "../../lib/taskActions";
 import { Button } from "../ui/Button";
 import { Modal } from "../ui/Modal";
+import { ColorPicker, IconPicker } from "./ProjectLookPickers";
 
-export const PROJECT_COLORS = [
-  "#3f7d4e",
-  "#5b7fb8",
-  "#c98a2e",
-  "#b65a6e",
-  "#7d68b0",
-  "#3b8f8f",
-  "#c4553f",
-  "#8aa04a",
-];
-
-export function ColorPicker({
-  value,
-  onChange,
-}: {
-  value: string;
-  onChange: (color: string) => void;
-}) {
-  return (
-    <div className="color-picker" role="radiogroup" aria-label="Color">
-      <button
-        type="button"
-        role="radio"
-        aria-checked={!value}
-        aria-label="No color"
-        className={"swatch swatch-none" + (!value ? " on" : "")}
-        onClick={() => onChange("")}
-      />
-      {PROJECT_COLORS.map((c) => (
-        <button
-          key={c}
-          type="button"
-          role="radio"
-          aria-checked={value === c}
-          aria-label={`Color ${c}`}
-          className={"swatch" + (value === c ? " on" : "")}
-          style={{ background: c }}
-          onClick={() => onChange(c)}
-        />
-      ))}
-    </div>
-  );
-}
-
-/** New project: name, emoji, color, stages (one per line or comma-separated). */
+/** New project: name, icon, color, stages (one per line or comma-separated). */
 export function NewProjectModal({
   open,
   onClose,
@@ -65,12 +22,13 @@ export function NewProjectModal({
   const navigate = useNavigate();
   const [name, setName] = useState("");
   const [emoji, setEmoji] = useState("");
-  const [color, setColor] = useState(PROJECT_COLORS[0]!);
+  const [color, setColor] = useState("");
   const [stages, setStages] = useState("");
   useEffect(() => {
     if (open) {
       setName("");
       setEmoji("");
+      setColor("");
       setStages("");
     }
   }, [open]);
@@ -108,23 +66,17 @@ export function NewProjectModal({
             required
           />
         </div>
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor={`${id}-emoji`}>Emoji</label>
-            <input
-              id={`${id}-emoji`}
-              type="text"
-              className="emoji-input"
-              value={emoji}
-              maxLength={8}
-              placeholder="🚀"
-              onChange={(e) => setEmoji(e.target.value)}
-            />
-          </div>
-          <div className="field">
-            <span className="field-label">Color</span>
-            <ColorPicker value={color} onChange={setColor} />
-          </div>
+        <div className="field">
+          <span className="field-label">Color</span>
+          <ColorPicker value={color} onChange={setColor} />
+        </div>
+        <div className="field">
+          <span className="field-label">Icon</span>
+          <IconPicker
+            value={emoji}
+            color={color || "var(--accent)"}
+            onChange={setEmoji}
+          />
         </div>
         <div className="field">
           <label htmlFor={`${id}-stages`}>

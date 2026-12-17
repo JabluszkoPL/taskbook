@@ -31,6 +31,7 @@ import { api } from "./api";
 import type { DoneToday } from "./celebrate";
 import { applyTheme } from "./theme";
 import { useQuery } from "./useQuery";
+import { projectIcon } from "./projectLook";
 
 export interface AppData {
   version: string;
@@ -148,7 +149,10 @@ export function useAppData(): AppData {
   return ctx;
 }
 
-/** Project label with its emoji, for selects and chips. */
+/**
+ * Project label with its emoji, for selects and chips. A project with a
+ * line icon instead (lib/projectLook) is its name alone: text cannot show it.
+ */
 export function projectLabel(p: Pick<ProjectView, "name" | "emoji">): string {
-  return p.emoji ? `${p.emoji} ${p.name}` : p.name;
+  return p.emoji && !projectIcon(p.emoji) ? `${p.emoji} ${p.name}` : p.name;
 }

@@ -5,6 +5,7 @@ import { fuzzyScore } from "@taskbook/core";
 import { useAppData } from "../lib/appData";
 import { dueText, plural } from "../lib/format";
 import { useTaskPanel } from "../lib/panel";
+import { projectColor, projectIcon } from "../lib/projectLook";
 import {
   FromTemplateModal,
   NewProjectModal,
@@ -121,18 +122,14 @@ export function ProjectTile({
   project: ProjectView;
   size?: "sm" | "md" | "lg";
 }) {
-  if (project.emoji)
-    return (
-      <IconTile
-        text={project.emoji}
-        color={project.color || null}
-        size={size}
-      />
-    );
+  const color = projectColor(project);
+  const icon = projectIcon(project.emoji);
+  if (project.emoji && !icon)
+    return <IconTile text={project.emoji} color={color} size={size} />;
   return (
     <IconTile
-      icon={project.isInbox ? "inbox" : "folder"}
-      color={project.color || null}
+      icon={icon ?? (project.isInbox ? "inbox" : "folder")}
+      color={color}
       size={size}
     />
   );
@@ -154,7 +151,7 @@ function ProjectCard({ project: p }: { project: ProjectView }) {
   return (
     <li
       className={"project-card" + (p.status === "archived" ? " archived" : "")}
-      style={p.color ? { ["--tile" as string]: p.color } : undefined}
+      style={{ ["--tile" as string]: projectColor(p) }}
     >
       <div className="project-card-head">
         <ProjectTile project={p} />

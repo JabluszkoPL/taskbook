@@ -163,12 +163,19 @@
 .tl-project-name:hover .tl-name {
   text-decoration: underline;
 }
-.tl-dot {
+.tl-mark {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.tl-mark-dot {
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--bar);
+  background: var(--mark);
+}
+.tl-mark-icon {
+  color: var(--mark);
 }
 .tl-name {
   overflow: hidden;

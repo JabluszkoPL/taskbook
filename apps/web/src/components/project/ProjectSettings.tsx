@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { ProjectView } from "@taskbook/contracts";
 import type { ProjectStatus, Stage } from "@taskbook/core";
@@ -14,18 +14,15 @@ import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { Segmented } from "../ui/Segmented";
 import { useToast } from "../ui/Toast";
-import {
-  ApplyTemplateModal,
-  ColorPicker,
-  SaveAsTemplateModal,
-} from "./ProjectModals";
+import { projectColor } from "../../lib/projectLook";
+import { ApplyTemplateModal, SaveAsTemplateModal } from "./ProjectModals";
+import { ColorPicker, IconPicker } from "./ProjectLookPickers";
 
 /**
  * A project's settings: look and status, stages (add, rename, note, dates,
  * reorder, delete), links, templates, archive and delete.
  */
 export function ProjectSettings({ project }: { project: ProjectView }) {
-  const id = useId();
   const act = useTaskActions();
   const confirm = useConfirm();
   const navigate = useNavigate();
@@ -38,21 +35,17 @@ export function ProjectSettings({ project }: { project: ProjectView }) {
   return (
     <div className="settings-stack">
       <SettingsGroup title="General" icon="sliders">
-        <SettingsRow label="Emoji" htmlFor={`${id}-emoji`}>
-          <DraftInput
-            id={`${id}-emoji`}
-            type="text"
-            className="emoji-input"
-            maxLength={8}
-            value={project.emoji}
-            placeholder="🚀"
-            onCommit={(v) => update({ emoji: v.trim() })}
-          />
-        </SettingsRow>
         <SettingsRow label="Color">
           <ColorPicker
             value={project.color}
             onChange={(color) => void update({ color })}
+          />
+        </SettingsRow>
+        <SettingsRow label="Icon">
+          <IconPicker
+            value={project.emoji}
+            color={projectColor(project)}
+            onChange={(emoji) => void update({ emoji })}
           />
         </SettingsRow>
         {!project.isInbox && (

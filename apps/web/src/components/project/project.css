@@ -563,10 +563,75 @@ textarea.project-desc:focus {
   );
   border-color: var(--border);
 }
+/* The last swatch opens the system colour picker: a colour wheel until a
+   custom colour is chosen, then that colour. */
+.swatch-custom {
+  position: relative;
+  display: inline-block;
+  cursor: pointer;
+  background: conic-gradient(
+    from 0deg,
+    var(--cat-6),
+    var(--cat-2),
+    var(--cat-7),
+    var(--cat-5),
+    var(--cat-1),
+    var(--cat-4),
+    var(--cat-3),
+    var(--cat-6)
+  );
+}
+.swatch-custom:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .emoji-input {
   width: 72px;
   text-align: center;
   font-size: 16px;
+}
+
+/* --- icon picker: line icons in the project's colour, or an emoji --- */
+.icon-picker {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.icon-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, 32px);
+  gap: 4px;
+  max-width: 400px;
+}
+.icon-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--mark);
+}
+.icon-choice:hover {
+  background: var(--hover-soft);
+}
+.icon-choice.on {
+  background: color-mix(in srgb, var(--mark) 16%, var(--panel));
+  border-color: var(--mark);
+}
+.icon-choice-none {
+  color: var(--muted);
+}
+.icon-picker-emoji {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 13px;
+  color: var(--muted);
 }
 
 /* --- template editor --- */

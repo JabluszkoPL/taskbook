@@ -21,7 +21,9 @@ import {
 import { api } from "../lib/api";
 import { useAppData } from "../lib/appData";
 import { MONTH_NAMES, MONTHS, shortDate } from "../lib/format";
+import { projectColor } from "../lib/projectLook";
 import { useQuery } from "../lib/useQuery";
+import { ProjectMark } from "../components/project/ProjectMark";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Callout } from "../components/ui/Callout";
@@ -82,11 +84,6 @@ function sourceText(span: StageSpan): string {
   if (span.startDerived) return "start from task due dates";
   if (span.endDerived) return "end from task due dates";
   return "stage dates";
-}
-
-/** A project's bar colour: its own, else a category colour by position. */
-function barColor(p: TimelineProject, index: number): string {
-  return p.color || `var(--cat-${index % 10})`;
 }
 
 /**
@@ -231,7 +228,7 @@ export function TimelinePage() {
                 <ProjectRows
                   key={p.id}
                   project={p}
-                  color={barColor(p, all.indexOf(p))}
+                  color={projectColor(p)}
                   from={from}
                   to={to}
                   today={today}
@@ -273,11 +270,7 @@ function ProjectRows({
       <div className="tl-row tl-project-row">
         <div className="tl-label">
           <Link to={`/projects/${p.id}`} className="tl-project-name">
-            {p.emoji ? (
-              <span aria-hidden="true">{p.emoji}</span>
-            ) : (
-              <span className="tl-dot" aria-hidden="true" />
-            )}
+            <ProjectMark project={p} size={15} className="tl-mark" />
             <span className="tl-name">{p.name}</span>
           </Link>
           {p.status === "paused" && (

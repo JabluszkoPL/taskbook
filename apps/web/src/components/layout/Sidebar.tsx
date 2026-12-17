@@ -1,9 +1,10 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, matchPath, useLocation } from "react-router-dom";
 import { useSyncExternalStore } from "react";
-import { projectLabel, useAppData } from "../../lib/appData";
+import { useAppData } from "../../lib/appData";
 import { liveStatus, onLiveStatus } from "../../lib/live";
 import { toggleSidebar, useSidebar } from "../../lib/sidebar";
+import { ProjectMark } from "../project/ProjectMark";
 import { Icon, type IconName } from "../ui/Icon";
 import { UpdateButton } from "./UpdateButton";
 import "./layout.css";
@@ -186,22 +187,8 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
                     aria-current={active ? "page" : undefined}
                     title={p.name}
                   >
-                    {p.emoji ? (
-                      <span className="sidebar-item-emoji" aria-hidden="true">
-                        {p.emoji}
-                      </span>
-                    ) : (
-                      <span
-                        className="sidebar-item-dot"
-                        style={
-                          p.color ? { ["--dot" as string]: p.color } : undefined
-                        }
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span className="sidebar-item-label">
-                      {p.emoji ? p.name : projectLabel(p)}
-                    </span>
+                    <ProjectMark project={p} className="sidebar-mark" />
+                    <span className="sidebar-item-label">{p.name}</span>
                     {p.counts.open > 0 && (
                       <span
                         className={
