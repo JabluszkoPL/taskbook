@@ -6,9 +6,10 @@
 .quick-add {
   margin-bottom: var(--space-4);
 }
+/* The field grows with its text: the icon and button stay on the first line. */
 .quick-add-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   padding: 4px 6px 4px 12px;
   border: 1px solid var(--border);
@@ -23,6 +24,10 @@
 .quick-add-icon {
   color: var(--accent);
   flex: none;
+  margin-top: 9px;
+}
+.quick-add-row .btn {
+  margin-top: 4px;
 }
 /* Qualified twice so it beats `.modal textarea` in the quick-add dialog. */
 .quick-add .quick-add-row textarea {
@@ -41,16 +46,6 @@
 }
 .quick-add .quick-add-row textarea:focus {
   outline: none;
-}
-/* A pasted list: the field grows, the icon and button stay at the top. */
-.quick-add-row.is-multi {
-  align-items: flex-start;
-}
-.quick-add-row.is-multi .quick-add-icon {
-  margin-top: 9px;
-}
-.quick-add-row.is-multi .btn {
-  margin-top: 2px;
 }
 .quick-preview {
   display: flex;
@@ -180,8 +175,11 @@
   padding-bottom: 4px;
   font-size: 13px;
 }
-.quick-add-inline .quick-add-row.is-multi .quick-add-icon {
+.quick-add-inline .quick-add-icon {
   margin-top: 6px;
+}
+.quick-add-inline .quick-add-row .btn {
+  margin-top: 1px;
 }
 .quick-add-modal {
   width: 640px;

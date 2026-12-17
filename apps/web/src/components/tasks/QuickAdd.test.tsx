@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import { renderApp } from "../../test/render";
-import { task } from "../../test/fixtures";
+import { detail, task } from "../../test/fixtures";
 
 describe("quick add", () => {
   it("previews what the line means, then creates the task", async () => {
@@ -252,6 +252,132 @@ describe("quick add", () => {
     ).toBeDisabled();
     await user.keyboard("{Enter}");
     expect(server.called("POST /api/tasks/quick-add/batch")).toHaveLength(0);
+  });
+
+  it("adds a pasted list as subtasks, without a project picker", async () => {
+    const parent = task({ id: "t1", title: "Trip", projectId: "alpha" });
+    const { user, server } = renderApp("/?task=t1", {
+      "GET /api/tasks/:id": () => detail(parent),
+      "POST /api/tasks/quick-add/batch": () => ({
+        status: 201,
+        body: {
+          items: [],
+          tasks: [
+            task({ id: "s1", title: "Book #alpha", parentId: "t1" }),
+            task({ id: "s2", title: "Pack /beta", parentId: "t1" }),
+          ],
+        },
+      }),
+    });
+    const input = await screen.findByRole("textbox", { name: "Add a subtask" });
+    await user.click(input);
+    await user.paste("Book #alpha\nPack /beta");
+    const batch = input
+      .closest(".quick-add")!
+      .querySelector(".quick-batch") as HTMLElement;
+    expect(batch).toHaveTextContent("2 tasks");
+    expect(within(batch).queryByRole("combobox")).toBeNull();
+    const rows = within(batch).getAllByRole("listitem");
+    expect(rows[0]).toHaveTextContent("Book #alpha");
+    expect(rows[1]).toHaveTextContent("Pack /beta");
+    expect(batch.querySelector(".token-project, .token-stage")).toBeNull();
+
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/quick-add/batch")).toHaveLength(1),
+    );
+    expect(server.called("POST /api/tasks/quick-add/batch")[0]!.body).toEqual({
+      lines: ["Book #alpha", "Pack /beta"],
+      stageId: null,
+      parentId: "t1",
+    });
+  });
+
+  it("keeps a stage list's stage only for that list's project", async () => {
+    const { user, server } = renderApp("/projects/alpha", {
+      "POST /api/tasks/quick-add/batch": () => ({
+        status: 201,
+        body: {
+          items: [],
+          tasks: [
+            task({ id: "b1", title: "One" }),
+            task({ id: "b2", title: "Two" }),
+          ],
+        },
+      }),
+    });
+    const input = await screen.findByRole("textbox", {
+      name: "Add a task to Pre-production",
+    });
+    await user.click(input);
+    await user.paste("One\nTwo /beta");
+    const batch = input
+      .closest(".quick-add")!
+      .querySelector(".quick-batch") as HTMLElement;
+    const rows = within(batch).getAllByRole("listitem");
+    expect(rows[0]!.querySelector(".token-stage")).toHaveTextContent(
+      "Pre-production",
+    );
+    expect(rows[1]!.querySelector(".token-stage")).toHaveTextContent("Beta");
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/quick-add/batch")).toHaveLength(1),
+    );
+    expect(
+      server.called("POST /api/tasks/quick-add/batch")[0]!.body,
+    ).toMatchObject({ projectId: "alpha", stageId: "s-pre" });
+
+    await user.click(input);
+    await user.paste("Three\nFour");
+    // The list was cleared after adding: a new preview.
+    const again = input
+      .closest(".quick-add")!
+      .querySelector(".quick-batch") as HTMLElement;
+    expect(again.querySelector(".token-stage")).toHaveTextContent(
+      "Pre-production",
+    );
+    await user.selectOptions(
+      within(again).getByRole("combobox", {
+        name: "Project for lines without #project",
+      }),
+      "",
+    );
+    expect(again.querySelector(".token-stage")).toBeNull();
+    await user.click(input);
+    await user.keyboard("{Enter}");
+    await waitFor(() =>
+      expect(server.called("POST /api/tasks/quick-add/batch")).toHaveLength(2),
+    );
+    const second = server.called("POST /api/tasks/quick-add/batch")[1]!.body;
+    expect(second).toMatchObject({ lines: ["Three", "Four"], stageId: null });
+    expect(second).not.toHaveProperty("projectId");
+  });
+
+  it("names a line with no title left and sends nothing", async () => {
+    const { user, server } = renderApp("/");
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await user.click(input);
+    await user.paste("Good one\n#alpha tomorrow");
+    await user.keyboard("{Enter}");
+    expect(
+      await screen.findByText("Line 2 has nothing left for a title."),
+    ).toBeInTheDocument();
+    expect(server.called("POST /api/tasks/quick-add/batch")).toHaveLength(0);
+    expect(input).toHaveValue("Good one\n#alpha tomorrow");
+  });
+
+  it("shows nothing to add for line breaks without a task", async () => {
+    const { user } = renderApp("/");
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await user.click(input);
+    await user.paste("-\n---\n-");
+    expect(document.querySelector(".quick-batch")).toBeNull();
+    expect(document.querySelector(".quick-preview")).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Add/ })).toBeNull();
   });
 
   it("opens from anywhere with N", async () => {

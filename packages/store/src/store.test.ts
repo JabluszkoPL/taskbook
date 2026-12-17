@@ -1814,7 +1814,7 @@ describe("quick add batch", () => {
       stageId: p.stages[0].id,
     });
     expect(changes).toHaveLength(1);
-    expect(historyCount() - before).toBeGreaterThanOrEqual(4);
+    expect(historyCount()).toBeGreaterThan(before);
     expect(res.items.map((i) => i.line)).toEqual([
       "Send deck @zoe tomorrow",
       "Pay rent",
@@ -1838,6 +1838,25 @@ describe("quick add batch", () => {
       1,
     );
     expect(res.tasks![0].personIds).toEqual(res.tasks![3].personIds);
+    // Exactly one task_created per task.
+    for (const t of res.tasks!) {
+      expect(
+        store.getTask(t.id).history.filter((e) => e.kind === "task_created"),
+      ).toHaveLength(1);
+    }
+  });
+
+  it("starts a ticked repeating line open, so its rule lives on", () => {
+    const res = store.quickAddBatch({
+      lines: ["- [x] Water plants every monday", "- [x] Pay rent"],
+    });
+    expect(res.items.map((i) => i.done)).toEqual([false, true]);
+    expect(
+      res.tasks!.map((t) => [t.title, t.status, t.recurrence?.kind ?? null]),
+    ).toEqual([
+      ["Water plants", "todo", "weekly"],
+      ["Pay rent", "done", null],
+    ]);
   });
 
   it("is all or nothing, previews on a dry run and caps the count", () => {
@@ -1856,9 +1875,9 @@ describe("quick add batch", () => {
         lines: Array.from({ length: 101 }, (_, i) => `Task ${i}`),
       }),
     ).toThrow(/At most 100/);
-    // A multi-line string inside the list is split too.
+    // A multi-line string inside the list is split too; rules are skipped.
     expect(
-      store.quickAddBatch({ lines: ["One\nTwo\r\nThree"] }).tasks,
+      store.quickAddBatch({ lines: ["One\nTwo\r\n---\nThree"] }).tasks,
     ).toHaveLength(3);
   });
 

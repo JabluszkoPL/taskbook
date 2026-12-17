@@ -328,6 +328,8 @@ describe("write tools", () => {
       /Line 2/,
     );
     expect(fails("create_tasks", {})).toMatch(/either lines or text/);
+    // Blank lines pass the schema and are skipped.
+    expect(run("create_tasks", { lines: ["One", "", "Two"] }).count).toBe(2);
     expect(fails("create_tasks", { lines: ["a"], stage: "Beta" })).toMatch(
       /needs project/,
     );

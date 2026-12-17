@@ -55,7 +55,8 @@ import {
   undoPlan,
   parseGoogleDocMarkdown,
   parseQuickAdd,
-  readQuickAddLine,
+  quickAddLineDone,
+  splitQuickAddLines,
   QUICK_ADD_MAX_LINES,
   warsawParts,
   warsawToday,
@@ -660,7 +661,7 @@ export class Store {
   /**
    * Many quick-add lines in one transaction (a pasted list): one task per
    * non-empty line, its list marker stripped and a checked box read as done
-   * (core `quickAddLines.ts`); each gets its own history. All or nothing: a
+   * unless the line repeats (core `quickAddLines.ts`); each gets its own history. All or nothing: a
    * line with nothing left for a title creates no task at all. In a subtask
    * batch (`parentId`) `#project` and `/stage` are not read.
    */
@@ -676,10 +677,7 @@ export class Store {
     ) {
       throw badRequest("Quick add needs lines (a list of strings).");
     }
-    const lines = req.lines
-      .flatMap((l) => l.split(/\r\n|\r|\n/))
-      .map((l) => readQuickAddLine(l))
-      .filter((l) => l.text !== "");
+    const lines = req.lines.flatMap((l) => splitQuickAddLines(l));
     if (lines.length === 0) throw badRequest("No lines to add.");
     if (lines.length > QUICK_ADD_MAX_LINES)
       throw badRequest(
@@ -687,14 +685,14 @@ export class Store {
       );
     const subtask = Boolean(req.parentId);
     const ctx = this.quickAddContext(req.projectId);
-    const items = lines.map((l) => ({
-      line: l.text,
-      done: l.done,
-      parsed: parseQuickAdd(
+    const items = lines.map((l) => {
+      const parsed = parseQuickAdd(
         l.text,
         subtask ? { ...ctx, projects: [], stages: [] } : ctx,
-      ),
-    }));
+      );
+      // A ticked line that repeats starts the series open.
+      return { line: l.text, done: quickAddLineDone(l, parsed), parsed };
+    });
     if (req.dryRun) return { items };
     const untitled = items.findIndex((i) => !i.parsed.title);
     if (untitled >= 0)

@@ -1,8 +1,16 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { TaskView } from "@taskbook/contracts";
 import {
   isQuickAddBatch,
   parseQuickAdd,
+  quickAddLineDone,
   QUICK_ADD_MAX_LINES,
   splitLines,
   splitQuickAddLines,
@@ -69,6 +77,8 @@ export function QuickAdd({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const subtask = parentId !== null;
   const batch = isQuickAddBatch(line);
+  // Line breaks with nothing to add ("-\n-"): no preview, no button.
+  const empty = !line.trim() || (!batch && /[\r\n]/.test(line));
 
   // The project for batch lines without `#project`: the list's, by default.
   const [batchProject, setBatchProject] = useState<ID | "">(projectId ?? "");
@@ -78,13 +88,13 @@ export function QuickAdd({
   const listStage = listProject === projectId ? stageId : null;
 
   const parsed = useMemo(() => {
-    if (batch || !line.trim()) return null;
+    if (batch || empty) return null;
     const ctx = app.quickAddContext(projectId);
     return parseQuickAdd(
       line,
       subtask ? { ...ctx, projects: [], stages: [] } : ctx,
     );
-  }, [batch, line, app, projectId, subtask]);
+  }, [batch, empty, line, app, projectId, subtask]);
   const impliedProject =
     parsed && !subtask && !parsed.projectId && projectId
       ? app.project(projectId)
@@ -102,10 +112,11 @@ export function QuickAdd({
     if (!batch) return null;
     const ctx = app.quickAddContext(listProject);
     const c = subtask ? { ...ctx, projects: [], stages: [] } : ctx;
-    return splitQuickAddLines(line).map((l) => ({
-      ...l,
-      parsed: parseQuickAdd(l.text, c),
-    }));
+    return splitQuickAddLines(line).map((l) => {
+      const parsed = parseQuickAdd(l.text, c);
+      // A ticked line that repeats starts open (as the host creates it).
+      return { ...l, done: quickAddLineDone(l, parsed), parsed };
+    });
   }, [batch, line, app, listProject, subtask]);
   const tooMany = rows !== null && rows.length > QUICK_ADD_MAX_LINES;
   const batchProjects = useMemo(
@@ -115,6 +126,19 @@ export function QuickAdd({
       ),
     [app.projects, batchProject],
   );
+
+  // The field grows with its content (wrapped lines too), up to 8 lines.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "";
+    if (!line || !el.scrollHeight) return;
+    const css = getComputedStyle(el);
+    const lineHeight = parseFloat(css.lineHeight) || 20;
+    const padding =
+      (parseFloat(css.paddingTop) || 0) + (parseFloat(css.paddingBottom) || 0);
+    el.style.height = `${Math.min(el.scrollHeight, lineHeight * 8 + padding)}px`;
+  }, [line]);
 
   const focusField = () => {
     // Focus must never fall to <body>, where the next "n" would open the
@@ -185,7 +209,7 @@ export function QuickAdd({
   };
 
   const submit = async () => {
-    if (!line.trim() || busy) return;
+    if (empty || busy) return;
     setBusy(true);
     try {
       await (batch ? submitBatch() : submitOne());
@@ -208,15 +232,13 @@ export function QuickAdd({
     focusField();
   };
 
-  const lineCount = splitLines(line).length;
-
   return (
     <div className={"quick-add" + (className ? ` ${className}` : "")}>
-      <div className={"quick-add-row" + (batch ? " is-multi" : "")}>
+      <div className="quick-add-row">
         <Icon name="plus" size={16} className="quick-add-icon" />
         <textarea
           ref={inputRef}
-          rows={Math.min(Math.max(lineCount, 1), 8)}
+          rows={1}
           aria-label={label}
           aria-busy={busy || undefined}
           aria-describedby={parsed || rows ? previewId : undefined}
@@ -228,7 +250,8 @@ export function QuickAdd({
           onChange={(e) => setLine(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
-              if (e.nativeEvent.isComposing) return;
+              // Still composing (an IME); Safari reports keyCode 229.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               e.preventDefault();
               void submit();
             } else if (e.key === "Escape") {
@@ -239,7 +262,7 @@ export function QuickAdd({
             }
           }}
         />
-        {line.trim() && (
+        {!empty && (
           <button
             type="button"
             className="btn primary small"

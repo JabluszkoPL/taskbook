@@ -357,9 +357,13 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "create_tasks",
     "Create many tasks",
-    "Create up to 100 tasks at once, one per quick-add line (same syntax as create_task's line), in one transaction: all or nothing. List markers (- , * , 1. , [ ] ) are stripped and a checked box ([x]) makes the task done. project / stage apply to lines without #project. dry_run previews. Returns the created tasks.",
+    "Create up to 100 tasks at once, one per quick-add line (same syntax as create_task's line), in one transaction: all or nothing. List markers (- , * , 1. , [ ] ) are stripped and a checked box ([x]) makes the task done (a repeating one starts open). project / stage apply to lines without #project. dry_run previews. Returns the created tasks.",
     obj({
-      lines: list("Quick-add lines, one task each.", undefined, 100),
+      lines: list(
+        "Quick-add lines, one task each; blank ones are skipped.",
+        { type: "string" },
+        100,
+      ),
       text: text(
         "Multi-line text, one task per non-empty line. Give this or lines.",
       ),

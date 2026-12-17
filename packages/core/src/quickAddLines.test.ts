@@ -1,5 +1,6 @@
 import {
   isQuickAddBatch,
+  quickAddLineDone,
   readQuickAddLine,
   splitQuickAddLines,
 } from "./quickAddLines";
@@ -10,7 +11,8 @@ describe("quick add lines: markers", () => {
     ["* Call the bank", "Call the bank"],
     ["+ Call the bank", "Call the bank"],
     ["• Call the bank", "Call the bank"],
-    ["– Call the bank", "Call the bank"],
+    ["\u2013 Call the bank", "Call the bank"],
+    ["\u2014 Call the bank", "Call the bank"],
     ["1. Book flights", "Book flights"],
     ["12) Book flights", "Book flights"],
     ["[ ] Pack", "Pack"],
@@ -58,6 +60,21 @@ describe("quick add lines: markers", () => {
     expect(readQuickAddLine("- [ ]").text).toBe("");
     expect(readQuickAddLine("1.").text).toBe("");
   });
+
+  it.each([["---"], ["* * *"], ["___"], ["==="], ["- - - -"]])(
+    "skips the rule %j",
+    (line) => {
+      expect(readQuickAddLine(line).text).toBe("");
+    },
+  );
+
+  it("keeps a tick only on a line that does not repeat", () => {
+    expect(quickAddLineDone({ done: true }, { recurrence: null })).toBe(true);
+    expect(
+      quickAddLineDone({ done: true }, { recurrence: { kind: "daily" } }),
+    ).toBe(false);
+    expect(quickAddLineDone({ done: false }, { recurrence: null })).toBe(false);
+  });
 });
 
 describe("quick add lines: splitting", () => {
@@ -76,5 +93,7 @@ describe("quick add lines: splitting", () => {
     expect(isQuickAddBatch("One\nTwo")).toBe(true);
     expect(isQuickAddBatch("One\n")).toBe(true);
     expect(isQuickAddBatch("\n \n")).toBe(false);
+    expect(isQuickAddBatch("-\n-")).toBe(false);
+    expect(isQuickAddBatch("---\n* * *")).toBe(false);
   });
 });

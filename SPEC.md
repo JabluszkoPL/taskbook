@@ -215,9 +215,11 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   **Many lines at once** (core `quickAddLines.ts`): pasting several lines,
   or Shift+Enter for a new line, makes a batch, one task per non-empty line,
   each parsed on its own. A leading list marker is stripped (`- `, `* `,
-  `+ `, `• `, `1. `, `1) `, `[ ] `, `- [ ] `, `☐`); a checked box (`[x]`,
-  `- [x] `, `☑`, `☒`, `✅`, `✔`) creates the task done. A single line stays
-  as typed (its marker too). The preview turns into a list of rows (title
+  `+ `, `• `, dashes, `1. `, `1) `, `[ ] `, `- [ ] `, `☐`); Markdown rules
+  (`---`, `* * *`) are skipped; a checked box (`[x]`, `- [x] `, `☑`, `☒`,
+  `✅`, `✔`) creates the task done, except on a line with a repeat rule,
+  which starts the series open. A single line stays as typed (its marker
+  too); line breaks with nothing to add show no preview. The preview turns into a list of rows (title
   and chips, Done for a ticked line), each with a remove button, under a
   header "7 tasks" and a "Project for lines without #project" picker that
   defaults to the list's project (the project page quick add was opened on;
@@ -414,7 +416,8 @@ Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
-line), `create_tasks` (up to 100 quick-add lines in one transaction), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
+line), `create_tasks` (up to 100 quick-add lines in one transaction),
+`update_task` (also `waiting_on`: a person, or null / `""` to clear),
 `complete_task`, `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task`,
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
