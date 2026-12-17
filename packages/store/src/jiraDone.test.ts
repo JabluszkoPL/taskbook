@@ -14,11 +14,22 @@ beforeEach(() => {
 const jiraDone = () =>
   store.undeliveredNotifications().filter((n) => n.kind === "jira_done");
 
+/**
+ * A task linking `keys`, each already read once as "To Do" (by hand, so
+ * nothing is suggested): the first status a link gets is not a transition.
+ */
 function jiraTask(title: string, ...keys: string[]) {
-  return store.createTask({
+  const task = store.createTask({
     title,
     attachments: keys.map((text) => ({ text })),
   });
+  const jira = task.attachments.filter((a) => a.kind === "jira");
+  store.setAttachmentStatuses(
+    jira.map((a) => a.id),
+    "To Do",
+    "user",
+  );
+  return task;
 }
 
 const linkIds = (taskId: string) =>
@@ -71,6 +82,35 @@ describe("Jira done suggestions", () => {
     expect(store.taskView(task.id).jiraDoneSuggested).toBe(false);
     t.setNow("2026-12-14T10:30:00.000Z");
     store.applyJiraStatuses({ "ABC-1": "Closed" }, "system");
+    expect(store.taskView(task.id).jiraDoneSuggested).toBe(true);
+    expect(jiraDone()).toHaveLength(2);
+  });
+
+  it("does not count the first status read for a new link", () => {
+    const task = store.createTask({
+      title: "Verify ABC-1 on prod",
+      attachments: [{ text: "ABC-1" }],
+    });
+    store.applyJiraStatuses({ "ABC-1": "Done" });
+    expect(store.taskView(task.id).jiraDoneSuggested).toBe(false);
+    expect(jiraDone()).toEqual([]);
+  });
+
+  it("keeps a live suggestion from Resolved to Closed, without a second notification", () => {
+    const task = jiraTask("Moves on", "ABC-1");
+    store.applyJiraStatuses({ "ABC-1": "Resolved" });
+    expect(jiraDone()).toHaveLength(1);
+    t.setNow("2026-12-14T09:30:00.000Z");
+    store.applyJiraStatuses({ "ABC-1": "Closed" });
+    const view = store.taskView(task.id);
+    expect(view.jiraDoneSuggested).toBe(true);
+    expect(view.attachments[0].doneSuggestedFor).toBe("Closed");
+    expect(jiraDone()).toHaveLength(1);
+
+    // Dismissed, the next done-like status is a new suggestion.
+    store.dismissJiraDone(task.id);
+    t.setNow("2026-12-14T10:00:00.000Z");
+    store.applyJiraStatuses({ "ABC-1": "Done" });
     expect(store.taskView(task.id).jiraDoneSuggested).toBe(true);
     expect(jiraDone()).toHaveLength(2);
   });
@@ -176,7 +216,9 @@ describe("Jira done suggestions", () => {
       recurrence: { kind: "daily" },
       attachments: [{ text: "ABC-9" }],
     });
+    store.setAttachmentStatuses(linkIds(task.id), "To Do", "user");
     store.applyJiraStatuses({ "ABC-9": "Done" });
+    expect(store.taskView(task.id).jiraDoneSuggested).toBe(true);
     store.completeTask(task.id);
     const next = store
       .listTasks()

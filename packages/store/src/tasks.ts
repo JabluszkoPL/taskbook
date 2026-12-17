@@ -43,6 +43,7 @@ import {
   isClosed,
   isIsoDate,
   isAllowedUrl,
+  isJiraDone,
   isLocalDateTime,
   localDateTimeToInstant,
   normalizeAttachment,
@@ -1028,7 +1029,8 @@ export function removeAttachment(tx: Tx, attachmentId: ID): void {
 /**
  * Write a Jira attachment's status (see setAttachmentStatus), without
  * suggesting anything yet: a batch suggests once all its statuses are in.
- * A real change forgets the "Jira done" suggestion the link remembered.
+ * A real change forgets the "Jira done" suggestion the link remembered,
+ * except a move from one done-like status to another while it shows.
  */
 function writeAttachmentStatus(
   tx: Tx,
@@ -1050,11 +1052,19 @@ function writeAttachmentStatus(
     throw badRequest("Only Jira attachments have a status.");
   const status = normalizeJiraStatus(raw);
   const changed = before.status !== status;
+  // A live suggestion survives a move between done-like statuses
+  // (Resolved -> Closed); any other change forgets it.
+  const live =
+    before.doneSuggestedFor !== "" && before.doneSuggestedFor === before.status;
   const after: Attachment = {
     ...before,
     status,
     statusUpdatedAt: status ? tx.nowIso : null,
-    doneSuggestedFor: changed ? "" : before.doneSuggestedFor,
+    doneSuggestedFor: !changed
+      ? before.doneSuggestedFor
+      : live && isJiraDone(before.status) && isJiraDone(status)
+        ? status
+        : "",
   };
   tx.db.run(
     "UPDATE attachments SET status = ?, status_updated_at = ?, done_suggested_for = ? WHERE id = ?",

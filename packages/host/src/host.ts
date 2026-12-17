@@ -146,14 +146,15 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     if (event.entities.includes("settings"))
       hub.broadcast({ type: "settings", settings: store.settings() });
     // A Jira refresh or an MCP write may have stored a "Jira done"
-    // notification: deliver it now rather than at the next tick. (The
-    // scheduler's own writes are the user's, so this never loops.)
+    // notification: deliver it now rather than at the next tick. Queued, so
+    // the tick's own changes are not emitted inside this one's; the
+    // scheduler's writes are the user's, so this never loops.
     if (
       ticking &&
       event.entities.includes("notifications") &&
       event.actor !== "user"
     )
-      void scheduler.tick();
+      queueMicrotask(() => scheduler.requestTick());
   });
 
   const api = buildApi({

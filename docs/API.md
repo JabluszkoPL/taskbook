@@ -171,7 +171,10 @@ on that open task now reads done, each of them remembers that status
 and a `jira_done` notification is stored ("ABC-1 is Done - complete
 <title>?"; Settings `notifications.jiraDone`, default on). Any later status
 change on a link clears what it remembered, so each transition suggests
-once and the refresh that finds the same status repeats nothing.
+once and the refresh that finds the same status repeats nothing; a move
+between done-like statuses while it shows (Resolved -> Closed) keeps it,
+with no second notification. The first status read for a new link does not
+count.
 `POST /api/tasks/:id/jira-done/dismiss` clears it; so does closing the
 task. A repeating task's next occurrence keeps the statuses, not the
 suggestion. Backups carry `doneSuggestedFor` (missing in older ones: none).

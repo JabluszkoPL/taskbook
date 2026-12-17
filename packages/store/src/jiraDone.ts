@@ -15,8 +15,10 @@
  *
  * Any later status change on a link clears what it remembered (tasks.ts),
  * so each transition suggests once: the 30-minute refresh, which finds the
- * same status, never repeats it. Dismiss clears it on every link; closing
- * the task does too.
+ * same status, never repeats it. A move between done-like statuses while
+ * the suggestion shows (Resolved -> Closed) keeps it, with no second
+ * notification. The first status read for a new link ("" -> Done) is not a
+ * transition. Dismiss clears it on every link; closing the task does too.
  */
 import {
   isClosed,
@@ -62,6 +64,10 @@ export function suggestJiraDone(
   const turned = new Map<ID, Attachment>();
   for (const { before, after } of changes) {
     if (!after.taskId || before.status === after.status) continue;
+    // The first status read for a new link is not a transition: linking an
+    // already-done ticket to a new task ("Verify ABC-1 on prod") suggests
+    // nothing.
+    if (before.status === "") continue;
     if (!isJiraDone(after.status) || turned.has(after.taskId)) continue;
     turned.set(after.taskId, after);
   }

@@ -137,8 +137,10 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   done in one click) and Dismiss (hides it until a Jira status on the task
   changes again). Each link remembers the status it suggested for, so one
   transition suggests once (the next refresh finding the same status does
-  not repeat it); any later status change forgets it, and closing the task
-  ends it. A repeating task's next occurrence keeps the statuses but not the
+  not repeat it); any later status change forgets it, except a move between
+  done-like statuses while it shows (Resolved -> Closed: no second
+  notification), and closing the task ends it. The first status read for a
+  new link does not count (linking an already-done ticket suggests nothing). A repeating task's next occurrence keeps the statuses but not the
   suggestion; backups keep it.
 - **Comment**: text on a task, with time. Part of the task's history.
 - **History event**: log of every change (kept 14 days, newest 2000; field

@@ -490,7 +490,7 @@ describe("Jira done", () => {
   });
 
   it("is delivered at once by a running host, and dismissed over REST", async () => {
-    const statuses: Record<string, string> = { "QA-1": "Done" };
+    const statuses: Record<string, string> = { "QA-1": "In Progress" };
     const shown: Notification[] = [];
     const host = await startHost({
       dataDir: dir,
@@ -510,6 +510,8 @@ describe("Jira done", () => {
         jira: { site: SITE, email: "me@example.com" },
       });
       host.jira.setToken("secret-token");
+      await host.jira.refresh();
+      statuses["QA-1"] = "Done";
       await host.jira.refresh();
       await vi.waitFor(() =>
         expect(shown.map((n) => n.kind)).toContain("jira_done"),
@@ -531,5 +533,45 @@ describe("Jira done", () => {
     } finally {
       await host.close();
     }
+  });
+
+  it("a tick asked for while one runs is followed by another", async () => {
+    const { store } = makeTestStore();
+    const task = store.createTask({ title: "Slow" });
+    let release!: () => void;
+    const gate = new Promise<void>((done) => (release = done));
+    const shown: string[] = [];
+    const scheduler = new NotificationScheduler({
+      store,
+      notifier: {
+        async notify(n) {
+          if (n.kind !== "jira_done") return; // the daily digest, say
+          shown.push(n.title);
+          if (n.title === "first") await gate;
+        },
+      },
+    });
+    const at = store.now().toISOString();
+    store.addNotification({
+      kind: "jira_done",
+      taskId: task.id,
+      title: "first",
+      body: "",
+      fireAt: at,
+    });
+    const running = scheduler.tick();
+    await vi.waitFor(() => expect(shown).toEqual(["first"]));
+    // Stored while the tick is busy delivering: it read pending already.
+    store.addNotification({
+      kind: "jira_done",
+      taskId: task.id,
+      title: "second",
+      body: "",
+      fireAt: new Date(Date.parse(at) + 1).toISOString(),
+    });
+    scheduler.requestTick();
+    release();
+    await running;
+    await vi.waitFor(() => expect(shown).toEqual(["first", "second"]));
   });
 });

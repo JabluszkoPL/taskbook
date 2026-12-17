@@ -20,6 +20,8 @@ describe("Jira done over MCP", () => {
     });
     store.createTask({ title: "Other", attachments: [{ text: "ABC-2" }] });
     store.createTask({ title: "Plain" });
+    // Read once before: the first status of a link suggests nothing.
+    run("set_jira_status", { key: "ABC-1", status: "In Progress" });
 
     const set = run("set_jira_status", { key: "ABC-1", status: "Done" });
     expect(set.updated).toEqual([
