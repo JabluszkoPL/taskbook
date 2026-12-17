@@ -47,6 +47,10 @@ mac:
   gatekeeperAssess: false
 
 dmg:
-  title: Taskbook
+  # The volume name, one per chip: "Taskbook-arm64" and "Taskbook" (x64 is
+  # electron-builder's default arch, so it gets no suffix). The two disk
+  # images are built at once, and a shared name made them mount over each
+  # other at /Volumes/Taskbook ("hdiutil detach" failed, v0.1.22 and v0.1.23).
+  title: ${productName}${arch}
 
 publish: null
