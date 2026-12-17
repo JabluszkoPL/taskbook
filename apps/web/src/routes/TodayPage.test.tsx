@@ -66,7 +66,7 @@ describe("Today", () => {
   it("toggles the focused task done with X", async () => {
     const { user, server } = setup();
     const row = await screen.findByRole("listitem", { name: "Meet art team" });
-    row.focus();
+    act(() => row.focus());
     await user.keyboard("x");
     await waitFor(() =>
       expect(server.called("POST /api/tasks/t-now/complete")).toHaveLength(1),

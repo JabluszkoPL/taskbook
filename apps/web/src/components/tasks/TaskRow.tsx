@@ -18,10 +18,10 @@ import {
 import { api } from "../../lib/api";
 import { useCopyText } from "../../lib/clipboard";
 import { projectLabel, useAppData } from "../../lib/appData";
-import { focusSiblingRow } from "../../lib/dom";
 import { secondsLeft, useLingeringEntry } from "../../lib/lingering";
 import { STATUS_LABEL } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
+import { useRovingRow } from "../../lib/rowFocus";
 import { useSelection } from "../../lib/selection";
 import { useTaskActions } from "../../lib/taskActions";
 import { Icon } from "../ui/Icon";
@@ -69,7 +69,8 @@ const STATUS_CHOICES: TaskStatus[] = [
  * One task in a list: done checkbox, title (double-click to rename), due,
  * people, attachments and counts, plus postpone and more menus. Click opens
  * the side panel; Cmd/Ctrl/Shift-click selects for bulk actions; Enter opens,
- * X toggles done, arrows move between rows.
+ * Space selects, F2 renames. The page-wide keys (J/K, X, T, S, Shift+S) are
+ * in lib/shortcuts.ts; this row is one Tab stop of lib/rowFocus.ts.
  */
 export function TaskRow({
   task,
@@ -94,6 +95,7 @@ export function TaskRow({
   const linger = useLingeringEntry(task.id);
   const phase = linger?.phase;
   const rowRef = useRef<HTMLLIElement>(null);
+  const roving = useRovingRow(task.id);
   // Collapsing animates from the row's measured height down to nothing.
   const [collapseFrom, setCollapseFrom] = useState<number | null>(null);
   useLayoutEffect(() => {
@@ -118,9 +120,6 @@ export function TaskRow({
     if (e.key === "Enter") {
       e.preventDefault();
       openTask(task.id);
-    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-      e.preventDefault();
-      focusSiblingRow(e.currentTarget, e.key === "ArrowDown" ? 1 : -1);
     } else if (e.key === " ") {
       e.preventDefault();
       selection.toggle(task.id);
@@ -190,7 +189,8 @@ export function TaskRow({
         (openId === task.id ? " open" : "") +
         (dropIndicator ? ` drop-${dropIndicator}` : "")
       }
-      tabIndex={0}
+      tabIndex={roving.tabIndex}
+      onFocus={roving.onFocus}
       data-task-row=""
       data-task-id={task.id}
       data-status={task.status}

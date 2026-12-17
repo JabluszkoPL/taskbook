@@ -69,5 +69,8 @@ apps/desktop        Electron: startHost in the main process, window, menu-bar
 - Look: tokens, `ui/` kit and layout come from Planner; style against the
   CSS variables in `styles/tokens.css`, no raw colours in feature CSS.
 - Every drag has a keyboard alternative (row menus, date fields).
+- Keyboard shortcuts live in one table, `src/lib/shortcuts.ts` (the `?`
+  cheat sheet lists it); add an entry there and its handler in AppShell.
+  Row keys act through `useTaskActions`, like the row menus.
 - Tests use a fake host (`src/test/server.ts`) and render the whole app at a
   route (`src/test/render.tsx`); the clock is fixed to 2026-12-14.

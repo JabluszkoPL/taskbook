@@ -257,8 +257,32 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   the day changes (midnight).
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,
   view; run actions.
-- **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
-  `Esc` close panel, `[` collapse / expand the sidebar.
+- **Keyboard**: one table of shortcuts (web `lib/shortcuts.ts`) drives both
+  the handlers and the cheat sheet.
+  - General: `N` new task, `Cmd+K` palette, `/` search, `[` collapse /
+    expand the sidebar, `?` the cheat sheet (also the palette's "Keyboard
+    shortcuts"), `Esc` leaves a field, then clears the selection, then
+    closes the panel.
+  - Task lists (Today, Upcoming, All tasks, a project's List and Board, a
+    person's page, any list of task rows): `J` / `K` (and Down / Up from a
+    row) move a visible focus ring between rows across every group on the
+    page, scrolling it into view; from nowhere they go back to the row that
+    last had focus, else the open task's row, else the first (`J`) or last
+    (`K`) row. The rows are one Tab stop (roving tabindex): the row that
+    last had focus. `Enter` opens, `X` marks done or reopens, `T` sets the
+    due date to today, `S` snoozes to the next working day (+1 day,
+    weekend-aware, from the due date or today if overdue), `Shift+S` opens
+    the row's postpone menu (Today, +1 day, +1 week, Next Monday, Pick
+    date), `Space` selects for bulk actions, `F2` renames. `X`, `T` and `S`
+    act on the task open in the panel when no row has focus (`T` and `S`
+    only while it can be postponed). They go through the same actions as
+    the row menus. A row a change redraws in another group (S moving a
+    task from Today to Monday) keeps the focus.
+  - Go to: `G` then `T` Today, `U` Upcoming, `A` All tasks, `P` Projects,
+    `H` History (the second key within 1.5 s).
+  - Shortcuts never fire while typing in a field, with Cmd / Ctrl / Alt
+    held (Shift only where listed), or while a dialog or menu is open
+    (except `Cmd+K`). `*` is kept free.
 - **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
   the palette) shrinks it to icons only (project emoji / dots, the Today
   count as a corner badge, labels as tooltips); the choice is remembered on

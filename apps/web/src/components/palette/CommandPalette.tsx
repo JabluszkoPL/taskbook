@@ -23,6 +23,8 @@ interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   onNewTask: () => void;
+  /** Opens the keyboard shortcuts cheat sheet. */
+  onShortcuts: () => void;
 }
 
 const VIEWS: { label: string; to: string; icon: IconName }[] = [
@@ -47,6 +49,7 @@ export function CommandPalette({
   open,
   onClose,
   onNewTask,
+  onShortcuts,
 }: CommandPaletteProps) {
   const app = useAppData();
   const navigate = useNavigate();
@@ -141,6 +144,14 @@ export function CommandPalette({
         run: toggleSidebar,
       },
       {
+        id: "a-shortcuts",
+        group: "Actions",
+        label: "Keyboard shortcuts",
+        hint: "?",
+        icon: "keyboard",
+        run: onShortcuts,
+      },
+      {
         id: "a-theme",
         group: "Actions",
         label: "Switch appearance (system / light / dark)",
@@ -212,7 +223,7 @@ export function CommandPalette({
     out.push(...views.filter((v) => match(v.label)));
     out.push(...actions.filter((a) => match(a.label)));
     return out;
-  }, [query, results, app, navigate, openTask, onNewTask]);
+  }, [query, results, app, navigate, openTask, onNewTask, onShortcuts]);
 
   useEffect(() => {
     setActive((i) => Math.min(i, Math.max(items.length - 1, 0)));

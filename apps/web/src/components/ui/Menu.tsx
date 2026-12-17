@@ -47,9 +47,15 @@ export function Menu({ label, trigger, items, className, title }: MenuProps) {
     .map((it, i) => (it.disabled ? -1 : i))
     .filter((i) => i >= 0);
 
+  // The list renders once its box is measured (on the first open, a render
+  // after `open`), so focus it when both are there.
+  const placed = box !== null;
+  useEffect(() => {
+    if (open && placed) listRef.current?.focus();
+  }, [open, placed]);
+
   useEffect(() => {
     if (!open) return;
-    listRef.current?.focus();
     const onDown = (e: MouseEvent) => {
       const t = e.target as Node;
       if (!listRef.current?.contains(t) && !btnRef.current?.contains(t))

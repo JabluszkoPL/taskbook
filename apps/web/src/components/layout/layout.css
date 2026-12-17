@@ -923,3 +923,55 @@
 .settings-hint.jira-test-failed {
   color: var(--danger);
 }
+
+/* --- keyboard shortcuts cheat sheet (?) --- */
+.shortcuts-modal {
+  width: 720px;
+}
+.shortcuts-groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: var(--space-4) var(--space-6);
+  max-height: 65vh;
+  overflow-y: auto;
+}
+.shortcuts-group-title {
+  margin: 0 0 var(--space-2);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.shortcuts-list {
+  margin: 0;
+}
+.shortcuts-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: 5px 0;
+  border-top: 1px solid var(--row-border);
+}
+.shortcuts-item:first-child {
+  border-top: none;
+}
+.shortcuts-keys {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  order: 2;
+  flex: none;
+}
+.shortcuts-or,
+.shortcuts-then {
+  margin: 0 3px;
+  font-size: 11px;
+  color: var(--faint);
+}
+.shortcuts-label {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}

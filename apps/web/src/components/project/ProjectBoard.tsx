@@ -11,6 +11,7 @@ import {
 } from "../../lib/dnd";
 import { STATUS_LABEL } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
+import { useRovingRow } from "../../lib/rowFocus";
 import { useSelection } from "../../lib/selection";
 import { useTaskActions } from "../../lib/taskActions";
 import {
@@ -237,6 +238,7 @@ function BoardCard({
   const { openTask } = useTaskPanel();
   const selection = useSelection();
   const closed = isClosed(task.status);
+  const roving = useRovingRow(task.id);
   return (
     <li
       className={
@@ -245,7 +247,8 @@ function BoardCard({
         (dropBefore ? " drop-before" : "") +
         (selection.has(task.id) ? " selected" : "")
       }
-      tabIndex={0}
+      tabIndex={roving.tabIndex}
+      onFocus={roving.onFocus}
       draggable
       data-task-row=""
       data-task-id={task.id}
