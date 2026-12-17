@@ -46,6 +46,7 @@ import {
   type TaskSort,
   type TaskStatus,
 } from "@taskbook/core";
+import { PROMPT_DEFINITIONS } from "@taskbook/mcp";
 import type { HistoryFilter, Store } from "@taskbook/store";
 import type { JiraSync } from "./jira";
 import { mcpSetup, type McpTokenFile } from "./mcpToken";
@@ -154,6 +155,8 @@ export function taskFilterFromQuery(q: URLSearchParams): {
   if (blocked !== undefined) filter.blocked = blocked;
   const starred = qBool(q, "starred");
   if (starred !== undefined) filter.starred = starred;
+  const jiraDone = qBool(q, "jiraDone");
+  if (jiraDone !== undefined) filter.jiraDone = jiraDone;
   const sort = (qStr(q, "sort") ?? "due") as TaskSort;
   if (!TASK_SORTS.includes(sort))
     throw badRequest(`sort must be one of: ${TASK_SORTS.join(", ")}.`);
@@ -184,7 +187,21 @@ export function mcpInfo(deps: ApiDeps): McpInfo {
   const settings = deps.store.settings().mcp;
   const url = deps.mcpUrl();
   const token = deps.token.get();
-  return { ...settings, url, token, setup: mcpSetup(url, token) };
+  return {
+    ...settings,
+    url,
+    token,
+    setup: mcpSetup(url, token),
+    prompts: PROMPT_DEFINITIONS.map((p) => ({
+      name: p.name,
+      title: p.title,
+      description: p.description,
+      arguments: p.arguments.map((a) => ({
+        name: a.name,
+        required: a.required ?? false,
+      })),
+    })),
+  };
 }
 
 export function buildApi(deps: ApiDeps): Router {
@@ -328,6 +345,9 @@ export function buildApi(deps: ApiDeps): Router {
     ),
   );
   r.post("/api/tasks/:id/nudge", (c) => store.nudgeTask(c.params.id));
+  r.post("/api/tasks/:id/jira-done/dismiss", (c) =>
+    store.dismissJiraDone(c.params.id),
+  );
   r.post("/api/tasks/:id/move", (c) =>
     undoable(c, () => store.moveTask(c.params.id, body<MoveTaskRequest>(c))),
   );

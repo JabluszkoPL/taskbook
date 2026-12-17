@@ -61,9 +61,12 @@ pnpm build:web
 - **Projects**: List (drag rows to reorder or move between stages; the row
   menu has Move up / down / to stage), Board (by stage or status), Calendar
   (drag to re-date), History, Settings (stages, links, templates, archive).
-- **Keyboard**: `N` new, `Cmd+K` or `/` palette, `Enter` open, `X` done,
-  arrows move, `Space` / `Cmd`-click / `Shift`-click select for bulk actions,
-  `F2` rename, `Esc` clears the selection, then closes the panel.
+- **Keyboard**: `?` lists every shortcut. `N` new, `Cmd+K` or `/` palette,
+  `J` / `K` or arrows move between rows, `Enter` open, `X` done, `T` due
+  today, `S` snooze a day (skips weekends), `Shift+S` postpone menu, `G`
+  then `T` / `U` / `A` / `P` / `H` go to a view, `Space` / `Cmd`-click /
+  `Shift`-click select for bulk actions, `F2` rename, `Esc` clears the
+  selection, then closes the panel.
 
 ## Mac app
 

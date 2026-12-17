@@ -1,7 +1,7 @@
 /**
  * Small pieces every task surface shares: the done checkbox, the star, the due label,
  * the repeat chip, the draft chip, the waiting-on chip, the blocked chip, people avatars,
- * attachment chips and the status badge.
+ * attachment chips, the status badge and the "Jira done - Complete" suggestion.
  */
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import type { PreviousOccurrence, TaskView } from "@taskbook/contracts";
@@ -23,8 +23,10 @@ import {
   type IsoDate,
   type TaskStatus,
 } from "@taskbook/core";
+import { api } from "../../lib/api";
 import { useAppData } from "../../lib/appData";
 import { useCopyText } from "../../lib/clipboard";
+import { useTaskActions } from "../../lib/taskActions";
 import {
   dueText,
   dueTone,
@@ -519,6 +521,82 @@ export function BlockedChip({
       <Icon name="lock" size={11} />
       <span aria-hidden="true">Blocked</span>
       <span className="visually-hidden">{text}</span>
+    </span>
+  );
+}
+
+/** "ABC-1 Done, ABC-2 Closed": a task's Jira tickets and their statuses. */
+function jiraTicketsText(attachments: readonly Attachment[]): string {
+  return attachments
+    .filter((a) => a.kind === "jira")
+    .map((a) => `${a.key} ${a.status}`)
+    .join(", ");
+}
+
+/**
+ * "Jira done - Complete" on an open task whose Jira tickets all turned done
+ * (TaskView.jiraDoneSuggested): Complete marks it done in one click, like
+ * its checkbox; Dismiss hides the suggestion until a Jira status on it
+ * changes again. A compact chip on rows and cards, a banner in the panel.
+ * Nothing otherwise.
+ */
+export function JiraDoneSuggestion({
+  task,
+  variant = "chip",
+}: {
+  task: Pick<
+    TaskView,
+    "id" | "title" | "status" | "jiraDoneSuggested" | "attachments"
+  >;
+  variant?: "chip" | "banner";
+}) {
+  const act = useTaskActions();
+  if (!task.jiraDoneSuggested || isClosed(task.status)) return null;
+  const tickets = jiraTicketsText(task.attachments);
+  const complete = (
+    <button
+      type="button"
+      className="jira-done-complete"
+      aria-label={`Complete "${task.title}": Jira is done`}
+      onClick={() => void act.toggleDone(task)}
+    >
+      <Icon name="check" size={11} />
+      Complete
+    </button>
+  );
+  const dismiss = (label: string) => (
+    <button
+      type="button"
+      className="jira-done-dismiss"
+      aria-label={`Dismiss the Jira done suggestion for "${task.title}"`}
+      title="Dismiss until a Jira status changes again"
+      onClick={() => void act.run(api.dismissJiraDone(task.id))}
+    >
+      {label ? label : <Icon name="x" size={11} />}
+    </button>
+  );
+  if (variant === "banner")
+    return (
+      <div className="jira-done jira-done-banner" role="status">
+        <Icon name="jira" size={14} />
+        <span className="jira-done-text">
+          Jira says done ({tickets}). Complete this task?
+        </span>
+        {complete}
+        {dismiss("Dismiss")}
+      </div>
+    );
+  return (
+    <span
+      className="jira-done jira-done-chip"
+      title={`Jira done: ${tickets}`}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      <Icon name="jira" size={11} />
+      <span className="jira-done-text">Jira done</span>
+      {complete}
+      {dismiss("")}
     </span>
   );
 }

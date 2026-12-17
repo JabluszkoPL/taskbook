@@ -16,13 +16,6 @@ export function dialogOpen(): boolean {
   return !!document.querySelector(".modal-backdrop, [role='menu']");
 }
 
-/** Move focus to the previous/next task row on the page. */
-export function focusSiblingRow(from: HTMLElement, step: 1 | -1): void {
-  const rows = [...document.querySelectorAll<HTMLElement>("[data-task-row]")];
-  const at = rows.indexOf(from);
-  rows[at + step]?.focus();
-}
-
 /** On a Mac (Cmd shortcuts) rather than elsewhere (Ctrl). */
 export function isMac(): boolean {
   const nav = navigator as Navigator & {

@@ -1,7 +1,8 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { JiraInfo } from "@taskbook/contracts";
+import type { JiraInfo, TaskView } from "@taskbook/contracts";
+import type { Notification } from "@taskbook/core";
 import type { Store } from "@taskbook/store";
 import { makeTestStore, TEST_NOW } from "@taskbook/store/testing";
 import { startHost, type RunningHost } from "./host";
@@ -14,6 +15,7 @@ import {
   testJiraConnection,
   type FetchLike,
 } from "./jira";
+import { NotificationScheduler } from "./scheduler";
 
 const SITE = "https://acme.atlassian.net";
 
@@ -426,5 +428,150 @@ describe("REST", () => {
 
     const cleared = await api<JiraInfo>("DELETE", "/api/jira/token");
     expect(cleared.data).toMatchObject({ hasToken: false, active: false });
+  });
+});
+
+describe("Jira done", () => {
+  it("notifies once when Jira turns a task's tickets done, and the click opens it", async () => {
+    const t = makeTestStore();
+    const store = t.store;
+    const token = new JiraTokenFile(dir);
+    store.updateSettings({ jira: { site: SITE, email: "me@example.com" } });
+    token.set("secret-token");
+    const task = store.createTask({
+      title: "Fix the login bug",
+      attachments: [{ text: "QA-1" }],
+    });
+    const statuses: Record<string, string> = { "QA-1": "In Progress" };
+    const sync = new JiraSync({
+      store,
+      token,
+      fetch: fakeJira(statuses).fetch,
+      now: () => store.now(),
+    });
+    const shown: Notification[] = [];
+    const opened: string[] = [];
+    const scheduler = new NotificationScheduler({
+      store,
+      notifier: {
+        notify(n, actions) {
+          shown.push(n);
+          actions.open();
+        },
+      },
+      openTask: (id) => opened.push(id),
+    });
+    const jiraDone = () => shown.filter((n) => n.kind === "jira_done");
+
+    await sync.refresh();
+    await scheduler.tick();
+    expect(jiraDone()).toEqual([]);
+
+    statuses["QA-1"] = "Done";
+    t.setNow("2026-12-14T09:30:00.000Z");
+    await sync.refresh();
+    await scheduler.tick();
+    expect(jiraDone()).toEqual([
+      expect.objectContaining({
+        taskId: task.id,
+        title: "QA-1 is Done - complete Fix the login bug?",
+      }),
+    ]);
+    expect(opened).toEqual([task.id]);
+    expect(store.taskView(task.id).jiraDoneSuggested).toBe(true);
+
+    // The next refreshes (and ticks) find the same status: nothing more.
+    for (const at of ["2026-12-14T10:00:00.000Z", "2026-12-14T10:30:00.000Z"]) {
+      t.setNow(at);
+      await sync.refresh();
+      await scheduler.tick();
+    }
+    expect(jiraDone()).toHaveLength(1);
+  });
+
+  it("is delivered at once by a running host, and dismissed over REST", async () => {
+    const statuses: Record<string, string> = { "QA-1": "In Progress" };
+    const shown: Notification[] = [];
+    const host = await startHost({
+      dataDir: dir,
+      port: 0,
+      tickMs: 3_600_000,
+      snapshots: false,
+      log: () => {},
+      jiraFetch: fakeJira(statuses).fetch,
+      notifier: { notify: (n) => void shown.push(n) },
+    });
+    try {
+      const task = host.store.createTask({
+        title: "Ship it",
+        attachments: [{ text: "QA-1" }],
+      });
+      host.store.updateSettings({
+        jira: { site: SITE, email: "me@example.com" },
+      });
+      host.jira.setToken("secret-token");
+      await host.jira.refresh();
+      statuses["QA-1"] = "Done";
+      await host.jira.refresh();
+      await vi.waitFor(() =>
+        expect(shown.map((n) => n.kind)).toContain("jira_done"),
+      );
+
+      const listed = await fetch(`${host.url}/api/tasks?jiraDone=true`);
+      expect(((await listed.json()) as TaskView[]).map((x) => x.id)).toEqual([
+        task.id,
+      ]);
+
+      const dismiss = (id: string) =>
+        fetch(`${host.url}/api/tasks/${id}/jira-done/dismiss`, {
+          method: "POST",
+        });
+      const res = await dismiss(task.id);
+      expect(res.status).toBe(200);
+      expect(((await res.json()) as TaskView).jiraDoneSuggested).toBe(false);
+      expect((await dismiss(task.id)).status).toBe(400);
+    } finally {
+      await host.close();
+    }
+  });
+
+  it("a tick asked for while one runs is followed by another", async () => {
+    const { store } = makeTestStore();
+    const task = store.createTask({ title: "Slow" });
+    let release!: () => void;
+    const gate = new Promise<void>((done) => (release = done));
+    const shown: string[] = [];
+    const scheduler = new NotificationScheduler({
+      store,
+      notifier: {
+        async notify(n) {
+          if (n.kind !== "jira_done") return; // the daily digest, say
+          shown.push(n.title);
+          if (n.title === "first") await gate;
+        },
+      },
+    });
+    const at = store.now().toISOString();
+    store.addNotification({
+      kind: "jira_done",
+      taskId: task.id,
+      title: "first",
+      body: "",
+      fireAt: at,
+    });
+    const running = scheduler.tick();
+    await vi.waitFor(() => expect(shown).toEqual(["first"]));
+    // Stored while the tick is busy delivering: it read pending already.
+    store.addNotification({
+      kind: "jira_done",
+      taskId: task.id,
+      title: "second",
+      body: "",
+      fireAt: new Date(Date.parse(at) + 1).toISOString(),
+    });
+    scheduler.requestTick();
+    release();
+    await running;
+    await vi.waitFor(() => expect(shown).toEqual(["first", "second"]));
   });
 });

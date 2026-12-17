@@ -256,7 +256,7 @@ CREATE INDEX idx_task_blockers_blocked_by ON task_blockers(blocked_by_id);
  * live. Trashed tasks are left out of every list and count; the host deletes
  * them for good 30 days later.
  */
-const V9 = `
+const V_TRASH = `
 ALTER TABLE tasks ADD COLUMN deleted_at TEXT;
 CREATE INDEX idx_tasks_deleted ON tasks(deleted_at);
 `;
@@ -264,6 +264,15 @@ CREATE INDEX idx_tasks_deleted ON tasks(deleted_at);
 /** The priority star (Task.starred). */
 const V_STARRED = `
 ALTER TABLE tasks ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;
+`;
+
+/**
+ * "Jira done - complete?": on a task's Jira link, the done-like status for
+ * which Taskbook suggested completing the task ("" = no suggestion: none
+ * made, dismissed, the status changed since, or the task was closed).
+ */
+const V_JIRA_DONE = `
+ALTER TABLE attachments ADD COLUMN done_suggested_for TEXT NOT NULL DEFAULT '';
 `;
 
 export const MIGRATIONS: Migration[] = [
@@ -275,8 +284,9 @@ export const MIGRATIONS: Migration[] = [
   { version: 6, name: "waiting on a person", up: V6 },
   { version: 7, name: "stage dates", up: V7 },
   { version: 8, name: "task blockers", up: V8 },
-  { version: 9, name: "task trash", up: V9 },
+  { version: 9, name: "task trash", up: V_TRASH },
   { version: 10, name: "task star", up: V_STARRED },
+  { version: 11, name: "jira done suggestion", up: V_JIRA_DONE },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

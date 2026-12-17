@@ -119,6 +119,7 @@ export function task(
     commentCount: 0,
     previous: null,
     openBlockers: [],
+    jiraDoneSuggested: false,
     ...over,
   };
 }

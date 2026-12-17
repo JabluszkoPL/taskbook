@@ -439,6 +439,9 @@ export function setJiraStatus(
             attachment: a.id,
             taskId: a.taskId,
             task: ctx.store.taskView(a.taskId).title,
+            ...(ctx.store.taskView(a.taskId).jiraDoneSuggested
+              ? { jiraDoneSuggested: true }
+              : {}),
           }
         : {
             attachment: a.id,
@@ -446,6 +449,16 @@ export function setJiraStatus(
           },
     ),
   };
+}
+
+/** Hide a task's "Jira done - Complete" suggestion (store jiraDone.ts). */
+export function dismissJiraDone(
+  ctx: ToolContext,
+  args: { task: string; in_project?: string },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  ctx.store.dismissJiraDone(t.id, ACTOR);
+  return { dismissed: summary(ctx, t.id) };
 }
 
 /** The task's blockers and the tasks it blocks, after a change. */

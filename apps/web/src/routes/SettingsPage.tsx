@@ -355,7 +355,7 @@ function NotificationsSection() {
     void act.run(api.patchSettings({ notifications: p }));
 
   const sw = (
-    key: "due" | "reminder" | "digest" | "quietWeekends",
+    key: "due" | "reminder" | "digest" | "quietWeekends" | "jiraDone",
     label: string,
     hint: string,
   ) => (
@@ -402,6 +402,11 @@ function NotificationsSection() {
           "quietWeekends",
           "Quiet weekends",
           "No due notifications on Saturdays and Sundays.",
+        )}
+        {sw(
+          "jiraDone",
+          "Jira done",
+          "When every Jira ticket of an open task turns done: complete it? The task still shows a Complete button when this is off.",
         )}
       </SettingsGroup>
       {!hostBridge() && (

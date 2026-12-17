@@ -21,6 +21,7 @@ function att(
     key: "",
     status: "",
     statusUpdatedAt: null,
+    doneSuggestedFor: "",
     sortOrder: 0,
     createdAt: "2026-12-01T09:00:00.000Z",
     ...over,

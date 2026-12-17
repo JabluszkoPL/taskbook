@@ -59,6 +59,7 @@ describe("catalogue", () => {
         "add_blocker",
         "remove_blocker",
         "set_jira_status",
+        "dismiss_jira_done",
         "add_comment",
         "create_project",
         "update_project",

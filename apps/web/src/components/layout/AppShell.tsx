@@ -3,15 +3,20 @@ import {
   Outlet,
   useLocation,
   useMatch,
+  useNavigate,
   useSearchParams,
 } from "react-router-dom";
+import { isClosed, type IsoDate, type TaskStatus } from "@taskbook/core";
 import { api } from "../../lib/api";
-import { dialogOpen, isEditable, isMac } from "../../lib/dom";
+import { useAppData } from "../../lib/appData";
+import { isEditable, isMac } from "../../lib/dom";
 import { QUICK_ADD_EVENT } from "../../lib/hostBridge";
 import { connectLive, onLiveEvent } from "../../lib/live";
 import { showBrowserNotification } from "../../lib/notify";
 import { useTaskPanel } from "../../lib/panel";
 import { useSelection } from "../../lib/selection";
+import { moveRowFocus, rowOf } from "../../lib/rowFocus";
+import { useShortcuts, type ShortcutHandler } from "../../lib/shortcuts";
 import { toggleSidebar } from "../../lib/sidebar";
 import { starAllNext, useTaskActions } from "../../lib/taskActions";
 import { useUndo } from "../../lib/undo";
@@ -25,6 +30,7 @@ import { QuickAdd } from "../tasks/QuickAdd";
 import { TaskPanelHost } from "../tasks/TaskPanel";
 import { Modal } from "../ui/Modal";
 import { useToast } from "../ui/Toast";
+import { ShortcutsDialog } from "./ShortcutsDialog";
 import { Sidebar } from "./Sidebar";
 import { TitleBar } from "./TitleBar";
 
@@ -37,6 +43,8 @@ import { TitleBar } from "./TitleBar";
 export function AppShell() {
   const [quickOpen, setQuickOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const navigate = useNavigate();
   const { taskId, openTask, closeTask } = useTaskPanel();
   const selection = useSelection();
   const act = useTaskActions();
@@ -47,6 +55,7 @@ export function AppShell() {
   // Latest values for the long-lived listeners below.
   const toast = useToast();
   const undo = useUndo();
+  const { today } = useAppData();
   const latest = useRef({
     openTask,
     closeTask,
@@ -55,8 +64,18 @@ export function AppShell() {
     act,
     toast,
     undo,
+    today,
   });
-  latest.current = { openTask, closeTask, taskId, selection, act, toast, undo };
+  latest.current = {
+    openTask,
+    closeTask,
+    taskId,
+    selection,
+    act,
+    toast,
+    undo,
+    today,
+  };
 
   useEffect(() => connectLive(), []);
 
@@ -122,111 +141,15 @@ export function AppShell() {
     clear();
   }, [pathname, clear]);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const {
-        closeTask: close,
-        taskId: open,
-        selection: sel,
-        act: a,
-      } = latest.current;
-      const mod = e.metaKey || e.ctrlKey;
-      if (mod && !e.altKey && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setPaletteOpen((o) => !o);
-        return;
-      }
-      if (e.defaultPrevented || dialogOpen()) return;
-      // Cmd+Z (Ctrl+Z off a Mac): take back the last change made here. In
-      // a text field it stays the field's own undo (a select has none).
-      const undoMod = isMac()
-        ? e.metaKey && !e.ctrlKey
-        : e.ctrlKey && !e.metaKey;
-      if (
-        undoMod &&
-        !e.altKey &&
-        !e.shiftKey &&
-        e.key.toLowerCase() === "z" &&
-        (!isEditable(e.target) || (e.target as Element).tagName === "SELECT")
-      ) {
-        e.preventDefault();
-        void latest.current.undo.undoLast();
-        return;
-      }
-      if (e.key === "Escape") {
-        if (isEditable(e.target)) {
-          (e.target as HTMLElement).blur();
-          return;
-        }
-        if (sel.ids.length) sel.clear();
-        else if (open) close();
-        return;
-      }
-      if (mod || e.altKey || isEditable(e.target)) return;
-      const key = e.key.toLowerCase();
-      if (key === "n") {
-        e.preventDefault();
-        setQuickOpen(true);
-      } else if (key === "x") {
-        const row = (
-          document.activeElement as HTMLElement | null
-        )?.closest<HTMLElement>("[data-task-row]");
-        if (row?.dataset.taskId) {
-          e.preventDefault();
-          void a.toggleDone({
-            id: row.dataset.taskId,
-            status: (row.dataset.status ?? "todo") as never,
-          });
-        } else if (open) {
-          const check = document.querySelector<HTMLButtonElement>(
-            ".task-panel-title .task-check",
-          );
-          if (check) {
-            e.preventDefault();
-            check.click();
-          }
-        }
-      } else if (e.key === "*") {
-        // The star: on the selected rows, else the focused row, else the
-        // open task.
-        const starredOf = (id: string) =>
-          [...document.querySelectorAll<HTMLElement>("[data-task-id]")].find(
-            (el) => el.dataset.taskId === id,
-          )?.dataset.starred === "true";
-        if (sel.ids.length) {
-          e.preventDefault();
-          void a.setStars(sel.ids, starAllNext(sel.ids.map(starredOf)));
-          return;
-        }
-        const row = (
-          document.activeElement as HTMLElement | null
-        )?.closest<HTMLElement>("[data-task-row]");
-        if (row?.dataset.taskId) {
-          e.preventDefault();
-          void a.toggleStar({
-            id: row.dataset.taskId,
-            starred: row.dataset.starred === "true",
-          });
-        } else if (open) {
-          const star = document.querySelector<HTMLButtonElement>(
-            ".task-panel-head .star-btn",
-          );
-          if (star) {
-            e.preventDefault();
-            star.click();
-          }
-        }
-      } else if (e.key === "[") {
-        e.preventDefault();
-        toggleSidebar();
-      } else if (key === "/") {
-        e.preventDefault();
-        setPaletteOpen(true);
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+  // The keyboard shortcuts (lib/shortcuts.ts holds the table).
+  useShortcuts(
+    shortcutHandlers(latest, {
+      navigate,
+      setQuickOpen,
+      setPaletteOpen,
+      setShortcutsOpen,
+    }),
+  );
 
   return (
     <>
@@ -267,9 +190,168 @@ export function AppShell() {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
         onNewTask={() => setQuickOpen(true)}
+        onShortcuts={() => setShortcutsOpen(true)}
+      />
+      <ShortcutsDialog
+        open={shortcutsOpen}
+        onClose={() => setShortcutsOpen(false)}
       />
       <CelebrationHost />
       <AchievementHost />
     </>
   );
+}
+
+interface ShellLatest {
+  current: {
+    openTask: (id: string) => void;
+    closeTask: () => void;
+    taskId: string | null;
+    selection: ReturnType<typeof useSelection>;
+    act: ReturnType<typeof useTaskActions>;
+    undo: ReturnType<typeof useUndo>;
+    today: IsoDate;
+  };
+}
+
+/**
+ * What each shortcut does. Row keys act on the row that has focus (or holds
+ * the focused control); X, T and S fall back to the task open in the panel.
+ * Task changes go through the same actions as the row menus.
+ */
+function shortcutHandlers(
+  latest: ShellLatest,
+  ui: {
+    navigate: (to: string) => void;
+    setQuickOpen: (open: boolean) => void;
+    setPaletteOpen: (open: boolean | ((o: boolean) => boolean)) => void;
+    setShortcutsOpen: (open: boolean) => void;
+  },
+): Record<string, ShortcutHandler> {
+  const focusedRow = () => rowOf(document.activeElement);
+  /**
+   * The open task T and S postpone: the focused row's, else the one open in
+   * the panel. Closed tasks are not postponed (their rows and the panel
+   * offer no postpone either).
+   */
+  const postponable = (): string | null => {
+    const row = focusedRow();
+    if (row?.dataset.taskId)
+      return isClosed((row.dataset.status ?? "todo") as TaskStatus)
+        ? null
+        : row.dataset.taskId;
+    const { taskId } = latest.current;
+    return taskId && document.querySelector(".task-panel .postpone-row")
+      ? taskId
+      : null;
+  };
+  const go = (to: string) => () => ui.navigate(to);
+  const move = (step: 1 | -1) => (e: KeyboardEvent) => {
+    // Arrows move only from a row itself (other controls keep theirs).
+    if (
+      e.key.startsWith("Arrow") &&
+      !(e.target as Element)?.matches?.("[data-task-row]")
+    )
+      return false;
+    return moveRowFocus(step, latest.current.taskId);
+  };
+  return {
+    newTask: () => ui.setQuickOpen(true),
+    palette: () => ui.setPaletteOpen((o) => !o),
+    search: () => ui.setPaletteOpen(true),
+    sidebar: () => toggleSidebar(),
+    cheatSheet: () => ui.setShortcutsOpen(true),
+    escape: (e) => {
+      const { selection, taskId, closeTask } = latest.current;
+      if (isEditable(e.target)) (e.target as HTMLElement).blur();
+      else if (selection.ids.length) selection.clear();
+      else if (taskId) closeTask();
+      else return false;
+    },
+    next: move(1),
+    previous: move(-1),
+    toggleDone: () => {
+      const row = focusedRow();
+      if (row?.dataset.taskId) {
+        void latest.current.act.toggleDone({
+          id: row.dataset.taskId,
+          status: (row.dataset.status ?? "todo") as never,
+        });
+        return;
+      }
+      if (!latest.current.taskId) return false;
+      const check = document.querySelector<HTMLButtonElement>(
+        ".task-panel-title .task-check",
+      );
+      if (!check) return false;
+      check.click();
+    },
+    dueToday: () => {
+      const id = postponable();
+      if (!id) return false;
+      const { act, today } = latest.current;
+      void act.postpone(id, { to: today });
+    },
+    snooze: () => {
+      const id = postponable();
+      if (!id) return false;
+      void latest.current.act.postpone(id, { days: 1 });
+    },
+    postponeMenu: () => {
+      const trigger =
+        focusedRow()?.querySelector<HTMLButtonElement>(".postpone-trigger");
+      if (!trigger) return false;
+      trigger.click();
+    },
+    /**
+     * The star: on the selected rows (all starred unless every one already
+     * is), else the focused row, else the open task.
+     */
+    star: () => {
+      const { selection, act, taskId } = latest.current;
+      if (selection.ids.length) {
+        const starredOf = (id: string) =>
+          [...document.querySelectorAll<HTMLElement>("[data-task-id]")].find(
+            (el) => el.dataset.taskId === id,
+          )?.dataset.starred === "true";
+        void act.setStars(
+          selection.ids,
+          starAllNext(selection.ids.map(starredOf)),
+        );
+        return;
+      }
+      const row = focusedRow();
+      if (row?.dataset.taskId) {
+        void act.toggleStar({
+          id: row.dataset.taskId,
+          starred: row.dataset.starred === "true",
+        });
+        return;
+      }
+      if (!taskId) return false;
+      const star = document.querySelector<HTMLButtonElement>(
+        ".task-panel-head .star-btn",
+      );
+      if (!star) return false;
+      star.click();
+    },
+    /**
+     * Cmd+Z (Ctrl+Z off a Mac): take back the last change made here. In a
+     * text field it stays the field's own undo (a select has none).
+     */
+    undo: (e) => {
+      const platformMod = isMac()
+        ? e.metaKey && !e.ctrlKey
+        : e.ctrlKey && !e.metaKey;
+      if (!platformMod) return false;
+      if (isEditable(e.target) && (e.target as Element).tagName !== "SELECT")
+        return false;
+      void latest.current.undo.undoLast();
+    },
+    goToday: go("/"),
+    goUpcoming: go("/upcoming"),
+    goAll: go("/tasks"),
+    goProjects: go("/projects"),
+    goHistory: go("/history"),
+  };
 }

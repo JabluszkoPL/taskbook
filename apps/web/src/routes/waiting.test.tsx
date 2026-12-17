@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import { renderApp } from "../test/render";
 import { detail, JESS, MAYA, task, TODAY } from "../test/fixtures";
 
@@ -116,9 +116,11 @@ describe("waiting on someone, on Today", () => {
   it("nudges from the keyboard: copies the draft, then the host notes it", async () => {
     const { user, server } = today();
     const section = await screen.findByRole("region", { name: "Waiting" });
-    within(section)
-      .getByRole("button", { name: 'Nudge about "Get the build"' })
-      .focus();
+    act(() =>
+      within(section)
+        .getByRole("button", { name: 'Nudge about "Get the build"' })
+        .focus(),
+    );
     await user.keyboard("{Enter}");
     await waitFor(() =>
       expect(server.called("POST /api/tasks/t-build/nudge")).toHaveLength(1),

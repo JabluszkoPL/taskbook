@@ -3,10 +3,11 @@
  * Planner).
  *
  * MCP is JSON-RPC 2.0 with a handshake (`initialize`) and a handful of
- * methods. Taskbook offers tools only (no resources, prompts or sampling), so
- * the whole server side is `initialize`, `ping`, `tools/list` and
- * `tools/call`, which is small enough to write out rather than pull in the
- * SDK and its schema library - the same trade Planner makes.
+ * methods. Taskbook offers tools and prompts (no resources or sampling), so
+ * the whole server side is `initialize`, `ping`, `tools/list`, `tools/call`,
+ * `prompts/list`, `prompts/get` and `completion/complete` (prompt arguments),
+ * which is small enough to write out rather than pull in the SDK and its
+ * schema library - the same trade Planner makes.
  *
  * Nothing here knows about HTTP or sockets. The host (packages/host, standalone
  * or in Electron's main process) frames requests and passes each decoded body to
@@ -77,6 +78,35 @@ export function toolError(message: string): CallToolResult {
   return { content: [{ type: "text", text: message }], isError: true };
 }
 
+/** A prompt as `prompts/list` sends it. */
+export interface PromptDefinition {
+  name: string;
+  title: string;
+  description: string;
+  arguments: { name: string; description: string; required?: boolean }[];
+}
+
+/** What `prompts/get` returns: text messages for the client to send. */
+export interface GetPromptResult {
+  description: string;
+  messages: { role: "user"; content: { type: "text"; text: string } }[];
+}
+
+/**
+ * A bad `prompts/get` or `completion/complete` request (a missing argument, a
+ * project that matches nothing). Sent back as an invalid-params error with
+ * this message, which says how to fix it.
+ */
+export class PromptArgumentError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "PromptArgumentError";
+  }
+}
+
+/** The most completion values one answer carries (the protocol's limit). */
+export const MAX_COMPLETIONS = 100;
+
 export interface McpServerHooks {
   serverInfo: { name: string; title?: string; version: string };
   /** Shown to the model once, at the start of a session. */
@@ -97,6 +127,25 @@ export interface McpServerHooks {
     name: string,
     args: Record<string, unknown>,
   ): Promise<CallToolResult>;
+  /** The prompts on offer. Without it, no `prompts` capability. */
+  listPrompts?(): PromptDefinition[];
+  /**
+   * Build one prompt. Only called for a listed name, with string arguments.
+   * Throwing {@link PromptArgumentError} becomes an invalid-params error.
+   */
+  getPrompt?(
+    name: string,
+    args: Record<string, string>,
+  ): GetPromptResult | Promise<GetPromptResult>;
+  /**
+   * Suggestions for a prompt argument's value (`completion/complete`).
+   * Without it, no `completions` capability.
+   */
+  completePromptArgument?(
+    prompt: string,
+    argument: string,
+    value: string,
+  ): string[];
 }
 
 function isObject(v: unknown): v is Record<string, unknown> {
@@ -172,7 +221,11 @@ export async function handleMcpMessage(
     case "initialize":
       return ok(id, {
         protocolVersion: negotiateVersion(params.protocolVersion),
-        capabilities: { tools: { listChanged: false } },
+        capabilities: {
+          tools: { listChanged: false },
+          ...(hooks.listPrompts ? { prompts: { listChanged: false } } : {}),
+          ...(hooks.completePromptArgument ? { completions: {} } : {}),
+        },
         serverInfo: hooks.serverInfo,
         ...(hooks.instructions ? { instructions: hooks.instructions } : {}),
       });
@@ -208,7 +261,95 @@ export async function handleMcpMessage(
         );
       }
     }
-    default:
-      return fail(id, RPC_ERRORS.methodNotFound, `Method not found: ${method}`);
+    case "prompts/list":
+      if (!hooks.listPrompts) break;
+      return ok(id, { prompts: hooks.listPrompts() });
+    case "prompts/get": {
+      if (!hooks.listPrompts || !hooks.getPrompt) break;
+      const name = params.name;
+      if (typeof name !== "string") {
+        return fail(id, RPC_ERRORS.invalidParams, "prompts/get needs a name.");
+      }
+      if (!hooks.listPrompts().some((p) => p.name === name)) {
+        return fail(id, RPC_ERRORS.invalidParams, `Unknown prompt: ${name}`);
+      }
+      const args = params.arguments === undefined ? {} : params.arguments;
+      if (
+        !isObject(args) ||
+        !Object.values(args).every((v) => typeof v === "string")
+      ) {
+        return fail(
+          id,
+          RPC_ERRORS.invalidParams,
+          "arguments must be an object of strings.",
+        );
+      }
+      try {
+        return ok(
+          id,
+          await hooks.getPrompt(name, args as Record<string, string>),
+        );
+      } catch (err) {
+        if (err instanceof PromptArgumentError) {
+          return fail(id, RPC_ERRORS.invalidParams, err.message);
+        }
+        return fail(
+          id,
+          RPC_ERRORS.internal,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+    }
+    case "completion/complete": {
+      if (!hooks.completePromptArgument) break;
+      const ref = isObject(params.ref) ? params.ref : {};
+      const argument = isObject(params.argument) ? params.argument : {};
+      if (
+        typeof argument.name !== "string" ||
+        typeof argument.value !== "string"
+      ) {
+        return fail(
+          id,
+          RPC_ERRORS.invalidParams,
+          "completion/complete needs argument.name and argument.value.",
+        );
+      }
+      if (ref.type === "ref/prompt") {
+        const prompts = hooks.listPrompts?.() ?? [];
+        if (
+          typeof ref.name !== "string" ||
+          !prompts.some((p) => p.name === ref.name)
+        ) {
+          return fail(
+            id,
+            RPC_ERRORS.invalidParams,
+            `Unknown prompt: ${String(ref.name)}`,
+          );
+        }
+      } else if (ref.type !== "ref/resource") {
+        return fail(
+          id,
+          RPC_ERRORS.invalidParams,
+          "completion/complete needs ref of type ref/prompt or ref/resource.",
+        );
+      }
+      // Only prompt arguments complete; Taskbook has no resources.
+      const values =
+        ref.type === "ref/prompt"
+          ? hooks.completePromptArgument(
+              ref.name as string,
+              argument.name,
+              argument.value,
+            )
+          : [];
+      return ok(id, {
+        completion: {
+          values: values.slice(0, MAX_COMPLETIONS),
+          total: values.length,
+          hasMore: values.length > MAX_COMPLETIONS,
+        },
+      });
+    }
   }
+  return fail(id, RPC_ERRORS.methodNotFound, `Method not found: ${method}`);
 }

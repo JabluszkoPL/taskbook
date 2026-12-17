@@ -7,6 +7,10 @@
  *  - `daily_digest` / `overdue_digest`: on weekdays at the digest time, a
  *    count of tasks due today (and overdue, which makes it an
  *    `overdue_digest`). Nothing is sent when both counts are zero.
+ *  - `jira_done`: stored by the store itself when Jira turns every ticket
+ *    of an open task done (store jiraDone.ts); the tick only delivers it,
+ *    like anything stored and not yet delivered. The host also ticks as
+ *    soon as such a change commits.
  *
  * Each notification is a stored row with a unique dedupe key (kind, task,
  * fire time), inserted before it is delivered, so neither two ticks nor a
@@ -57,17 +61,22 @@ function fmtTime(t: string | null): string {
 export class NotificationScheduler {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<Notification[]> | null = null;
+  /** A tick was asked for while one ran: run one more after it. */
+  private again = false;
+  private stopped = false;
 
   constructor(private readonly options: SchedulerOptions) {}
 
   start(intervalMs = TICK_MS): void {
     if (this.timer) return;
+    this.stopped = false;
     void this.tick();
     this.timer = setInterval(() => void this.tick(), intervalMs);
     this.timer.unref?.();
   }
 
   stop(): void {
+    this.stopped = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
   }
@@ -148,12 +157,27 @@ export class NotificationScheduler {
     return out;
   }
 
+  /**
+   * Deliver what was just stored (a "Jira done" notification) without
+   * waiting for the next interval. A tick already running may have read
+   * the pending notifications before this one was stored, so one more tick
+   * follows it.
+   */
+  requestTick(): void {
+    if (this.running) this.again = true;
+    else void this.tick();
+  }
+
   /** Fire what is due. Returns the notifications delivered by this tick. */
   tick(): Promise<Notification[]> {
     // Ticks never overlap: a slow notifier just delays the next one.
     if (this.running) return this.running;
     this.running = this.runTick().finally(() => {
       this.running = null;
+      if (this.again) {
+        this.again = false;
+        if (!this.stopped) void this.tick();
+      }
     });
     return this.running;
   }

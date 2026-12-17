@@ -172,6 +172,7 @@ export interface ListTasksArgs {
   blocked?: boolean;
   starred?: boolean;
   sort?: "due" | "starred";
+  jira_done?: boolean;
   limit?: number;
 }
 
@@ -200,6 +201,7 @@ export function listTasks(ctx: ToolContext, args: ListTasksArgs) {
       ...(args.text ? { text: args.text } : {}),
       ...(args.blocked !== undefined ? { blocked: args.blocked } : {}),
       ...(args.starred !== undefined ? { starred: args.starred } : {}),
+      ...(args.jira_done !== undefined ? { jiraDone: args.jira_done } : {}),
       includeDone: args.include_done ?? false,
     },
     args.sort === "starred" ? "starred" : "due",

@@ -46,6 +46,12 @@ export interface TaskFilter {
   blocked?: boolean;
   /** true = only starred tasks, false = only tasks without a star. */
   starred?: boolean;
+  /**
+   * true = only tasks with Jira links that all read done (see links.ts
+   * `jiraAllDone`), false = only other tasks. Needs those task ids (see
+   * matchesFilter).
+   */
+  jiraDone?: boolean;
 }
 
 export function matchesFilter(
@@ -55,7 +61,14 @@ export function matchesFilter(
   today: IsoDate,
   /** Tasks with at least one open blocker, for `filter.blocked`. */
   blockedIds: ReadonlySet<ID> = new Set(),
+  /** Tasks whose Jira links all read done, for `filter.jiraDone`. */
+  jiraDoneIds: ReadonlySet<ID> = new Set(),
 ): boolean {
+  if (
+    filter.jiraDone !== undefined &&
+    jiraDoneIds.has(task.id) !== filter.jiraDone
+  )
+    return false;
   if (
     filter.blocked !== undefined &&
     blockedIds.has(task.id) !== filter.blocked

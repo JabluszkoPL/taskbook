@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { ProjectView, TaskView } from "@taskbook/contracts";
 import { isClosed, type ID, type TaskStatus } from "@taskbook/core";
 import {
@@ -11,12 +11,14 @@ import {
 } from "../../lib/dnd";
 import { STATUS_LABEL } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
+import { useRovingRow } from "../../lib/rowFocus";
 import { useSelection } from "../../lib/selection";
 import { useTaskActions } from "../../lib/taskActions";
 import {
   AttachmentChip,
   BlockedChip,
   DraftChip,
+  JiraDoneSuggestion,
   StarButton,
   DueBadge,
   PeopleAvatars,
@@ -255,8 +257,11 @@ function BoardCard({
   const { openTask } = useTaskPanel();
   const selection = useSelection();
   const closed = isClosed(task.status);
+  const cardRef = useRef<HTMLLIElement>(null);
+  const roving = useRovingRow(task.id, cardRef);
   return (
     <li
+      ref={cardRef}
       className={
         "board-card" +
         (closed ? " closed" : "") +
@@ -264,7 +269,8 @@ function BoardCard({
         (task.starred ? " starred" : "") +
         (selection.has(task.id) ? " selected" : "")
       }
-      tabIndex={0}
+      tabIndex={roving.tabIndex}
+      onFocus={roving.onFocus}
       draggable
       data-task-row=""
       data-task-id={task.id}
@@ -292,8 +298,12 @@ function BoardCard({
         openTask(task.id);
       }}
       onKeyDown={(e) => {
-        if (e.target === e.currentTarget && e.key === "Enter")
-          openTask(task.id);
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter") openTask(task.id);
+        else if (e.key === " ") {
+          e.preventDefault();
+          selection.toggle(task.id);
+        }
       }}
     >
       <div className="board-card-top">
@@ -312,6 +322,7 @@ function BoardCard({
       <div className="board-card-meta">
         <DueBadge date={task.dueDate} time={task.dueTime} closed={closed} />
         <BlockedChip task={task} />
+        <JiraDoneSuggestion task={task} />
         {task.status !== "todo" && !closed && !task.waitingOn && (
           <span className={`status-badge status-${task.status}`}>
             {STATUS_LABEL[task.status]}

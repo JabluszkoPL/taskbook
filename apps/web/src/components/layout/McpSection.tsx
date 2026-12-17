@@ -9,10 +9,16 @@ import { Button } from "../ui/Button";
 import { useToast } from "../ui/Toast";
 import { SettingsGroup, SettingsRow } from "./SettingsRows";
 
+/** How Claude Code names an MCP prompt of the `taskbook` server. */
+export function promptCommand(name: string): string {
+  return `/mcp__taskbook__${name}`;
+}
+
 /**
  * AI assistants (adapted from Planner's McpSection): enable the endpoint,
  * allow writes (default on), copy the setup for Claude Code, Codex or a JSON
- * config, and make a new token. The setup strings come from `GET /api/mcp`.
+ * config, make a new token, and see the ready-made prompts. The setup
+ * strings and the prompts come from `GET /api/mcp`.
  */
 export function McpSection() {
   const id = useId();
@@ -23,6 +29,7 @@ export function McpSection() {
     "settings",
   ]);
   const [copied, setCopied] = useState<string | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const mcp = app.settings.mcp;
 
@@ -38,6 +45,16 @@ export function McpSection() {
       setCopied(`Copied the ${label}. It contains your access token.`);
     } catch {
       setCopied(null);
+      toast("Couldn't copy to the clipboard.", { isError: true });
+    }
+  };
+
+  const copyCommand = async (command: string) => {
+    try {
+      await navigator.clipboard.writeText(command);
+      setCopiedPrompt(`Copied ${command}.`);
+    } catch {
+      setCopiedPrompt(null);
       toast("Couldn't copy to the clipboard.", { isError: true });
     }
   };
@@ -166,6 +183,56 @@ export function McpSection() {
               New token
             </Button>
           </SettingsRow>
+        </SettingsGroup>
+      )}
+
+      {mcp.enabled && data && data.prompts.length > 0 && (
+        <SettingsGroup
+          title="Ready-made prompts"
+          icon="command"
+          description={
+            <p>
+              Connected clients that support MCP prompts offer these. In Claude
+              Code, type the command; each one starts from a fresh snapshot of
+              your tasks
+              {mcp.allowWrites
+                ? " and changes nothing until you agree."
+                : ". With changes off, the assistant only proposes."}
+            </p>
+          }
+        >
+          {data.prompts.map((p) => {
+            const command = promptCommand(p.name);
+            const args = p.arguments
+              .map((a) => (a.required ? `<${a.name}>` : `[${a.name}]`))
+              .join(" ");
+            return (
+              <SettingsRow
+                key={p.name}
+                label={p.title}
+                hint={
+                  <p className="settings-hint">
+                    <code>
+                      {command}
+                      {args ? ` ${args}` : ""}
+                    </code>{" "}
+                    {p.description}
+                  </p>
+                }
+              >
+                <Button
+                  icon="copy"
+                  aria-label={`Copy ${command}`}
+                  onClick={() => void copyCommand(command)}
+                >
+                  Copy
+                </Button>
+              </SettingsRow>
+            );
+          })}
+          <p className="settings-hint" role="status" aria-live="polite">
+            {copiedPrompt ?? ""}
+          </p>
         </SettingsGroup>
       )}
     </>

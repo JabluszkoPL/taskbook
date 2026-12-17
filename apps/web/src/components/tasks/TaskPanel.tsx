@@ -54,7 +54,13 @@ import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { AttachmentsField } from "./AttachmentsField";
 import { BlockersSection } from "./BlockersField";
-import { DueBadge, previousDate, StarButton, TaskCheck } from "./bits";
+import {
+  DueBadge,
+  JiraDoneSuggestion,
+  previousDate,
+  StarButton,
+  TaskCheck,
+} from "./bits";
 import { DatePickModal } from "./DatePickModal";
 import { MentionTextarea } from "./MentionTextarea";
 import { PeopleField } from "./PeopleField";
@@ -432,6 +438,8 @@ function TaskDetailView({
             }}
           />
         </div>
+
+        <JiraDoneSuggestion task={task} variant="banner" />
 
         <div className="props">
           <Prop label="Status" icon="checkCircle" htmlFor={`${id}-status`}>

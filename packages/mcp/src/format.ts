@@ -94,6 +94,7 @@ export function taskSummary(t: TaskView, l: Lookup) {
     ...(t.openBlockers.length
       ? { blocked: true, openBlockers: t.openBlockers.map(taskRef) }
       : {}),
+    ...(t.jiraDoneSuggested ? { jiraDoneSuggested: true } : {}),
   };
 }
 

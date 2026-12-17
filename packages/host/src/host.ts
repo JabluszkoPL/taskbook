@@ -21,10 +21,13 @@ import {
 import { join, resolve } from "node:path";
 import { DEFAULT_HOST_PORT, MCP_PATH } from "@taskbook/contracts";
 import {
+  PROMPT_DEFINITIONS,
   RPC_ERRORS,
   SERVER_INSTRUCTIONS,
   availableTools,
   callTool,
+  completePromptArgument,
+  getPrompt,
   handleMcpMessage,
   toolAccess,
 } from "@taskbook/mcp";
@@ -130,13 +133,6 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     hub.broadcast({ type: "open_task", taskId });
   };
 
-  // Every committed change goes to every open page.
-  const unsubscribe = store.onChange((event) => {
-    hub.broadcast(event);
-    if (event.entities.includes("settings"))
-      hub.broadcast({ type: "settings", settings: store.settings() });
-  });
-
   const scheduler = new NotificationScheduler({
     store,
     notifier,
@@ -144,6 +140,25 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     log,
     onFired: (notification) =>
       hub.broadcast({ type: "notification", notification }),
+  });
+  const tickMs = options.tickMs === false ? null : (options.tickMs ?? TICK_MS);
+  const ticking = tickMs !== null;
+
+  // Every committed change goes to every open page.
+  const unsubscribe = store.onChange((event) => {
+    hub.broadcast(event);
+    if (event.entities.includes("settings"))
+      hub.broadcast({ type: "settings", settings: store.settings() });
+    // A Jira refresh or an MCP write may have stored a "Jira done"
+    // notification: deliver it now rather than at the next tick. Queued, so
+    // the tick's own changes are not emitted inside this one's; the
+    // scheduler's writes are the user's, so this never loops.
+    if (
+      ticking &&
+      event.entities.includes("notifications") &&
+      event.actor !== "user"
+    )
+      queueMicrotask(() => scheduler.requestTick());
   });
 
   const api = buildApi({
@@ -223,6 +238,13 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
         log(`mcp tool ${name}`);
         return callTool(name, args, { store }, { allowWrites });
       },
+      listPrompts: () => PROMPT_DEFINITIONS,
+      getPrompt: (name, args) => {
+        log(`mcp prompt ${name}`);
+        return getPrompt(name, args, { store }, { allowWrites });
+      },
+      completePromptArgument: (prompt, argument, value) =>
+        completePromptArgument(prompt, argument, value, { store }),
     });
     if (reply === null) sendJson(res, 202, undefined);
     else sendJson(res, 200, reply);
@@ -310,8 +332,8 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
         )
       : null;
   daily?.unref?.();
-  if (options.tickMs !== false) {
-    scheduler.start(options.tickMs ?? TICK_MS);
+  if (tickMs !== null) {
+    scheduler.start(tickMs);
     jira.start();
   }
 

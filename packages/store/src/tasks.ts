@@ -43,6 +43,7 @@ import {
   isClosed,
   isIsoDate,
   isAllowedUrl,
+  isJiraDone,
   isLocalDateTime,
   localDateTimeToInstant,
   normalizeAttachment,
@@ -69,6 +70,7 @@ import {
 import { recordUnblocked } from "./blockers";
 import { badRequest, notFound, type Tx } from "./context";
 import type { SqlValue } from "./driver";
+import { clearJiraDone, suggestJiraDone, type StatusChange } from "./jiraDone";
 import { ensurePerson, linkMentions, linkPerson, unlinkPerson } from "./people";
 import { readSettings } from "./settings";
 import { trashTask } from "./trash";
@@ -315,6 +317,8 @@ export function insertAttachment(
     ...data,
     status: jira ? (data.status ?? "") : "",
     statusUpdatedAt: jira ? (data.statusUpdatedAt ?? null) : null,
+    // A copied link (next occurrence) starts without a suggestion.
+    doneSuggestedFor: "",
     id: tx.newId(),
     taskId,
     projectId,
@@ -667,8 +671,11 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
     linkPerson(tx, after, waitingOn);
 
   // A blocker closing may leave the tasks it blocked free to go.
-  if (isClosed(after.status) && !isClosed(before.status))
+  if (isClosed(after.status) && !isClosed(before.status)) {
     recordUnblocked(tx, after);
+    // Done with it: reopening does not bring back "Jira done - Complete".
+    clearJiraDone(tx, id);
+  }
 
   // The next occurrence starts without blocker links (none are copied).
   if (after.status === "done" && before.status !== "done" && after.recurrence) {
@@ -1007,15 +1014,16 @@ export function removeAttachment(tx: Tx, attachmentId: ID): void {
 }
 
 /**
- * Set (or clear, with `""` or null) a Jira attachment's ticket status. The
- * time is stamped even when the status is unchanged - it says when the status
- * was last checked - but only a real change is written to history.
+ * Write a Jira attachment's status (see setAttachmentStatus), without
+ * suggesting anything yet: a batch suggests once all its statuses are in.
+ * A real change forgets the "Jira done" suggestion the link remembered,
+ * except a move from one done-like status to another while it shows.
  */
-export function setAttachmentStatus(
+function writeAttachmentStatus(
   tx: Tx,
   attachmentId: ID,
   value: unknown,
-): Attachment {
+): StatusChange {
   if (value !== null && typeof value !== "string")
     throw badRequest("status must be text (or null to clear it).");
   const raw = value ?? "";
@@ -1030,14 +1038,24 @@ export function setAttachmentStatus(
   if (before.kind !== "jira")
     throw badRequest("Only Jira attachments have a status.");
   const status = normalizeJiraStatus(raw);
+  const changed = before.status !== status;
+  // A live suggestion survives a move between done-like statuses
+  // (Resolved -> Closed); any other change forgets it.
+  const live =
+    before.doneSuggestedFor !== "" && before.doneSuggestedFor === before.status;
   const after: Attachment = {
     ...before,
     status,
     statusUpdatedAt: status ? tx.nowIso : null,
+    doneSuggestedFor: !changed
+      ? before.doneSuggestedFor
+      : live && isJiraDone(before.status) && isJiraDone(status)
+        ? status
+        : "",
   };
   tx.db.run(
-    "UPDATE attachments SET status = ?, status_updated_at = ? WHERE id = ?",
-    [after.status, after.statusUpdatedAt, attachmentId],
+    "UPDATE attachments SET status = ?, status_updated_at = ?, done_suggested_for = ? WHERE id = ?",
+    [after.status, after.statusUpdatedAt, after.doneSuggestedFor, attachmentId],
   );
   const label = attachmentLabel(after);
   const summary = status
@@ -1045,7 +1063,6 @@ export function setAttachmentStatus(
       ? `${label} is now ${status} (was ${before.status})`
       : `${label} is ${status}`
     : `Cleared the status of ${label}`;
-  const changed = before.status !== after.status;
   if (after.taskId) {
     const task = requireTask(tx.db, after.taskId);
     if (changed)
@@ -1073,7 +1090,45 @@ export function setAttachmentStatus(
       });
     tx.touch("projects", { projectIds: [after.projectId] });
   }
-  return after;
+  return { before, after };
+}
+
+/** An attachment as stored now. */
+function readAttachment(tx: Tx, id: ID): Attachment {
+  const row = tx.db.get<Record<string, SqlValue>>(
+    "SELECT * FROM attachments WHERE id = ?",
+    [id],
+  );
+  if (!row) throw notFound("attachment", id);
+  return attachmentFromRow(row);
+}
+
+/**
+ * Set (or clear, with `""` or null) a Jira attachment's ticket status. The
+ * time is stamped even when the status is unchanged - it says when the status
+ * was last checked - but only a real change is written to history. A change
+ * to a done-like status from anyone but the user may suggest completing the
+ * task (./jiraDone.ts).
+ */
+export function setAttachmentStatus(
+  tx: Tx,
+  attachmentId: ID,
+  value: unknown,
+): Attachment {
+  return setAttachmentStatuses(tx, [attachmentId], value)[0]!;
+}
+
+/** The same status on several attachments (one ticket on many tasks). */
+export function setAttachmentStatuses(
+  tx: Tx,
+  attachmentIds: readonly ID[],
+  value: unknown,
+): Attachment[] {
+  const changes = attachmentIds.map((id) =>
+    writeAttachmentStatus(tx, id, value),
+  );
+  suggestJiraDone(tx, changes);
+  return attachmentIds.map((id) => readAttachment(tx, id));
 }
 
 /**
@@ -1085,13 +1140,14 @@ export function applyJiraStatuses(
   tx: Tx,
   statuses: Readonly<Record<string, string>>,
 ): number {
-  let changed = 0;
+  const changes: StatusChange[] = [];
   for (const a of jiraLinks(tx.db)) {
     const status = statuses[a.key];
     if (status === undefined) continue;
-    if (setAttachmentStatus(tx, a.id, status).status !== a.status) changed++;
+    changes.push(writeAttachmentStatus(tx, a.id, status));
   }
-  return changed;
+  suggestJiraDone(tx, changes);
+  return changes.filter((c) => c.before.status !== c.after.status).length;
 }
 
 export function addComment(tx: Tx, taskId: ID, text: unknown): Comment {

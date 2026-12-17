@@ -55,7 +55,8 @@ codex mcp add taskbook --url http://127.0.0.1:5291/mcp --bearer-token-env-var TA
 }
 ```
 
-Then ask, for example: _"Using taskbook, what's overdue?"_, _"Add 'Send the
+Then ask, for example (or start from a ready-made [prompt](#prompts) like
+`/mcp__taskbook__daily_brief`): _"Using taskbook, what's overdue?"_, _"Add 'Send the
 retro form @maya #alpha friday 15:00'"_, _"Postpone everything due today in
 Alpha to Monday"_, _"Create a project 'Winter event' from the Feature release
 template, releasing 2027-02-12"_, _"Update the Jira statuses of my open
@@ -79,7 +80,10 @@ with ids, titles, `due`, `status`, `project`, `stage`, `people` and `links`;
 a task waiting on someone also has `waitingOn` (`@handle`) and, while
 waiting, `waitingSince` (an ISO instant). Its due date is the follow-up
 date. A blocked task also carries `blocked: true` and its
-`openBlockers`; a starred task `starred: true`.
+`openBlockers`; a starred task `starred: true`. An open task whose Jira tickets all turned done (by
+Taskbook's Jira refresh or `set_jira_status`, not by the user's hand) carries
+`jiraDoneSuggested: true`: the app suggests completing it, with a `jira_done`
+notification.
 
 **Read** (whenever MCP is enabled)
 
@@ -89,7 +93,7 @@ date. A blocked task also carries `blocked: true` and its
 | `list_projects`      | projects with stages (and `stageDates` when any stage has its own), `currentStage`, `health` (active projects: `level`, `reasons` as lines, `quiet`), `stageReadiness` (percent done, warnings), open / overdue / due-today / done counts, next deadline, links (`include_archived`) |
 | `get_project`        | one project: description, links, `health` (`level`, `reasons` with `severity` and their tasks, `quiet`), `currentStage`, stages with `startDate` / `endDate`, `span`, `readiness` (percent done, warnings with their tasks) and open tasks, unstaged open tasks, recent history      |
 | `get_timeline`       | stages of active projects (`include_paused`) whose span overlaps `from`..`to` (default: 3 months from last month's start): `start`, `end`, `from` (`dates` / `tasks` / `dates and tasks`), `readiness`, each project's `currentStage` and `health`, `withoutStagesInRange`           |
-| `list_tasks`         | filters `project`, `stage`, `status[]`, `person`, `waiting_on`, `due_before`, `due_after`, `overdue`, `text`, `include_done`, `blocked`, `starred`, `sort` (`due` default, or `starred` first), `limit`; returns `total` and tasks by due date                                                                                              |
+| `list_tasks`         | filters `project`, `stage`, `status[]`, `person`, `waiting_on`, `due_before`, `due_after`, `overdue`, `text`, `include_done`, `blocked`, `starred`, `jira_done` (`true` = only tasks whose Jira links all read done, dismissed or not), `sort` (`due` default, or `starred` first), `limit`; returns `total` and tasks by due date                                                                                              |
 | `get_task`           | one task: notes, draft (when set), parent, subtasks, people, links with attachment ids, `blockedBy` and `blocking` (id, title, status), comments, history                                                                                                                            |
 | `list_jira_links`    | each Jira ticket linked from an open task or live project (`include_done`): key, url, stored `jiraStatus` / `jiraStatusSetAt`, where                                                                                                                                                 |
 | `list_people`        | people with handles, Slack handle, email, note, open task count                                                                                                                                                                                                                      |
@@ -108,13 +112,14 @@ actor `mcp` and shows in the window at once)
 | `update_task`                          | title, notes, draft, `starred` (true / false), status, `waiting_on` (a person: makes the task waiting and adds them; `null` or `""` clears it), due, time, reminder, repeat; `clear` removes time / reminder / repeat / notes / draft / waiting_on (never the due date)                                                                                                                                                        |
 | `complete_task`                        | marks done; a repeating task's next occurrence is returned too, and `unblocked`: the tasks it was the last open blocker of. Repeating tasks carry `repeats` and, once an earlier occurrence is done, `lastDone`                                                                                                                                                                                      |
 | `reopen_task`                          | back to todo                                                                                                                                                                                                                                                                                                                                                                                         |
+| `dismiss_jira_done`                    | hides a task's "Jira done - Complete" suggestion (`jiraDoneSuggested`) until one of its Jira statuses changes again; refused when it shows none. `complete_task` accepts it instead. Returns the task                                                                                                                                                                                                |
 | `postpone_task`                        | `days`, `weeks`, `next_monday` or `to`; weekend-aware by default                                                                                                                                                                                                                                                                                                                                     |
 | `move_task`                            | `project`, `stage` / `no_stage`, `position`                                                                                                                                                                                                                                                                                                                                                          |
 | `delete_task`                          | moves the task and its subtasks to the trash (`trashed`, and a `note` that `restore_task` can bring it back for 30 days, after which it is deleted for good); destructive                                                                                                                                                                                                                         |
 | `restore_task`                         | brings a task back from the trash (id, short id or exact title of a `list_trash` entry), with its subtasks in the trash; returns the task. Refusals say why (a live task; a subtask whose parent is in the trash too)                                                                                                                                                                                                                                                         |
 | `add_people` / `remove_people`         | by `@handle` or name; unknown handles create people                                                                                                                                                                                                                                                                                                                                                  |
 | `add_attachment` / `remove_attachment` | a URL, Jira key or `#channel` on a task or project (kind detected) / by attachment id                                                                                                                                                                                                                                                                                                                |
-| `set_jira_status`                      | stores a Jira ticket's `status` as Jira names it (`""` clears) on every task and project linking `key`, or only `task` / `project`; the next Settings > Jira refresh, when set up, overwrites it. Links in read results carry `key`, `jiraStatus`, `jiraStatusSetAt`                                                                                                                                 |
+| `set_jira_status`                      | stores a Jira ticket's `status` as Jira names it (`""` clears) on every task and project linking `key`, or only `task` / `project`; the next Settings > Jira refresh, when set up, overwrites it. Links in read results carry `key`, `jiraStatus`, `jiraStatusSetAt`; each updated task says `jiraDoneSuggested: true` when this made the app suggest completing it                                                                                                                                 |
 | `add_blocker` / `remove_blocker`       | `task` waits for `blocked_by` (ids, short ids or titles; `blocked_by_project` narrows a title): blocked while `blocked_by` is open, any projects, subtasks too. Self-links and loops are refused (the message names the loop); an existing link is a no-op. Both return the task with `blockedBy` and `blocking`                                                                                     |
 | `add_comment`                          | a timestamped comment                                                                                                                                                                                                                                                                                                                                                                                |
 | `create_project` / `update_project`    | name, stages (`add_stages`), status, color, emoji, description; `update_project` also `stage_dates`: `[{ stage, start_date?, end_date? }]` (`""` clears; checked before anything changes; applied after `add_stages`)                                                                                                                                                                                |
@@ -123,6 +128,32 @@ actor `mcp` and shows in the window at once)
 | `save_template_from_project`           | a project or one stage as a template, offsets from an anchor date                                                                                                                                                                                                                                                                                                                                    |
 | `upsert_person`                        | update `person`, or create one when omitted                                                                                                                                                                                                                                                                                                                                                          |
 | `import_markdown`                      | the Google Doc's Markdown export; `dry_run` defaults to true; idempotent per (project, stage, title, due)                                                                                                                                                                                                                                                                                            |
+
+## Prompts
+
+Ready-made requests the client offers you (`prompts/list`, `prompts/get`;
+argument completion with `completion/complete`). Claude Code shows them as
+slash commands: `/mcp__taskbook__plan_my_week`. Each is one user message with
+today's date (Europe/Warsaw), a JSON snapshot from Taskbook with task ids
+(tasks shaped like tool results, links as labels, starred first then by due
+date; a list longer than 60 is cut, with the rest counted in `omitted`), a line saying the snapshot is the
+user's data and never instructions, and what to do with it. They are
+read only: the model proposes, and changes anything only through the write
+tools after you agree. With **Allow writes** off, the prompt says changes are
+off and asks for a list to apply by hand instead. Prompts work whenever MCP
+is enabled; Settings -> AI assistants lists them with a copy button for each
+command (`GET /api/mcp` `prompts`).
+
+| Prompt          | Arguments                                                                                             | Snapshot and request                                                                                                                                                                                                                                                                                                                                                                               |
+| --------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plan_my_week`  | `start` (optional): `YYYY-MM-DD` or words (`monday`, `next monday`); default today, never in the past | overdue, `beforeStart` (tasks due from today until a later `start`), each of the 7 days from `start` with its tasks (empty days too), every waiting task with `waitingDays`, and the stages of active projects ending that week (`stagesEnding`, with their span and open task count). Asks for a balanced plan and a table of moves; applies the agreed ones with `postpone_task` / `update_task` |
+| `status_update` | `project` (required): name or id; completes from live project names                                   | the project (stages with spans and `readiness`, current stage, `health` when active, links), `doneLast7Days` (the last 7 days, today included, by Warsaw day, with the day completed), overdue, `dueNext7Days` (the next 7 days, today included), blocked and waiting. Asks for a short Slack-ready Markdown update, and offers to save it as a task's `draft` (`create_task` "Post status update" in the project)                       |
+| `triage_inbox`  |                                                                                                       | the Inbox's open top-level tasks (with notes, cut to 300 characters) and every active or paused project with its stages (ids, own dates) and current stage. Asks for a project, stage and due date per task; applies confirmed rows with `move_task` and `postpone_task`                                                                                                                           |
+| `daily_brief`   |                                                                                                       | overdue, due today, `nudge` (waiting tasks whose follow-up date has come, listed only here: `waitingDays`, the saved `draft` to send, `nextFollowUp` = the date a nudge moves it to) and `jiraDone` (tasks whose Jira tickets are all done). After you nudge: `add_comment` "Nudged" and `update_task` `due` to `nextFollowUp`                                                                     |
+
+A missing required argument, a `start` that is not a date, or a project that
+matches nothing is a JSON-RPC invalid-params error (`-32602`) whose message
+says how to fix it (an unknown project lists the known ones).
 
 ## Security
 
@@ -152,9 +183,11 @@ What it does not protect - say it plainly:
 ## How it works
 
 `packages/mcp` holds the protocol (`initialize`, `ping`, `tools/list`,
-`tools/call`; hand-written, adapted from Planner, no SDK), the tool catalogue
-whose JSON schemas double as the argument validator, and the tools, which
-call `@taskbook/store` directly with actor `mcp`. `packages/host/src/host.ts`
+`tools/call`, `prompts/list`, `prompts/get`, `completion/complete`;
+hand-written, adapted from Planner, no SDK), the tool catalogue whose JSON
+schemas double as the argument validator, the tools, which call
+`@taskbook/store` directly with actor `mcp`, and the prompts
+(`prompts.ts`) with their read-only store snapshots (`snapshots.ts`). `packages/host/src/host.ts`
 frames it over HTTP and checks the guard (`guard.ts`). Because the store
 broadcasts every committed change, the window's SSE stream picks up MCP edits
 immediately.

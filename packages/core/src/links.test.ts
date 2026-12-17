@@ -4,6 +4,9 @@ import {
   detectAttachment,
   findUrls,
   isConfluenceUrl,
+  isJiraDone,
+  jiraAllDone,
+  jiraDoneSuggested,
   jiraSiteOf,
   jiraUrl,
   JIRA_STATUS_MAX,
@@ -305,5 +308,46 @@ describe("Jira site and Confluence links", () => {
       false,
     );
     expect(isConfluenceUrl("https://example.com/wiki/Page")).toBe(false);
+  });
+});
+
+describe("Jira done", () => {
+  const link = (status: string, doneSuggestedFor = "", kind = "jira") =>
+    ({ kind, status, doneSuggestedFor }) as {
+      kind: "jira" | "link";
+      status: string;
+      doneSuggestedFor: string;
+    };
+
+  it("reads done-like statuses from the tone words", () => {
+    expect(isJiraDone("Done")).toBe(true);
+    expect(isJiraDone("Closed")).toBe(true);
+    expect(isJiraDone("Resolved")).toBe(true);
+    expect(isJiraDone("In Progress")).toBe(false);
+    expect(isJiraDone("Won't Do")).toBe(false);
+    expect(isJiraDone("")).toBe(false);
+  });
+
+  it("needs every Jira link done, and at least one", () => {
+    expect(jiraAllDone([])).toBe(false);
+    expect(jiraAllDone([link("", "", "link")])).toBe(false);
+    expect(jiraAllDone([link("Done"), link("", "", "link")])).toBe(true);
+    expect(jiraAllDone([link("Done"), link("In Progress")])).toBe(false);
+    expect(jiraAllDone([link("Done"), link("Closed")])).toBe(true);
+  });
+
+  it("suggests only for an open task whose links were suggested at their status", () => {
+    const open = { status: "todo" as const };
+    expect(jiraDoneSuggested(open, [link("Done", "Done")])).toBe(true);
+    expect(jiraDoneSuggested({ status: "done" }, [link("Done", "Done")])).toBe(
+      false,
+    );
+    // Dismissed (or never suggested): nothing.
+    expect(jiraDoneSuggested(open, [link("Done")])).toBe(false);
+    // The status moved on since the suggestion.
+    expect(jiraDoneSuggested(open, [link("Closed", "Done")])).toBe(false);
+    expect(
+      jiraDoneSuggested(open, [link("Done", "Done"), link("In Review")]),
+    ).toBe(false);
   });
 });

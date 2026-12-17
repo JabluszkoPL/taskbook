@@ -32,7 +32,7 @@ publishes the Mac app as a GitHub release (docs/RELEASING.md).
 packages/core       pure domain (no React, DOM or Node built-ins; a test checks)
 packages/contracts  REST + SSE + backup types (docs/API.md)
 packages/store      SQLite behind SqliteDriver; append-only migrations
-packages/mcp        MCP protocol + tools over the store (docs/MCP.md)
+packages/mcp        MCP protocol + tools + prompts over the store (docs/MCP.md)
 packages/host       HTTP: /api, /api/events, /mcp, static web, scheduler, backups
 apps/web            React 18 + Vite UI over REST + SSE (below)
 apps/desktop        Electron: startHost in the main process, window, menu-bar
@@ -73,5 +73,8 @@ apps/desktop        Electron: startHost in the main process, window, menu-bar
   goes through `act.undoable(send, say)` (`lib/taskActions.ts`); its host
   route is wrapped in `undoable(...)` (`Taskbook-Undo` header, `POST
   /api/undo`), and its history event must be undoable (core `undoPlan`).
+- Keyboard shortcuts live in one table, `src/lib/shortcuts.ts` (the `?`
+  cheat sheet lists it); add an entry there and its handler in AppShell.
+  Row keys act through `useTaskActions`, like the row menus.
 - Tests use a fake host (`src/test/server.ts`) and render the whole app at a
   route (`src/test/render.tsx`); the clock is fixed to 2026-12-14.

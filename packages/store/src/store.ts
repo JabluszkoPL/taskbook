@@ -137,8 +137,10 @@ import {
   removePerson,
   reopenTask,
   setAttachmentStatus,
+  setAttachmentStatuses,
   updateTask,
 } from "./tasks";
+import { dismissJiraDone } from "./jiraDone";
 import {
   deleteForever,
   emptyTrash,
@@ -821,9 +823,16 @@ export class Store {
     status: string | null,
     actor: Actor = "user",
   ): Attachment[] {
-    return this.mutate(actor, (tx) =>
-      ids.map((id) => setAttachmentStatus(tx, id, status)),
-    );
+    return this.mutate(actor, (tx) => setAttachmentStatuses(tx, ids, status));
+  }
+
+  /**
+   * Hide a task's "Jira done - Complete" suggestion until one of its Jira
+   * statuses changes again (./jiraDone). Returns the task.
+   */
+  dismissJiraDone(id: ID, actor: Actor = "user"): TaskView {
+    this.mutate(actor, (tx) => dismissJiraDone(tx, id));
+    return this.taskView(id);
   }
 
   /**

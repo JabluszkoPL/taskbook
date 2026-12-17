@@ -166,6 +166,21 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   closed = success, in progress / review / QA = accent, blocked / on hold =
   warning, else muted), with the set time in its tooltip. A repeating task's
   next occurrence keeps it; backups keep it.
+  **Jira done**: when a Jira link's status changes to a done-like one (the
+  success words: done, closed, resolved...) from any source but the user's
+  own hand in the panel (the Jira refresh, MCP), and every Jira link on that
+  open task now reads done, Taskbook suggests completing it: a `jira_done`
+  notification "ABC-1 is Done - complete <task title>?" whose click opens
+  the task (Settings > Notifications "Jira done", default on), and on its
+  row, board card and panel a "Jira done" suggestion with Complete (marks it
+  done in one click) and Dismiss (hides it until a Jira status on the task
+  changes again). Each link remembers the status it suggested for, so one
+  transition suggests once (the next refresh finding the same status does
+  not repeat it); any later status change forgets it, except a move between
+  done-like statuses while it shows (Resolved -> Closed: no second
+  notification), and closing the task ends it. The first status read for a
+  new link does not count (linking an already-done ticket suggests nothing). A repeating task's next occurrence keeps the statuses but not the
+  suggestion; backups keep it.
 - **Comment**: text on a task, with time. Part of the task's history.
 - **History event**: log of every change (kept 14 days, newest 2000; field
   changes can be undone from the list) (task created, renamed,
@@ -187,7 +202,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   one generic example template ("Feature release": Pre-production, Production,
   Beta, Release) that can be deleted.
 - **Notification**: stored rows (id, task, kind `due` / `reminder` /
-  `overdue_digest` / `daily_digest`, title, body, fireAt, deliveredAt, readAt)
+  `overdue_digest` / `daily_digest` / `jira_done`, title, body, fireAt,
+  deliveredAt, readAt)
   so restarts never duplicate. They reach the user only as system
   notifications (native in the Mac app, browser ones otherwise).
 
@@ -344,11 +360,39 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   the day changes (midnight).
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,
   view; run actions.
-- **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
-  `Cmd+Z` undo the last change (see Undo),
-  `*` star / unstar (the selected rows: all starred unless every one already
-  is, then all unstarred; else the focused row; else the open task),
-  `Esc` close panel, `[` collapse / expand the sidebar.
+- **Keyboard**: one table of shortcuts (web `lib/shortcuts.ts`) drives both
+  the handlers and the cheat sheet.
+  - General: `N` new task, `Cmd+K` palette, `/` search, `[` collapse /
+    expand the sidebar, `?` the cheat sheet (also the palette's "Keyboard
+    shortcuts"), `Cmd+Z` (`Ctrl+Z` off a Mac) undo the last change (see
+    Undo; in a text field it is the field's own undo), `Esc` leaves a
+    field, then clears the selection, then closes the panel.
+  - Task lists (Today, Upcoming, All tasks, a project's List and Board, a
+    person's page, any list of task rows): `J` / `K` (and Down / Up from a
+    row) move a visible focus ring between rows across every group on the
+    page, scrolling it into view (clear of the title bar and the bulk bar);
+    from nowhere they go back to the row that last had focus, else the open
+    task's row, else the first (`J`) or last (`K`) row. Once a row has had
+    focus, the rows themselves take one Tab stop, that row (roving
+    tabindex; their buttons stay reachable). `Enter` opens, `X` marks done
+    or reopens, `*` stars / unstars (the selected rows: all starred unless
+    every one already is, then all unstarred; else the focused row; else the
+    open task), `T` sets the due date to today, `S` snoozes a day, skipping
+    weekends (from the due date, or today if overdue), `Space` selects for
+    bulk actions. On list rows (not board cards) `Shift+S` opens the row's
+    postpone menu (Today, +1 day, +1 week, Next Monday, Pick date) and `F2`
+    renames. `X`, `T` and `S` act on the task open in the panel when no row
+    has focus (`T` and `S` only while it can be postponed). They go through
+    the same actions as the row menus. When the focused row leaves the page
+    focus goes to the same task redrawn in another group (S moving it from
+    Today to Monday), else to the row now in its place, unless focus had
+    already moved elsewhere.
+  - Go to: `G` then `T` Today, `U` Upcoming, `A` All tasks, `P` Projects,
+    `H` History (the second key within 1.5 s).
+  - Shortcuts never fire while typing in a field (except `Esc` and
+    `Cmd+K`, and `Cmd+Z` in a select), with Cmd / Ctrl / Alt held (Shift
+    only where listed), or while a dialog or menu is open (except `Cmd+K`).
+    Letters are read by their place on non-Latin layouts.
 - **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
   the palette) shrinks it to icons only (project emoji / dots, the Today
   count as a corner badge, labels as tooltips); the choice is remembered on
@@ -401,7 +445,9 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   digest at a configurable time (default 09:00, weekdays) listing overdue +
   today counts. Delivered via the injected notifier (Electron `Notification`;
   click opens the task in the window) plus the in-app bell with unread count.
-  Settings: on/off per kind, digest time, quiet weekends. Standalone
+  `jira_done` is stored when Jira turns every ticket of an open task done
+  (see Attachment) and delivered at once.
+  Settings: on/off per kind (Jira done too), digest time, quiet weekends. Standalone
   (no Electron) mode uses a console notifier and, when the page is open, the
   browser Notification API via SSE.
 - **Live updates**: every mutation (UI or MCP) is broadcast over SSE, so the
@@ -430,7 +476,7 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   login,
   done tasks (see below),
   MCP section (like Planner's: enable, allow writes toggle default ON, token,
-  New token, copy buttons for Claude Code `claude mcp add --transport http
+  New token, the ready-made prompts with their commands, copy buttons for Claude Code `claude mcp add --transport http
 --scope local taskbook http://127.0.0.1:5291/mcp --header "Authorization:
 Bearer <token>"`, Codex, and JSON config), celebrations (on/off default
   ON, sound default OFF, volume low / medium / high, a preview button per
@@ -471,8 +517,10 @@ spans, readiness and warnings with their tasks, the current stage, open tasks, l
 also paused, projects in a date range; default three months from the start
 of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
-text, blocked, starred, include_done, limit; sort due or starred first), task
-results say `starred: true` when starred, `get_task` (with comments, attachments,
+text, blocked, starred, jira_done (Jira links all done), include_done, limit;
+sort due or starred first), task results say `starred: true` when starred
+and a task the app suggests completing carries `jiraDoneSuggested`),
+`get_task` (with comments, attachments,
 blocked by, blocking, history),
 `list_people`, `list_templates`, `get_template`, `get_history` (scope task /
 project / all, since, limit), `list_notifications`, `list_trash` (deleted
@@ -482,7 +530,8 @@ and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
 line; `starred`), `update_task` (also `starred`, and `waiting_on`: a person, or null / `""` to clear),
-`complete_task`, `reopen_task`, `postpone_task` (days or
+`complete_task`, `dismiss_jira_done` (hide a task's Jira done
+suggestion), `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task` (to the
 trash), `restore_task` (from the trash),
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
@@ -495,6 +544,26 @@ project; `""` clears), `add_comment`, `create_project`, `update_project`
 
 Tool descriptions are concise and say what is returned. Results are compact
 JSON with task ids, titles, due, status, project, people and links.
+
+Prompts (`prompts/list` / `prompts/get`, whenever MCP is enabled; read only,
+each one user message with today's date, a JSON snapshot with task ids
+introduced as the user's data (never instructions), and the request; the model changes things only through the write tools after the
+user agrees, and with writes off asks for a list to apply by hand):
+`plan_my_week` (optional `start`, a date or words like "next monday", default
+today: overdue, tasks due before a later start, each of the 7 days, waiting
+with their age, stages ending
+that week; asks for a balanced plan and a table of moves), `status_update`
+(required `project`, completed from live project names: stages with their
+readiness and the current one, the project's health when active, done in
+the last 7 days and due in the next 7 days (both today
+included), overdue, blocked, waiting; asks for a short Slack-ready Markdown update and offers to
+save it as a task draft), `triage_inbox` (Inbox tasks, live projects with
+their stages; asks for a project, stage and date per task), `daily_brief`
+(overdue, today, waiting tasks due for a nudge with their draft and next
+follow-up date, listed only there, Jira done suggestions). Task lists put
+starred tasks first, then go by due date. Lists are cut at 60 with the rest
+counted. Settings > AI assistants lists them with a copy button for each
+Claude Code command (`/mcp__taskbook__<name>`).
 
 ## Quality bar
 

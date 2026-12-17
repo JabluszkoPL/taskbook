@@ -245,6 +245,8 @@ export interface TaskListQuery {
   blocked?: "true" | "false";
   /** `true` = only starred tasks, `false` = only tasks without a star. */
   starred?: "true" | "false";
+  /** Only tasks whose Jira links all read done (`true`), or the others. */
+  jiraDone?: "true" | "false";
   sort?: TaskSort;
   limit?: string;
 }
@@ -358,6 +360,17 @@ export interface McpInfo {
     codex: string;
     json: string;
   };
+  /** The MCP prompts on offer (`prompts/list`), for Settings to name. */
+  prompts: McpPromptInfo[];
+}
+
+/** One MCP prompt: Claude Code runs it as `/mcp__taskbook__<name>`. */
+export interface McpPromptInfo {
+  name: string;
+  title: string;
+  description: string;
+  /** Argument names; `required` ones must be given. */
+  arguments: { name: string; required: boolean }[];
 }
 
 /* ---------------------------------- Jira ---------------------------------- */
