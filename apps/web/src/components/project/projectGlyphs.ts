@@ -1,7 +1,11 @@
 /**
- * The icons a project can take: two-tone line icons on a 24x24 grid. Each
- * has its outline (`d`, stroked in the project's colour) and the parts of it
- * shaded with a soft fill (`fill`: an index into `d`, or a path of its own).
+ * The icons a project can take, on a 24x24 grid, each in two styles:
+ *
+ * - two-tone: the outline (`d`, stroked in the project's colour) over the
+ *   parts of it shaded with a soft fill (`fill`: an index into `d`, or a
+ *   path of its own);
+ * - outline: the lines alone, as the icons were drawn up to v0.1.21 (`line`
+ *   where that drawing differs from `d`).
  *
  * The names are stored in a project's `emoji` field, so a name, once
  * shipped, stays. The order here is the picker's: work, then the rest of
@@ -10,6 +14,7 @@
 export interface ProjectGlyph {
   d: readonly string[];
   fill?: readonly (number | string)[];
+  line?: readonly string[];
 }
 
 /** A circle as a path, for toes, dots and lenses. */
@@ -39,6 +44,10 @@ export const PROJECT_GLYPHS = {
       "M2 13h20",
     ],
     fill: [0],
+    line: [
+      "M4 7h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z",
+      "M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16",
+    ],
   },
   rocket: {
     d: [
@@ -74,6 +83,7 @@ export const PROJECT_GLYPHS = {
   chart: {
     d: ["M3 3v18h18", "M7 13h3v5H7Z", "M12 7h3v11h-3Z", "M17 10h3v8h-3Z"],
     fill: [1, 2, 3],
+    line: ["M3 3v18h18", "M7 16v-4", "M12 16V8", "M17 16v-7"],
   },
   trend: {
     d: ["m22 7-8.5 8.5-5-5L2 17", "M16 7h6v6"],
@@ -102,6 +112,7 @@ export const PROJECT_GLYPHS = {
       "m14 9 3 3-3 3",
     ],
     fill: [0],
+    line: ["m16 18 6-6-6-6", "m8 6-6 6 6 6"],
   },
   wrench: {
     d: [
@@ -128,6 +139,7 @@ export const PROJECT_GLYPHS = {
   shield: {
     d: ["M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z", "m9 12 2 2 4-4"],
     fill: [0],
+    line: ["M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"],
   },
   clipboard: {
     d: [
@@ -135,6 +147,10 @@ export const PROJECT_GLYPHS = {
       "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2",
       "M9 12h6",
       "M9 16h4",
+    ],
+    line: [
+      "M9 2h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1Z",
+      "M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2",
     ],
     fill: [
       0,
@@ -191,6 +207,7 @@ export const PROJECT_GLYPHS = {
   home: {
     d: ["M3 10.5 12 3l9 7.5", "M5 9V21h14V9", "M10 21v-6h4v6"],
     fill: ["M5 8.8 12 3l7 5.8V21H5Z", 2],
+    line: ["M3 10.5 12 3l9 7.5", "M5 9.5V21h14V9.5", "M10 21v-6h4v6"],
   },
   users: {
     d: [
@@ -224,6 +241,7 @@ export const PROJECT_GLYPHS = {
       "M17 4h4",
     ],
     fill: [0],
+    line: ["M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z"],
   },
   zap: {
     d: ["M13 2 3 14h9l-1 8 10-12h-9l1-8Z"],

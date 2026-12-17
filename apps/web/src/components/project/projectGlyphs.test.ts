@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PROJECT_GLYPHS } from "./projectGlyphs";
-import { projectIcon } from "../../lib/projectLook";
+import { iconValue, projectIcon } from "../../lib/projectLook";
 
 /** Names saved in projects' `emoji` fields by earlier versions. */
 const SHIPPED = [
@@ -44,7 +44,8 @@ const SHIPPED = [
 
 describe("project icons", () => {
   it("keeps every icon name a project may already hold", () => {
-    for (const name of SHIPPED) expect(projectIcon(name)).toBe(name);
+    for (const name of SHIPPED)
+      expect(projectIcon(name)).toEqual({ name, style: "duo" });
   });
 
   it("shades only outline paths that exist", () => {
@@ -55,6 +56,16 @@ describe("project icons", () => {
         if (typeof f === "number")
           expect(glyph.d[f], `${name} fill ${f}`).toBeDefined();
     }
+  });
+
+  it("keeps the outline style in the stored value", () => {
+    expect(iconValue("rocket", "line")).toBe("line:rocket");
+    expect(iconValue("rocket", "duo")).toBe("rocket");
+    expect(projectIcon("line:rocket")).toEqual({
+      name: "rocket",
+      style: "line",
+    });
+    expect(projectIcon("line:nope")).toBeNull();
   });
 
   it("treats an emoji as an emoji", () => {

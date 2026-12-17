@@ -44,7 +44,7 @@ describe("project colours", () => {
   });
 
   it("labels a project with an icon by its name alone", () => {
-    expect(projectIcon("rocket")).toBe("rocket");
+    expect(projectIcon("rocket")).toEqual({ name: "rocket", style: "duo" });
     expect(projectIcon("🚀")).toBeNull();
     expect(projectLabel(GAMMA)).toBe("Gamma");
     expect(projectLabel(ALPHA)).toBe("🚀 Alpha Launch");
@@ -78,6 +78,21 @@ describe("colour and icon in project settings", () => {
     );
     expect(server.called("PATCH /api/projects/alpha")[1]!.body).toEqual({
       emoji: "",
+    });
+  });
+
+  it("sets an icon in the outline style", async () => {
+    const { user, server } = setup();
+    await user.click(await screen.findByRole("radio", { name: "Outline" }));
+    // No icon chosen yet (Alpha has an emoji): the switch saves nothing.
+    expect(server.called("PATCH /api/projects/alpha")).toHaveLength(0);
+    const icons = screen.getByRole("group", { name: "Icon" });
+    await user.click(within(icons).getByRole("button", { name: "Map pin" }));
+    await waitFor(() =>
+      expect(server.called("PATCH /api/projects/alpha")).toHaveLength(1),
+    );
+    expect(server.called("PATCH /api/projects/alpha")[0]!.body).toEqual({
+      emoji: "line:mapPin",
     });
   });
 

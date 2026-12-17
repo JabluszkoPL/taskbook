@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import {
   PROJECT_COLORS,
   PROJECT_ICONS,
+  iconValue,
   projectIcon,
+  type IconStyle,
 } from "../../lib/projectLook";
+import { Segmented } from "../ui/Segmented";
 import { DraftInput } from "../ui/DraftField";
 import { Icon } from "../ui/Icon";
 import { ProjectIcon } from "./ProjectIcon";
@@ -96,8 +99,9 @@ function iconLabel(name: ProjectIconName): string {
 }
 
 /**
- * A project's mark: no icon, one of the two-tone icons (drawn in the project's
- * colour), or an emoji typed in. All three are kept in the `emoji` field.
+ * A project's mark: no icon, one of the icons (drawn in the project's colour,
+ * two-tone or as an outline), or an emoji typed in. All are kept in the
+ * `emoji` field. Switching the style redraws a chosen icon in it.
  */
 export function IconPicker({
   value,
@@ -111,8 +115,26 @@ export function IconPicker({
 }) {
   const icon = projectIcon(value);
   const emoji = value && !icon ? value : "";
+  const [shown, setShown] = useState<IconStyle>(icon?.style ?? "duo");
+  // A chosen icon's style wins, e.g. when the value changes elsewhere.
+  const style = icon?.style ?? shown;
+  const pickStyle = (next: IconStyle) => {
+    setShown(next);
+    if (icon && icon.style !== next) onChange(iconValue(icon.name, next));
+  };
   return (
     <div className="icon-picker" style={{ ["--mark" as string]: color }}>
+      <Segmented<IconStyle>
+        label="Icon style"
+        size="sm"
+        className="icon-picker-style"
+        value={style}
+        onChange={pickStyle}
+        options={[
+          { value: "duo", label: "Two-tone" },
+          { value: "line", label: "Outline" },
+        ]}
+      />
       <div className="icon-picker-grid" role="group" aria-label="Icon">
         <button
           type="button"
@@ -124,19 +146,22 @@ export function IconPicker({
         >
           <Icon name="x" size={14} />
         </button>
-        {PROJECT_ICONS.map((name) => (
-          <button
-            key={name}
-            type="button"
-            aria-pressed={icon === name}
-            aria-label={iconLabel(name)}
-            title={iconLabel(name)}
-            className={"icon-choice" + (icon === name ? " on" : "")}
-            onClick={() => onChange(name)}
-          >
-            <ProjectIcon name={name} size={18} />
-          </button>
-        ))}
+        {PROJECT_ICONS.map((name) => {
+          const on = icon?.name === name && icon.style === style;
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={on}
+              aria-label={iconLabel(name)}
+              title={iconLabel(name)}
+              className={"icon-choice" + (on ? " on" : "")}
+              onClick={() => onChange(iconValue(name, style))}
+            >
+              <ProjectIcon name={name} style={style} size={18} />
+            </button>
+          );
+        })}
       </div>
       <label className="icon-picker-emoji">
         <span>Or an emoji</span>

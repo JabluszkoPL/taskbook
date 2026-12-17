@@ -24,7 +24,7 @@ export function ProjectMark({
         style={style}
         aria-hidden="true"
       >
-        <ProjectIcon name={icon} size={size} />
+        <ProjectIcon name={icon.name} style={icon.style} size={size} />
       </span>
     );
   if (project.emoji)

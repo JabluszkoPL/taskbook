@@ -127,10 +127,10 @@ export function ProjectTile({
   const icon = projectIcon(project.emoji);
   if (project.emoji && !icon)
     return <IconTile text={project.emoji} color={color} size={size} />;
-  const name = icon ?? (project.isInbox ? "inbox" : "folder");
+  const name = icon?.name ?? (project.isInbox ? "inbox" : "folder");
   return (
     <IconTile color={color} size={size}>
-      {(px) => <ProjectIcon name={name} size={px} />}
+      {(px) => <ProjectIcon name={name} style={icon?.style} size={px} />}
     </IconTile>
   );
 }

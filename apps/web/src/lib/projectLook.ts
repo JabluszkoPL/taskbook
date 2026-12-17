@@ -4,10 +4,11 @@ import {
 } from "../components/project/projectGlyphs";
 
 /**
- * How a project looks: its colour and its mark (a line icon or an emoji).
+ * How a project looks: its colour and its mark (an icon or an emoji).
  *
- * Both live in the project's `color` and `emoji` fields. `emoji` holds either
- * an emoji (any short text) or the name of one of PROJECT_ICONS.
+ * Both live in the project's `color` and `emoji` fields. `emoji` holds an
+ * emoji (any short text), the name of one of PROJECT_ICONS (its two-tone
+ * style), or that name after `line:` (its outline style).
  */
 
 /** The palette's swatches; the same hues as tokens.css `--cat-0..7`. */
@@ -27,9 +28,26 @@ export const PROJECT_ICONS = Object.keys(PROJECT_GLYPHS) as ProjectIconName[];
 
 const ICONS = new Set<string>(PROJECT_ICONS);
 
-/** The line icon a project's `emoji` field names, or null for an emoji. */
-export function projectIcon(emoji: string): ProjectIconName | null {
-  return ICONS.has(emoji) ? (emoji as ProjectIconName) : null;
+/** How an icon is drawn: shaded two-tone, or its lines alone. */
+export type IconStyle = "duo" | "line";
+
+export interface ProjectIconChoice {
+  name: ProjectIconName;
+  style: IconStyle;
+}
+
+const LINE = "line:";
+
+/** The icon a project's `emoji` field names, or null for an emoji. */
+export function projectIcon(emoji: string): ProjectIconChoice | null {
+  const style: IconStyle = emoji.startsWith(LINE) ? "line" : "duo";
+  const name = style === "line" ? emoji.slice(LINE.length) : emoji;
+  return ICONS.has(name) ? { name: name as ProjectIconName, style } : null;
+}
+
+/** The `emoji` field's value for an icon in a style. */
+export function iconValue(name: ProjectIconName, style: IconStyle): string {
+  return style === "line" ? LINE + name : name;
 }
 
 /** Categorical colours in tokens.css (`--cat-0` .. `--cat-9`). */
