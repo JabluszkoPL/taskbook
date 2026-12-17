@@ -19,5 +19,15 @@ export const CHANNELS = {
   updateOpenInBrowser: "taskbook:update-open-in-browser",
 } as const;
 
-/** The DOM event main dispatches on the page for "Quick add" (see main.ts). */
+/*
+ * Cancelable window events main dispatches on the page (see main.ts and
+ * logic.ts planDeepLink); the page calls preventDefault when it handled one,
+ * and main loads a URL instead when nothing did. The web app's names are in
+ * apps/web/src/lib/hostBridge.ts.
+ */
+/** "Quick add" (menus, `taskbook://add`); `detail.text` prefills the line. */
 export const QUICK_ADD_EVENT = "taskbook:quick-add";
+/** `taskbook://search`: the command palette with `detail.query`. */
+export const SEARCH_EVENT = "taskbook:search";
+/** `taskbook://today`: go to the app path `detail.path`. */
+export const NAVIGATE_EVENT = "taskbook:navigate";

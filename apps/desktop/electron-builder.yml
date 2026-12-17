@@ -16,6 +16,12 @@ files:
   - assets/**/*
   - package.json
 
+# taskbook:// links (docs/URL-SCHEME.md): CFBundleURLTypes in Info.plist, so
+# macOS knows the app opens them; main.ts handles `open-url`.
+protocols:
+  - name: Taskbook
+    schemes: [taskbook]
+
 # Ad-hoc signs the merged bundle; see the note under `mac.identity`.
 afterPack: afterPack.mjs
 

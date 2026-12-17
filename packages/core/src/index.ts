@@ -14,6 +14,7 @@ export * from "./postpone";
 export * from "./recurrence";
 export * from "./dateText";
 export * from "./quickAdd";
+export * from "./quickAddLink";
 export * from "./templates";
 export * from "./history";
 export * from "./importer";

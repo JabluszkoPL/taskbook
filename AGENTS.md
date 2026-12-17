@@ -65,7 +65,10 @@ apps/desktop        Electron: startHost in the main process, window, menu-bar
   bootstrap data (projects, people, templates, settings, today).
 - The task panel is `?task=<id>` in the URL (`lib/panel.ts`); SSE
   `open_task` sets it. Desktop hooks live in `lib/hostBridge.ts`
-  (`window.taskbook`, the `taskbook:quick-add` event, `/?quickadd=1`).
+  (`window.taskbook`, the `taskbook:quick-add` / `taskbook:search` /
+  `taskbook:navigate` events, `/?quickadd=1&text=`, `/?search=`); the
+  `taskbook://` URL scheme is parsed in desktop `logic.ts`
+  (docs/URL-SCHEME.md).
 - Look: tokens, `ui/` kit and layout come from Planner; style against the
   CSS variables in `styles/tokens.css`, no raw colours in feature CSS.
 - Every drag has a keyboard alternative (row menus, date fields).

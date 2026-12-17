@@ -3,11 +3,19 @@ import {
   Outlet,
   useLocation,
   useMatch,
+  useNavigate,
   useSearchParams,
 } from "react-router-dom";
+import { quickAddLinkText } from "@taskbook/core";
 import { api } from "../../lib/api";
 import { dialogOpen, isEditable } from "../../lib/dom";
-import { QUICK_ADD_EVENT } from "../../lib/hostBridge";
+import {
+  appPath,
+  eventDetail,
+  NAVIGATE_EVENT,
+  QUICK_ADD_EVENT,
+  SEARCH_EVENT,
+} from "../../lib/hostBridge";
 import { connectLive, onLiveEvent } from "../../lib/live";
 import { showBrowserNotification } from "../../lib/notify";
 import { useTaskPanel } from "../../lib/panel";
@@ -33,9 +41,50 @@ import { TitleBar } from "./TitleBar";
  * celebration. Also where the live connection, `open_task`, browser
  * notifications and the global keyboard shortcuts are wired.
  */
+/**
+ * What a dialog opens with: quick add's line or the palette's query, from a
+ * `taskbook://` link (or `/?quickadd=1&text=`, `/?search=`). `seq` changes
+ * with every request, so a second link while the dialog is open still lands.
+ */
+interface Prefill {
+  text: string;
+  seq: number;
+}
+
+/** A link's text as one clean line; a refused (too long) one opens empty. */
+function linkText(raw: string | null): string {
+  const r = quickAddLinkText(raw);
+  return r.ok ? r.text : "";
+}
+
 export function AppShell() {
-  const [quickOpen, setQuickOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [quickOpen, setQuickOpenState] = useState(false);
+  const [paletteOpen, setPaletteOpenState] = useState(false);
+  const [quickPrefill, setQuickPrefill] = useState<Prefill>({
+    text: "",
+    seq: 0,
+  });
+  const [palettePrefill, setPalettePrefill] = useState<Prefill>({
+    text: "",
+    seq: 0,
+  });
+  const navigate = useNavigate();
+  // Opening by hand (N, the sidebar, Cmd+K) starts empty.
+  const setQuickOpen = (open: boolean, text = "") => {
+    if (open) setQuickPrefill((p) => ({ text, seq: p.seq + 1 }));
+    setQuickOpenState(open);
+  };
+  const setPaletteOpen = (open: boolean, query = "") => {
+    if (open) setPalettePrefill((p) => ({ text: query, seq: p.seq + 1 }));
+    setPaletteOpenState(open);
+  };
+  const openers = useRef({
+    setQuickOpen,
+    setPaletteOpen,
+    navigate,
+    paletteOpen,
+  });
+  openers.current = { setQuickOpen, setPaletteOpen, navigate, paletteOpen };
   const { taskId, openTask, closeTask } = useTaskPanel();
   const selection = useSelection();
   const act = useTaskActions();
@@ -50,22 +99,44 @@ export function AppShell() {
 
   useEffect(() => connectLive(), []);
 
-  // The desktop app's menu-bar "Quick add", and `/?quickadd=1` links.
+  // The desktop app's "Quick add" and `taskbook://` links (hostBridge.ts).
   useEffect(() => {
     const onQuickAdd = (e: Event) => {
       e.preventDefault();
-      setQuickOpen(true);
+      openers.current.setQuickOpen(true, linkText(eventDetail(e, "text")));
+    };
+    const onSearch = (e: Event) => {
+      e.preventDefault();
+      openers.current.setPaletteOpen(true, linkText(eventDetail(e, "query")));
+    };
+    const onNavigate = (e: Event) => {
+      const path = appPath(eventDetail(e, "path"));
+      if (!path) return;
+      e.preventDefault();
+      openers.current.navigate(path);
     };
     window.addEventListener(QUICK_ADD_EVENT, onQuickAdd);
-    return () => window.removeEventListener(QUICK_ADD_EVENT, onQuickAdd);
+    window.addEventListener(SEARCH_EVENT, onSearch);
+    window.addEventListener(NAVIGATE_EVENT, onNavigate);
+    return () => {
+      window.removeEventListener(QUICK_ADD_EVENT, onQuickAdd);
+      window.removeEventListener(SEARCH_EVENT, onSearch);
+      window.removeEventListener(NAVIGATE_EVENT, onNavigate);
+    };
   }, []);
+  // The same as links: `/?quickadd=1(&text=...)` and `/?search=...`.
   useEffect(() => {
-    if (params.get("quickadd") !== "1") return;
-    setQuickOpen(true);
+    const quick = params.get("quickadd") === "1";
+    const search = params.get("search");
+    if (!quick && search === null) return;
+    if (quick) openers.current.setQuickOpen(true, linkText(params.get("text")));
+    else openers.current.setPaletteOpen(true, linkText(search));
     setParams(
       (p) => {
         const next = new URLSearchParams(p);
-        next.delete("quickadd");
+        // `text` only with quickadd: All tasks has a `text` filter of its own.
+        for (const key of quick ? ["quickadd", "text", "search"] : ["search"])
+          next.delete(key);
         return next;
       },
       { replace: true },
@@ -123,7 +194,7 @@ export function AppShell() {
       const mod = e.metaKey || e.ctrlKey;
       if (mod && !e.altKey && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setPaletteOpen((o) => !o);
+        openers.current.setPaletteOpen(!openers.current.paletteOpen);
         return;
       }
       if (e.defaultPrevented || dialogOpen()) return;
@@ -140,7 +211,7 @@ export function AppShell() {
       const key = e.key.toLowerCase();
       if (key === "n") {
         e.preventDefault();
-        setQuickOpen(true);
+        openers.current.setQuickOpen(true);
       } else if (key === "x") {
         const row = (
           document.activeElement as HTMLElement | null
@@ -165,7 +236,7 @@ export function AppShell() {
         toggleSidebar();
       } else if (key === "/") {
         e.preventDefault();
-        setPaletteOpen(true);
+        openers.current.setPaletteOpen(true);
       }
     };
     document.addEventListener("keydown", onKeyDown);
@@ -201,6 +272,8 @@ export function AppShell() {
         }
       >
         <QuickAdd
+          key={quickPrefill.seq}
+          initialLine={quickPrefill.text}
           autoFocus
           projectId={projectMatch?.params.id ?? null}
           onAdded={() => setQuickOpen(false)}
@@ -209,6 +282,8 @@ export function AppShell() {
       </Modal>
       <CommandPalette
         open={paletteOpen}
+        initialQuery={palettePrefill.text}
+        seed={palettePrefill.seq}
         onClose={() => setPaletteOpen(false)}
         onNewTask={() => setQuickOpen(true)}
       />

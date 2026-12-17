@@ -40,7 +40,8 @@ apps/web            React 18 + Vite UI. Talks to host over REST + SSE only.
 apps/desktop        Electron: starts host in the main process on
                     127.0.0.1:5291, window loads it, menu-bar (tray) icon,
                     keeps running when the window closes, native
-                    notifications, open-at-login toggle. `pnpm build:mac`
+                    notifications, open-at-login toggle, `taskbook://`
+                    links. `pnpm build:mac`
                     -> unsigned .dmg like Planner.
 ```
 
@@ -243,6 +244,17 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   view; run actions.
 - **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
   `Esc` close panel, `[` collapse / expand the sidebar.
+- **`taskbook://` links** (Mac app; docs/URL-SCHEME.md): `taskbook://add?text=<line>`
+  shows the window with quick add open, the line filled in and its preview
+  shown; Enter saves. `&silent=1` saves it at once through the host's quick
+  add (same parsing) with no window, and a native notification "Added:
+  <title>" opens the task on click (a refused or failed one says why).
+  `taskbook://task/<id>` opens the task panel, `taskbook://today` the Today
+  view, `taskbook://search?q=<query>` the palette with the query. One task
+  per link; line breaks become spaces; `text` / `q` at most 1000 characters
+  (longer is refused, not cut); unknown routes are ignored with a log line.
+  Links work while running, in the menu bar, and as the launch itself. In a
+  browser the same is `/?quickadd=1&text=<line>` and `/?search=<query>`.
 - **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
   the palette) shrinks it to icons only (project emoji / dots, the Today
   count as a corner badge, labels as tooltips); the choice is remembered on

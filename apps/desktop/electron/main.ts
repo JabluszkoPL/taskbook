@@ -8,6 +8,10 @@
  * a menu-bar item with today's count, staying alive when the window closes,
  * and the login item behind the `openAtLogin` setting.
  *
+ * Links: `taskbook://add`, `/task/<id>`, `/today` and `/search` (logic.ts
+ * parseDeepLink, docs/URL-SCHEME.md) arrive as `open-url`, also before the
+ * host is up (they wait in pendingLinks) and as the launch itself.
+ *
  * Background mode: opened at login, or with `--hidden`, the app starts the
  * host and the menu-bar item but no window and no Dock icon; the Dock icon
  * comes with the window and goes when it is closed. The main process never
@@ -67,26 +71,34 @@ import {
   type Notifier,
   type RunningHost,
 } from "@taskbook/host";
-import { CHANNELS, QUICK_ADD_EVENT } from "./ipc";
+import { CHANNELS } from "./ipc";
 import {
+  deepLinkFromArgv,
+  dispatchScript,
   dockIconVisible,
   isAppUrl,
   isExternalWebUrl,
+  launchWindow,
   slackAppUrl,
   loginItemOnBoot,
   loginItemOnChange,
   MIN_WINDOW,
   notificationClick,
+  parseDeepLink,
   permissionAllowed,
+  planDeepLink,
   planOpenTask,
   portHolderFromHealth,
-  quickAddUrl,
+  registerProtocolClient,
   relaunchOpenArgs,
   restoreWindow,
   startFailure,
   startHidden,
   startRetryDelay,
+  silentAddNotice,
   trayLabel,
+  URL_SCHEME,
+  type DeepLinkEvent,
   type PortHolder,
   type WindowPhase,
 } from "./logic";
@@ -339,22 +351,106 @@ function onOpenTask(taskId: string): void {
 }
 
 /**
- * Quick add: ask the page first (a cancelable `taskbook:quick-add` event the
- * web app handles by opening quick add and calling preventDefault); if
- * nothing handled it, load `/?quickadd=1`.
+ * Something for the page to do (quick add, the palette, a view): ask a page
+ * that is up first, with a cancelable window event it handles by calling
+ * preventDefault; with no page yet, or when nothing handled it, load `url`,
+ * whose query does the same at start.
  */
-async function quickAdd(): Promise<void> {
+async function toPage(event: DeepLinkEvent, url: string): Promise<void> {
+  if (phase() === "none") {
+    createWindow(url);
+    if (process.platform === "darwin") app.focus({ steal: true });
+    return;
+  }
   const w = showWindow();
   if (phase() === "ready") {
     const handled = await w.webContents
-      .executeJavaScript(
-        `!window.dispatchEvent(new CustomEvent(${JSON.stringify(QUICK_ADD_EVENT)}, { cancelable: true }))`,
-        true,
-      )
+      .executeJavaScript(dispatchScript(event), true)
       .catch(() => false);
     if (handled === true) return;
   }
-  void w.loadURL(quickAddUrl(appBase));
+  if (!w.isDestroyed()) void w.loadURL(url);
+}
+
+/** Quick add from the menus: what `taskbook://add` does, without text. */
+function quickAdd(): Promise<void> {
+  const plan = planDeepLink({ kind: "add", text: "", silent: false }, appBase);
+  return plan.kind === "page" ? toPage(plan.event, plan.url) : Promise.resolve();
+}
+
+/* ---------------------------- taskbook:// links --------------------------- */
+
+/** Links that came before the host was up; boot() opens them. */
+const pendingLinks: string[] = [];
+
+/** Carry out a `taskbook://` link (logic.ts parseDeepLink / planDeepLink). */
+async function openDeepLink(raw: string): Promise<void> {
+  if (!host || !appBase) {
+    pendingLinks.push(raw);
+    return;
+  }
+  const parsed = parseDeepLink(raw);
+  if (parsed.kind === "ignore") {
+    log(`link ignored (${parsed.reason}): ${raw.slice(0, 200)}`);
+    // A refused add would otherwise vanish without a word.
+    if (parsed.route === "add") {
+      const notice = silentAddNotice({ ok: false, message: parsed.reason });
+      notifyOnce(notice.title, notice.body, () => showWindow());
+    }
+    return;
+  }
+  const plan = planDeepLink(parsed.link, appBase);
+  log(`link: ${parsed.link.kind}${"silent" in parsed.link && parsed.link.silent ? " (silent)" : ""}`);
+  if (plan.kind === "silent-add") silentAdd(plan.text);
+  else if (plan.kind === "open-task") host.openTask(plan.taskId);
+  else await toPage(plan.event, plan.url);
+}
+
+/**
+ * `taskbook://add?silent=1`: save the line through the host's quick add (the
+ * same parsing as the dialog) and say so in a notification that opens the
+ * task. No window comes up.
+ */
+function silentAdd(text: string): void {
+  if (!host) return;
+  try {
+    const task = host.store.quickAdd({ line: text }).task;
+    if (!task) throw new Error("Nothing was saved.");
+    const notice = silentAddNotice({ ok: true, title: task.title });
+    log(`link: added task ${task.id}`);
+    notifyOnce(notice.title, notice.body, () => host?.openTask(task.id));
+  } catch (err) {
+    const message = (err as Error).message || String(err);
+    log(`link: silent add failed: ${message}`);
+    const notice = silentAddNotice({ ok: false, message });
+    notifyOnce(notice.title, notice.body, () => void quickAddWith(text));
+  }
+}
+
+/** Quick add prefilled with `text`, so a failed silent add can be fixed by hand. */
+function quickAddWith(text: string): Promise<void> {
+  const url = new URL(`${URL_SCHEME}://add`);
+  url.searchParams.set("text", text);
+  return openDeepLink(url.toString());
+}
+
+/**
+ * Make Taskbook the default `taskbook://` handler, when this copy should be
+ * (logic.ts registerProtocolClient).
+ */
+function registerScheme(): void {
+  if (
+    !registerProtocolClient({ packaged: app.isPackaged, env: process.env })
+  ) {
+    log(`${URL_SCHEME}:// not registered (development or test copy)`);
+    return;
+  }
+  if (!app.isDefaultProtocolClient(URL_SCHEME))
+    log(
+      app.setAsDefaultProtocolClient(URL_SCHEME)
+        ? `registered as the ${URL_SCHEME}:// handler`
+        : `could not register as the ${URL_SCHEME}:// handler`,
+    );
 }
 
 /**
@@ -1119,7 +1215,17 @@ async function boot(): Promise<void> {
   setInterval(refreshTray, 60_000).unref();
   scheduleUpdateChecks();
 
-  if (!hidden) createWindow();
+  registerScheme();
+  // A link that started the app (open-url before boot, or an argument on
+  // other systems) makes the window itself, so the app's root never loads
+  // first; a silent add alone leaves the app in the menu bar.
+  const fromArgv = deepLinkFromArgv(process.argv);
+  if (fromArgv) pendingLinks.push(fromArgv);
+  const links = pendingLinks.splice(0);
+  const start = launchWindow({ hidden, links: links.map(parseDeepLink) });
+  if (start === "window") createWindow();
+  else if (start === "none") syncDock();
+  for (const raw of links) await openDeepLink(raw);
 }
 
 if (!app.requestSingleInstanceLock()) {
@@ -1129,7 +1235,16 @@ if (!app.requestSingleInstanceLock()) {
   // Opening Taskbook again shows the window; a background start (watchdog,
   // `open -g -a Taskbook --args --hidden`) that finds it running does not.
   app.on("second-instance", (_event, argv) => {
-    if (host && !startHidden({ argv, wasOpenedAtLogin: false })) showWindow();
+    const link = deepLinkFromArgv(argv);
+    if (link) void openDeepLink(link);
+    else if (host && !startHidden({ argv, wasOpenedAtLogin: false }))
+      showWindow();
+  });
+  // macOS hands `taskbook://` links over here, also the one that launches the
+  // app (before "ready"): openDeepLink keeps them until the host is up.
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    void openDeepLink(url);
   });
   app.on("activate", () => {
     if (host) showWindow();

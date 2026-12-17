@@ -4,7 +4,8 @@
  * menu-bar item says, which URL quick add opens, and where the window goes
  * when it is restored. main.ts only carries these out.
  */
-import type { Notification } from "@taskbook/core";
+import { quickAddLinkText, type Notification } from "@taskbook/core";
+import { NAVIGATE_EVENT, QUICK_ADD_EVENT, SEARCH_EVENT } from "./ipc";
 
 /* ------------------------------ open at login ----------------------------- */
 
@@ -152,10 +153,21 @@ export function trayLabel(counts: {
 
 /* --------------------------------- URLs ----------------------------------- */
 
-/** The app's root with `?quickadd=1`, which the web app opens quick add for. */
-export function quickAddUrl(base: string): string {
+/**
+ * The app's root with `?quickadd=1`, which the web app opens quick add for;
+ * `text` prefills its line (`&text=`).
+ */
+export function quickAddUrl(base: string, text = ""): string {
   const url = new URL("/", base);
   url.searchParams.set("quickadd", "1");
+  if (text) url.searchParams.set("text", text);
+  return url.toString();
+}
+
+/** The app's root with `?search=`, which the web app opens the palette with. */
+export function searchUrl(base: string, query: string): string {
+  const url = new URL("/", base);
+  url.searchParams.set("search", query);
   return url.toString();
 }
 
@@ -404,4 +416,215 @@ export function startFailure(input: {
     notify: input.message,
     log: `could not start the host: ${input.message}`,
   };
+}
+
+/* ------------------------------ taskbook:// links ------------------------- */
+
+/** The URL scheme the Mac app registers (electron-builder.yml `protocols`). */
+export const URL_SCHEME = "taskbook";
+
+/**
+ * What a `taskbook://` link asks for (docs/URL-SCHEME.md):
+ *
+ *   taskbook://add?text=<line>           quick add, prefilled; Enter saves
+ *   taskbook://add?text=<line>&silent=1  save at once, say so in a notification
+ *   taskbook://task/<id>                 open the task's panel
+ *   taskbook://today                     the Today view
+ *   taskbook://search?q=<query>          the command palette with the query
+ */
+export type DeepLink =
+  | { kind: "add"; text: string; silent: boolean }
+  | { kind: "task"; taskId: string }
+  | { kind: "today" }
+  | { kind: "search"; query: string };
+
+export type DeepLinkParse =
+  | { kind: "link"; link: DeepLink }
+  /**
+   * Not acted on; `reason` goes to the log. `route` is the route it named
+   * when there was one, so an `add` that was refused can say so.
+   */
+  | { kind: "ignore"; route: string | null; reason: string };
+
+/** Longer than any id or route; a link past this is not read at all. */
+const MAX_LINK_LENGTH = 8192;
+/** Task ids are UUIDs; anything else that could only be an id is allowed too. */
+const TASK_ID = /^[A-Za-z0-9-]{1,64}$/;
+
+function flag(value: string | null): boolean {
+  if (value === null) return false;
+  return !["0", "false", "no", "off"].includes(value.trim().toLowerCase());
+}
+
+/**
+ * Read a `taskbook://` link. The route is the host part (`taskbook://add`),
+ * or the path when there is none (`taskbook:add`, `taskbook:///add`); route
+ * names are case-insensitive, parameters are not. One link is one action:
+ * unknown routes, extra path parts and over-long text are ignored with a
+ * reason for the log.
+ */
+export function parseDeepLink(raw: string): DeepLinkParse {
+  const ignore = (reason: string, route: string | null = null) =>
+    ({ kind: "ignore", route, reason }) as const;
+  if (typeof raw !== "string" || raw.length > MAX_LINK_LENGTH)
+    return ignore("not a link, or too long");
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return ignore("not a URL");
+  }
+  if (url.protocol !== `${URL_SCHEME}:`)
+    return ignore(`not a ${URL_SCHEME}:// link`);
+  const parts = `${url.hostname}/${url.pathname}`
+    .split("/")
+    .filter((p) => p !== "");
+  const route = (parts[0] ?? "").toLowerCase();
+  const rest = parts.slice(1);
+  const q = url.searchParams;
+  switch (route) {
+    case "add": {
+      if (rest.length > 0) return ignore("unexpected path after add", route);
+      const text = quickAddLinkText(q.get("text"));
+      if (!text.ok) return ignore(text.reason, route);
+      const silent = flag(q.get("silent"));
+      if (silent && !text.text)
+        return ignore("nothing to add: the text is empty", route);
+      return { kind: "link", link: { kind: "add", text: text.text, silent } };
+    }
+    case "task": {
+      let id: string;
+      try {
+        id = decodeURIComponent(rest[0] ?? "");
+      } catch {
+        return ignore("the task id is not readable", route);
+      }
+      if (rest.length !== 1 || !TASK_ID.test(id))
+        return ignore("expected taskbook://task/<id>", route);
+      return { kind: "link", link: { kind: "task", taskId: id } };
+    }
+    case "today":
+      if (rest.length > 0) return ignore("unexpected path after today", route);
+      return { kind: "link", link: { kind: "today" } };
+    case "search": {
+      if (rest.length > 0) return ignore("unexpected path after search", route);
+      const text = quickAddLinkText(q.get("q"));
+      if (!text.ok) return ignore(text.reason, route);
+      return { kind: "link", link: { kind: "search", query: text.text } };
+    }
+    default:
+      return ignore(route ? `unknown route "${route}"` : "no route", null);
+  }
+}
+
+/**
+ * The first `taskbook://` link among command-line arguments: how Windows and
+ * Linux hand a link to the app (macOS sends `open-url` instead), and how a
+ * development run can be given one.
+ */
+export function deepLinkFromArgv(argv: readonly string[]): string | null {
+  const prefix = `${URL_SCHEME}:`;
+  return argv.find((a) => a.toLowerCase().startsWith(prefix)) ?? null;
+}
+
+/** The window event that does a link's work in a page that is up. */
+export interface DeepLinkEvent {
+  name: string;
+  detail: Record<string, string>;
+}
+
+export type DeepLinkPlan =
+  /** Save through the host now and notify; no window. */
+  | { kind: "silent-add"; text: string }
+  /** host.openTask: the page's `open_task` event, or `?task=` when not up. */
+  | { kind: "open-task"; taskId: string }
+  /**
+   * Show the window and dispatch `event` (cancelable; the page calls
+   * preventDefault when it handled it); without a page, or when nothing
+   * handled it, load `url`.
+   */
+  | { kind: "page"; event: DeepLinkEvent; url: string };
+
+/** How main carries out a link. `base` is the app's origin. */
+export function planDeepLink(link: DeepLink, base: string): DeepLinkPlan {
+  switch (link.kind) {
+    case "add":
+      return link.silent
+        ? { kind: "silent-add", text: link.text }
+        : {
+            kind: "page",
+            event: { name: QUICK_ADD_EVENT, detail: { text: link.text } },
+            url: quickAddUrl(base, link.text),
+          };
+    case "task":
+      return { kind: "open-task", taskId: link.taskId };
+    case "today":
+      return {
+        kind: "page",
+        event: { name: NAVIGATE_EVENT, detail: { path: "/" } },
+        url: new URL("/", base).toString(),
+      };
+    case "search":
+      return {
+        kind: "page",
+        event: { name: SEARCH_EVENT, detail: { query: link.query } },
+        url: searchUrl(base, link.query),
+      };
+  }
+}
+
+/**
+ * The window at start, given the links the launch brought: the app's root
+ * ("window") as usual; none when the links open it themselves ("links"); or
+ * none at all ("none") when started in the background, or when every link
+ * is a silent add, which only needs the menu bar and a notification.
+ */
+export function launchWindow(input: {
+  hidden: boolean;
+  links: readonly DeepLinkParse[];
+}): "window" | "links" | "none" {
+  const opensWindow = input.links.some(
+    (p) => p.kind === "link" && !(p.link.kind === "add" && p.link.silent),
+  );
+  if (opensWindow) return "links";
+  if (input.hidden) return "none";
+  const onlySilent =
+    input.links.length > 0 &&
+    input.links.every(
+      (p) => p.kind === "link" && p.link.kind === "add" && p.link.silent,
+    );
+  return onlySilent ? "none" : "window";
+}
+
+/** JavaScript that dispatches `event` and evaluates to true when the page handled it. */
+export function dispatchScript(event: DeepLinkEvent): string {
+  return `!window.dispatchEvent(new CustomEvent(${JSON.stringify(event.name)}, { cancelable: true, detail: ${JSON.stringify(event.detail)} }))`;
+}
+
+/**
+ * The notification after a silent add: the title it was saved under, or why
+ * it was not saved.
+ */
+export function silentAddNotice(
+  result: { ok: true; title: string } | { ok: false; message: string },
+): { title: string; body: string } {
+  return result.ok
+    ? { title: `Added: ${result.title}`, body: "Click to open the task." }
+    : { title: "Taskbook could not add the task", body: result.message };
+}
+
+/**
+ * Whether to make Taskbook the system's handler for `taskbook://`. Only a
+ * packaged app on its real data: a development run would register the bare
+ * Electron binary, and a test copy (TASKBOOK_DATA_DIR or TASKBOOK_PORT set)
+ * must not take links away from the installed app. Info.plist already names
+ * the scheme (electron-builder.yml), so this only settles who is default.
+ */
+export function registerProtocolClient(input: {
+  packaged: boolean;
+  env: Readonly<Record<string, string | undefined>>;
+}): boolean {
+  return (
+    input.packaged && !input.env.TASKBOOK_DATA_DIR && !input.env.TASKBOOK_PORT
+  );
 }

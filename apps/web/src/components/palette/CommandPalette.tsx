@@ -23,6 +23,10 @@ interface CommandPaletteProps {
   open: boolean;
   onClose: () => void;
   onNewTask: () => void;
+  /** The query to open with (a `taskbook://search` link); empty by default. */
+  initialQuery?: string;
+  /** Changes with every opening request, so the same query can land again. */
+  seed?: number;
 }
 
 const VIEWS: { label: string; to: string; icon: IconName }[] = [
@@ -47,6 +51,8 @@ export function CommandPalette({
   open,
   onClose,
   onNewTask,
+  initialQuery = "",
+  seed = 0,
 }: CommandPaletteProps) {
   const app = useAppData();
   const navigate = useNavigate();
@@ -67,10 +73,13 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
-    setQuery("");
+    setQuery(initialQuery);
     setActive(0);
     setFound(null);
     setEnterPending(false);
+  }, [open, initialQuery, seed]);
+  useEffect(() => {
+    if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     return () => prev?.focus?.();
   }, [open]);

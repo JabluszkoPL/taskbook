@@ -130,11 +130,31 @@ export function hostUpdate(): HostUpdate | null {
   return update && typeof update.view === "function" ? update : null;
 }
 
-/**
- * The desktop app's menu-bar "Quick add" dispatches this cancelable window
- * event; the page opens quick add and calls `preventDefault()` to say it did.
+/*
+ * Cancelable window events the desktop app dispatches (its menus and
+ * `taskbook://` links, docs/URL-SCHEME.md); the page does the work and calls
+ * `preventDefault()` to say it did, else the desktop loads a URL that does the
+ * same at start (`/?quickadd=1&text=`, `/?search=`, the path).
  */
+/** Open quick add; `detail.text` (optional) prefills the line. */
 export const QUICK_ADD_EVENT = "taskbook:quick-add";
+/** Open the command palette with `detail.query`. */
+export const SEARCH_EVENT = "taskbook:search";
+/** Go to the app path `detail.path` (like "/"). */
+export const NAVIGATE_EVENT = "taskbook:navigate";
+
+/** A string field of a host event's `detail`, or "" when there is none. */
+export function eventDetail(event: Event, key: string): string {
+  const detail = (event as CustomEvent<unknown>).detail;
+  if (typeof detail !== "object" || detail === null) return "";
+  const value = (detail as Record<string, unknown>)[key];
+  return typeof value === "string" ? value : "";
+}
+
+/** An in-app path to go to: "/..." but never "//host", which leaves the app. */
+export function appPath(path: string): string | null {
+  return /^\/(?![/\\])/.test(path) ? path : null;
+}
 
 declare global {
   interface Window {

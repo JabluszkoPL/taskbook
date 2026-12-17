@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { TaskView } from "@taskbook/contracts";
 import {
   parseQuickAdd,
@@ -31,6 +31,11 @@ interface QuickAddProps {
   parentId?: ID | null;
   placeholder?: string;
   autoFocus?: boolean;
+  /**
+   * The line to start with (a `taskbook://add` link): its preview shows at
+   * once and Enter saves it, as if it had been typed.
+   */
+  initialLine?: string;
   /** Called with the created task (e.g. to close a dialog). */
   onAdded?: (task: TaskView) => void;
   /** Escape in an empty field. */
@@ -56,6 +61,7 @@ export function QuickAdd({
   parentId = null,
   placeholder = "Add a task: Send deck @jess #alpha tomorrow 15:00",
   autoFocus = false,
+  initialLine = "",
   onAdded,
   onCancel,
   className,
@@ -65,9 +71,15 @@ export function QuickAdd({
   const toast = useToast();
   const { openTask } = useTaskPanel();
   const previewId = useId();
-  const [line, setLine] = useState("");
+  const [line, setLine] = useState(initialLine);
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  // A prefilled line gets the caret at its end, ready for more or Enter.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!initialLine || !input) return;
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [initialLine]);
   const subtask = parentId !== null;
 
   const parsed = useMemo(() => {
