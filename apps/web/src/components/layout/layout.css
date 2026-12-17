@@ -67,6 +67,26 @@
   color: var(--accent);
 }
 
+/* Collapse / expand: an icon button at the brand row's right edge. */
+.sidebar-collapse {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-left: auto;
+  margin-right: -6px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+}
+.sidebar-collapse:hover {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+
 .sidebar-nav {
   display: flex;
   flex-direction: column;
@@ -254,6 +274,15 @@
 .sidebar.collapsed .sidebar-brand {
   justify-content: center;
   padding-inline: 0;
+}
+/* Collapsed by choice, the expand button stands where the brand was. */
+.sidebar.collapsed .sidebar-collapse {
+  margin: 0;
+  width: 32px;
+  height: 26px;
+}
+.sidebar.collapsed .sidebar-brand:has(.sidebar-collapse) .sidebar-brand-icon {
+  display: none;
 }
 .sidebar.collapsed kbd,
 .sidebar.collapsed .live-dot,

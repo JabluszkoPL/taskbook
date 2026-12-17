@@ -24,11 +24,12 @@ interface SidebarProps {
 }
 
 /**
- * Navigation, Planner-style: brand, New task and Search, the views, the
- * projects list (collapsible), and at the bottom the desktop app's update
- * button (when there is one), the collapse button and settings. Collapsed
- * (by choice, or in a narrow window) it shows icons only; labels stay for
- * screen readers and show as tooltips.
+ * Navigation, Planner-style: brand with the collapse button at its right,
+ * New task and Search, the views, the projects list (collapsible), and at
+ * the bottom the desktop app's update button (when there is one) and
+ * settings. Collapsed (by choice, or in a narrow window) it shows icons
+ * only; labels stay for screen readers and show as tooltips. Collapsed by
+ * choice, the collapse button takes the brand's place to expand it again.
  */
 export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
   const { pathname } = useLocation();
@@ -77,6 +78,18 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
       <div className="sidebar-brand" title={collapsed ? "Taskbook" : undefined}>
         <Icon name="book" size={18} className="sidebar-brand-icon" />
         <span className="sidebar-label">Taskbook</span>
+        {!forced && (
+          <button
+            type="button"
+            className="sidebar-collapse"
+            onClick={toggleSidebar}
+            aria-label="Collapse sidebar"
+            aria-pressed={collapsed}
+            title={collapsed ? "Expand sidebar ([)" : "Collapse sidebar ([)"}
+          >
+            <Icon name="panelLeft" size={16} />
+          </button>
+        )}
       </div>
 
       <div className="sidebar-quick">
@@ -237,19 +250,6 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
 
       <div className="sidebar-footer">
         <UpdateButton />
-        {!forced && (
-          <button
-            type="button"
-            className="sidebar-link sidebar-footer-btn sidebar-collapse"
-            onClick={toggleSidebar}
-            aria-pressed={collapsed}
-            title={collapsed ? "Expand sidebar ([)" : "Collapse sidebar ([)"}
-          >
-            <Icon name="panelLeft" size={16} />
-            <span className="sidebar-label">Collapse sidebar</span>
-            <kbd aria-hidden="true">[</kbd>
-          </button>
-        )}
         <NavLink
           to="/settings"
           icon="settings"
