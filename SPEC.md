@@ -526,8 +526,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
     shortcuts"), `Cmd+Z` (`Ctrl+Z` off a Mac) undo the last change (see
     Undo; in a text field it is the field's own undo), `Esc` leaves a
     field, then clears the selection, then closes the panel.
-  - Task lists (Today, Upcoming, All tasks, a project's List and Board, a
-    person's page, any list of task rows): `J` / `K` (and Down / Up from a
+  - Task lists (Today, Upcoming, Someday, All tasks, a project's List and
+    Board, a person's page, any list of task rows): `J` / `K` (and Down / Up from a
     row) move a visible focus ring between rows across every group on the
     page, scrolling it into view (clear of the title bar and the bulk bar);
     from nowhere they go back to the row that last had focus, else the open
@@ -553,7 +553,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
     only where listed), or while a dialog or menu is open (except `Cmd+K`).
     Letters are read by their place on non-Latin layouts.
 - **`taskbook://` links** (Mac app; docs/URL-SCHEME.md): `taskbook://add?text=<line>`
-  shows the window with quick add open, the line filled in and its preview
+  shows the window with quick add open, the line filled in (in place of any
+  text the dialog kept; a link without text keeps it) and its preview
   shown; Enter saves. `&silent=1` saves it at once through the host's quick
   add (same parsing) with no window, and a native notification "Added:
   <title>" opens the task on click (a refused or failed one says why).
@@ -675,11 +676,10 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   in Someday never notify and are not counted in the digest. Delivered via the injected notifier (Electron `Notification`;
   click opens the task in the window) plus the in-app bell with unread count.
   `jira_done` is stored when Jira turns every ticket of an open task done
-  (see Attachment) and delivered at once.
-  `someday_review` (the first Monday of each month at the digest time; see
-  Someday) is stored and delivered by the scheduler.
-  Settings: on/off per kind (Jira done, Focus done and the Someday review
-  too, all on by default), digest time, quiet weekends. Standalone
+  (see Attachment) and delivered at once; `focus_end` "Focus done: <title>"
+  fires when a focus session's time is up (see Focus timer).
+  Settings: on/off per kind (due, reminder, digest, Jira done, Someday
+  review, Focus done; all on by default), digest time, quiet weekends. Standalone
   (no Electron) mode uses a console notifier and, when the page is open, the
   browser Notification API via SSE.
 - **Live updates**: every mutation (UI or MCP) is broadcast over SSE, so the
@@ -702,7 +702,9 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   re-import does not duplicate. Tests must use a synthetic fixture, never real
   doc content.
 - **Backup**: export / import full JSON; automatic daily JSON snapshot in the
-  data dir (keep 14).
+  data dir (keep 14). A backup carries everything a task has (star, Someday,
+  repeats, `deletedAt` for one in the trash), checklists, talking points and
+  ended focus sessions; an older backup without them restores as before.
 - **Settings**: appearance (system/light/dark), task rows (compact, the
   default, or two lines with the meta under the title), focus length (25 or
   50 minutes), notifications, open at login,
@@ -750,9 +752,9 @@ also paused, projects in a date range; default three months from the start
 of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
 text, blocked, starred, someday, jira_done (Jira links all done), include_done,
-limit;
-sort due or starred first), task results say `starred: true` when starred,
-parked tasks `someday: true`and a task the app suggests completing carries `jiraDoneSuggested`),
+limit; sort due or starred first; task results say `starred: true` when
+starred, `someday: true` when parked, and a task the app suggests completing
+carries `jiraDoneSuggested`),
 `get_task` (with comments, attachments,
 blocked by, blocking, history, `focusedMinutes` and the running focus
 session when it is on the task),
@@ -810,8 +812,8 @@ save it as a task draft), `triage_inbox` (Inbox tasks, live projects with
 their stages; asks for a project, stage and date per task), `daily_brief`
 (overdue, today, waiting tasks due for a nudge with their draft and next
 follow-up date, listed only there, Jira done suggestions). Task lists put
-starred tasks first, then go by due date. Lists are cut at 60 with the rest
-counted. Settings > AI assistants lists them with a copy button for each
+starred tasks first, then go by due date; tasks parked in Someday and tasks
+in the trash are left out. Lists are cut at 60 with the rest counted. Settings > AI assistants lists them with a copy button for each
 Claude Code command (`/mcp__taskbook__<name>`).
 
 ## Quality bar
