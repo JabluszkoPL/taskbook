@@ -8,6 +8,7 @@ import type { SettingsPatch } from "@taskbook/contracts";
 import {
   CELEBRATION_VOLUMES,
   DEFAULT_SETTINGS,
+  FOCUS_LENGTHS,
   DONE_HIDE_SECONDS,
   DONE_HIGHLIGHTS,
   DONE_SECONDS_MAX,
@@ -218,6 +219,22 @@ export function applySettingsPatch(
             throw badRequest(
               `jira.${k} is not a setting (the API token has its own endpoint).`,
             );
+          }
+        }
+        break;
+      }
+      case "focus": {
+        if (typeof value !== "object" || value === null)
+          throw badRequest("focus must be an object.");
+        for (const [k, v] of Object.entries(value)) {
+          if (k === "defaultMinutes") {
+            if (!FOCUS_LENGTHS.includes(v as 25 | 50))
+              throw badRequest(
+                `focus.defaultMinutes must be one of ${FOCUS_LENGTHS.join(", ")}.`,
+              );
+            next.focus.defaultMinutes = v as 25 | 50;
+          } else {
+            throw badRequest(`focus.${k} is not a setting.`);
           }
         }
         break;

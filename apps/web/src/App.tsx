@@ -5,10 +5,12 @@ import { Button } from "./components/ui/Button";
 import { ConfirmProvider } from "./components/ui/ConfirmDialog";
 import { ToastHost, ToastProvider } from "./components/ui/Toast";
 import { AppDataProvider } from "./lib/appData";
+import { FocusProvider } from "./lib/focus";
 import { SelectionProvider } from "./lib/selection";
 import { AchievementsPage } from "./routes/AchievementsPage";
 import { AllTasksPage } from "./routes/AllTasksPage";
 import { HistoryPage } from "./routes/HistoryPage";
+import { MiniPage } from "./routes/MiniPage";
 import { PeoplePage, PersonPage } from "./routes/PeoplePage";
 import { ProjectPage } from "./routes/ProjectPage";
 import { ProjectsPage } from "./routes/ProjectsPage";
@@ -22,6 +24,8 @@ import { UpcomingPage } from "./routes/UpcomingPage";
 export function AppRoutes() {
   return (
     <Routes>
+      {/* The Mac app's menu-bar popover: no sidebar, no shell. */}
+      <Route path="mini" element={<MiniPage />} />
       <Route element={<AppShell />}>
         <Route index element={<TodayPage />} />
         <Route path="today" element={<Navigate to="/" replace />} />
@@ -70,7 +74,10 @@ function HostDown({ message, retry }: { message: string; retry: () => void }) {
   );
 }
 
-/** Providers that need no router: data, toasts, confirmations, selection. */
+/**
+ * Providers that need no router: data, toasts, confirmations, selection and
+ * the focus session.
+ */
 export function AppProviders({ children }: { children: ReactNode }) {
   return (
     <ToastProvider>
@@ -81,7 +88,9 @@ export function AppProviders({ children }: { children: ReactNode }) {
             <HostDown message={message} retry={retry} />
           )}
         >
-          <SelectionProvider>{children}</SelectionProvider>
+          <SelectionProvider>
+            <FocusProvider>{children}</FocusProvider>
+          </SelectionProvider>
         </AppDataProvider>
         <ToastHost />
       </ConfirmProvider>

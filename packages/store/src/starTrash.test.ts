@@ -218,3 +218,37 @@ describe("quick add batches, duplicates and the star / trash", () => {
     ).toEqual([]);
   });
 });
+
+describe("focus sessions and the trash", () => {
+  it("moving the task to the trash ends its session, logged; restoring starts nothing", () => {
+    const t = makeTestStore();
+    const s = t.store;
+    const id = s.createTask({ title: "Write the spec" }).id;
+    s.startFocus(id);
+    t.setNow(
+      new Date(Date.parse(s.now().toISOString()) + 20 * 60_000).toISOString(),
+    );
+    s.deleteTask(id);
+    expect(s.focusState().active).toBeNull();
+    s.restoreTask(id);
+    expect(s.focusState()).toMatchObject({ active: null, finished: null });
+    const focused = s
+      .history({ taskId: id, limit: 20 })
+      .events.filter((e) => e.kind === "task_focused");
+    expect(focused.map((e) => e.summary)).toEqual(["Focused 20 min"]);
+  });
+
+  it("a trashed subtask's session ends with its parent", () => {
+    const parent = store.createTask({ title: "Parent" });
+    const sub = store.createTask({ title: "Sub", parentId: parent.id });
+    store.startFocus(sub.id);
+    store.deleteTask(parent.id);
+    expect(store.focusState().active).toBeNull();
+  });
+
+  it("refuses to start focus on a trashed task", () => {
+    const id = store.createTask({ title: "Gone" }).id;
+    store.deleteTask(id);
+    expect(() => store.startFocus(id)).toThrow();
+  });
+});

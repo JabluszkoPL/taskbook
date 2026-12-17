@@ -4,6 +4,7 @@ import { useSyncExternalStore } from "react";
 import { useAppData } from "../../lib/appData";
 import { liveStatus, onLiveStatus } from "../../lib/live";
 import { toggleSidebar, useSidebar } from "../../lib/sidebar";
+import { FocusPill } from "../focus/FocusPill";
 import { ProjectMark } from "../project/ProjectMark";
 import { Icon, type IconName } from "../ui/Icon";
 import { UpdateButton } from "./UpdateButton";
@@ -27,8 +28,8 @@ interface SidebarProps {
 /**
  * Navigation, Planner-style: brand with the collapse button at its right,
  * New task and Search, the views, the projects list (collapsible), and at
- * the bottom the desktop app's update button (when there is one) and
- * settings. Collapsed (by choice, or in a narrow window) it shows icons
+ * the bottom the running focus session, the desktop app's update button
+ * (when there is one) and settings. Collapsed (by choice, or in a narrow window) it shows icons
  * only; labels stay for screen readers and show as tooltips. Collapsed by
  * choice, the collapse button takes the brand's place to expand it again.
  */
@@ -242,6 +243,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
       <div className="sidebar-spacer" />
 
       <div className="sidebar-footer">
+        <FocusPill />
         <UpdateButton />
         <NavLink
           to="/settings"

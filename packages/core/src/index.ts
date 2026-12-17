@@ -21,6 +21,7 @@ export {
 } from "./repeatText";
 export * from "./quickAdd";
 export * from "./quickAddLines";
+export * from "./quickAddLink";
 export * from "./templates";
 export * from "./history";
 export * from "./importer";
@@ -33,3 +34,4 @@ export * from "./trash";
 export * from "./readiness";
 export * from "./health";
 export * from "./similar";
+export * from "./focus";

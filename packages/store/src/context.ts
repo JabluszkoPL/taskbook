@@ -44,6 +44,8 @@ export const conflict = (message: string) =>
   new StoreError("conflict", message);
 
 export interface RecordInput {
+  /** When it happened, if not now (an ISO instant). */
+  at?: string;
   kind: HistoryKind;
   entity: HistoryEntity;
   entityId?: ID | null;
@@ -123,7 +125,7 @@ export function createTx(
         "INSERT INTO history (id, at, actor, kind, entity, entity_id, project_id, task_id, summary, before_json, after_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         [
           newId(),
-          nowIso,
+          e.at ?? nowIso,
           actor,
           e.kind,
           e.entity,

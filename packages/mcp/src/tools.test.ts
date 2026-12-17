@@ -62,6 +62,8 @@ describe("catalogue", () => {
         "set_jira_status",
         "dismiss_jira_done",
         "add_comment",
+        "start_focus",
+        "stop_focus",
         "create_project",
         "update_project",
         "apply_template",

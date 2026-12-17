@@ -907,6 +907,12 @@ export function taskDetail(
     history: queryHistory(db, { taskId: id, limit: 200 }, today).events,
     blockedBy: blockersOf(db, id),
     blocking: blockingOf(db, id),
+    focusedSeconds: Number(
+      db.get<{ s: number | null }>(
+        "SELECT SUM(seconds) AS s FROM focus_sessions WHERE task_id = ? AND ended_at IS NOT NULL",
+        [id],
+      )?.s ?? 0,
+    ),
   };
 }
 

@@ -10,6 +10,7 @@ import type {
   Attachment,
   BlockerLink,
   Comment,
+  FocusSession,
   HistoryEvent,
   ID,
   Instant,
@@ -59,6 +60,11 @@ export interface BackupData {
    */
   achievements?: AchievementUnlock[];
   completions?: CompletionRecord[];
+  /**
+   * Ended focus sessions (left out by older builds); ones on a task the
+   * backup lacks are dropped on restore. A running session is not kept.
+   */
+  focusSessions?: FocusSession[];
 }
 
 export interface BackupFile {
@@ -93,7 +99,7 @@ export function checkBackup(value: unknown): string | null {
   ]) {
     if (!Array.isArray(d[key])) return `Backup data.${key} must be a list.`;
   }
-  for (const key of ["achievements", "completions"]) {
+  for (const key of ["achievements", "completions", "focusSessions"]) {
     if (d[key] !== undefined && !Array.isArray(d[key]))
       return `Backup data.${key} must be a list.`;
   }

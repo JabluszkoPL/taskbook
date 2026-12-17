@@ -51,7 +51,9 @@ apps/desktop        Electron: startHost in the main process, window, menu-bar
   personal data.
 - apps/desktop bundles main + preload with esbuild (`build.mjs`); its
   decisions are pure functions in `electron/logic.ts`, tested. The page only
-  gets `window.taskbook = { isDesktop, version, setOpenAtLogin }`.
+  gets `window.taskbook = { isDesktop, version, setOpenAtLogin, update,
+  mini }` (`mini`: hide / showMenu / openApp, honoured only from the
+  menu-bar popover).
 - The MCP token lives only in `<dataDir>/mcp-token`, never in the database.
 
 ## Web app (apps/web)
@@ -64,8 +66,13 @@ apps/desktop        Electron: startHost in the main process, window, menu-bar
   (api.ts) or a host SSE `change` (`lib/live.ts`). `lib/appData.tsx` holds
   bootstrap data (projects, people, templates, settings, today).
 - The task panel is `?task=<id>` in the URL (`lib/panel.ts`); SSE
-  `open_task` sets it. Desktop hooks live in `lib/hostBridge.ts`
-  (`window.taskbook`, the `taskbook:quick-add` event, `/?quickadd=1`).
+  `open_task` sets it. `/mini` (routes/MiniPage.tsx) is the menu-bar
+  popover's page, outside AppShell: it opens tasks in the main window via
+  `POST /api/tasks/:id/open`. Desktop hooks live in `lib/hostBridge.ts`
+  (`window.taskbook`, the `taskbook:quick-add` / `taskbook:search` /
+  `taskbook:navigate` events, `/?quickadd=1&text=`, `/?search=`); the
+  `taskbook://` URL scheme is parsed in desktop `logic.ts`
+  (docs/URL-SCHEME.md).
 - Look: tokens, `ui/` kit and layout come from Planner; style against the
   CSS variables in `styles/tokens.css`, no raw colours in feature CSS.
 - Every drag has a keyboard alternative (row menus, date fields).

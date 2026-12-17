@@ -260,7 +260,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_task",
     "Get a task",
-    "One task in full: notes, draft, parent, subtasks, people, links (with attachment ids), blockedBy and blocking (id, title, status), comments and its history.",
+    "One task in full: notes, draft, parent, subtasks, people, links (with attachment ids), blockedBy and blocking (id, title, status), comments, its history, focusedMinutes (focus sessions logged) and focus (the running session, when it is on this task).",
     obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
     (ctx, args) => read.getTask(ctx, args),
   ),
@@ -652,6 +652,32 @@ const ENTRIES: ToolEntry[] = [
     (ctx, args) => write.addComment(ctx, args),
   ),
   writeTool(
+    "start_focus",
+    "Start a focus session",
+    "Start a focus timer on a task (one at a time: a running session is stopped and logged first). The user sees it in the window and the menu bar; when the time is up they get a notification. Returns the session with its end time.",
+    obj(
+      {
+        task: TASK,
+        in_project: IN_PROJECT,
+        minutes: int(
+          "Length in minutes (default the user's setting, 25 or 50).",
+          1,
+          240,
+        ),
+      },
+      ["task"],
+    ),
+    (ctx, args) => write.startFocus(ctx, args),
+  ),
+  writeTool(
+    "stop_focus",
+    "Stop the focus session",
+    "Stop the running or paused focus session early and log its time on the task (under a minute is dropped). Returns what was logged, or that nothing was running.",
+    obj({}),
+    (ctx) => write.stopFocus(ctx),
+    { idempotent: true },
+  ),
+  writeTool(
     "create_project",
     "Create a project",
     "Create a project, optionally with ordered stages. Returns it with its id.",
@@ -837,4 +863,5 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
 - Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today). Each stage's readiness is the share of its top-level tasks done (cancelled ones left out); its warnings say when a stage ends within 3 days or has ended with tasks still open, or has open tasks due after its own end date (slipping).
 - Active projects have a health: Off track when a stage with its own end date has ended with tasks open or 3+ tasks are overdue; At risk when a task is overdue, a stage is slipping, a task has been blocked for over 3 days or waiting for over 7; else On track. "Quiet" means no change in 14 days or more. Each reason lists its tasks in get_project.
+- Focus sessions: start_focus puts a timer on a task (one at a time), stop_focus ends it early; time focused is logged on the task (get_task focusedMinutes).
 - create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields; create_tasks takes many such lines at once (a list the user pasted). When their result has a warning (create_task: similar open tasks; create_tasks: possible_duplicates, rows like open tasks or repeating earlier rows), tell the user it may be a duplicate and ask before deleting either.`;

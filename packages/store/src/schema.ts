@@ -275,6 +275,30 @@ const V_JIRA_DONE = `
 ALTER TABLE attachments ADD COLUMN done_suggested_for TEXT NOT NULL DEFAULT '';
 `;
 
+/**
+ * Focus sessions on tasks. The one with no `ended_at` is the active session
+ * (at most one: the partial unique index); `seconds` holds what was focused
+ * before its running stretch (`resumed_at`), and the total once ended.
+ * `prompt` marks a session whose time ran out and that the window still
+ * asks about. Deleting the task deletes its sessions.
+ */
+const V_FOCUS = `
+CREATE TABLE focus_sessions (
+  id              TEXT PRIMARY KEY,
+  task_id         TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  started_at      TEXT NOT NULL,
+  ended_at        TEXT,
+  seconds         INTEGER NOT NULL DEFAULT 0,
+  planned_minutes INTEGER NOT NULL,
+  resumed_at      TEXT,
+  paused_at       TEXT,
+  completed       INTEGER NOT NULL DEFAULT 0,
+  prompt          INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX idx_focus_sessions_task ON focus_sessions(task_id);
+CREATE UNIQUE INDEX idx_focus_sessions_active ON focus_sessions((ended_at IS NULL)) WHERE ended_at IS NULL;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -287,6 +311,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 9, name: "task trash", up: V_TRASH },
   { version: 10, name: "task star", up: V_STARRED },
   { version: 11, name: "jira done suggestion", up: V_JIRA_DONE },
+  { version: 12, name: "focus sessions", up: V_FOCUS },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type RefObject,
 } from "react";
 import type { TaskView } from "@taskbook/contracts";
 import {
@@ -38,8 +39,18 @@ interface QuickAddProps {
   parentId?: ID | null;
   placeholder?: string;
   autoFocus?: boolean;
+  /**
+   * The line to start with (a `taskbook://add` link): its preview shows at
+   * once and Enter saves it, as if it had been typed. With `draft`, the
+   * caller sets the draft to it and this only puts the caret at its end.
+   */
+  initialLine?: string;
   /** Called with the created tasks (e.g. to close a dialog). */
   onAdded?: (tasks: TaskView[]) => void;
+  /** What the toast's Open does; default: this page's task panel. */
+  onOpen?: (id: ID) => void;
+  /** Focus the field from outside (Mini Today, when its window shows). */
+  inputRef?: RefObject<HTMLTextAreaElement>;
   /** Escape in an empty field. */
   onCancel?: () => void;
   /** After a duplicate warning's task was opened in the panel (e.g. to close a dialog). */
@@ -84,7 +95,10 @@ export function QuickAdd({
   parentId = null,
   placeholder = "Add a task: Send deck @jess #alpha tomorrow 15:00",
   autoFocus = false,
+  initialLine = "",
   onAdded,
+  onOpen,
+  inputRef: outerRef,
   onCancel,
   onOpenTask,
   draft,
@@ -98,14 +112,21 @@ export function QuickAdd({
   const previewId = useId();
   const projectFieldId = useId();
   const similarId = useId();
-  const [ownLine, setOwnLine] = useState("");
+  const [ownLine, setOwnLine] = useState(initialLine);
   const line = draft ?? ownLine;
   const setLine = (next: string) => {
     if (draft === undefined) setOwnLine(next);
     onDraftChange?.(next);
   };
   const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const ownRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = outerRef ?? ownRef;
+  // A prefilled line gets the caret at its end, ready for more or Enter.
+  useEffect(() => {
+    const input = inputRef.current;
+    if (!initialLine || !input) return;
+    input.setSelectionRange(input.value.length, input.value.length);
+  }, [initialLine, inputRef]);
   const subtask = parentId !== null;
   const batch = isQuickAddBatch(line);
   // Line breaks with nothing to add ("-\n-"): no preview, no button.
@@ -203,7 +224,7 @@ export function QuickAdd({
     const padding =
       (parseFloat(css.paddingTop) || 0) + (parseFloat(css.paddingBottom) || 0);
     el.style.height = `${Math.min(el.scrollHeight, lineHeight * 8 + padding)}px`;
-  }, [line]);
+  }, [line, inputRef]);
 
   const focusField = () => {
     // Focus must never fall to <body>, where the next "n" would open the
@@ -216,7 +237,10 @@ export function QuickAdd({
     const [first] = tasks;
     if (tasks.length === 1 && first) {
       toast(`Added "${first.title}"`, {
-        action: { label: "Open", onClick: () => openTask(first.id) },
+        action: {
+          label: "Open",
+          onClick: () => (onOpen ?? openTask)(first.id),
+        },
       });
     } else if (tasks.length > 1) {
       toast(`Added ${plural(tasks.length, "task")}`);

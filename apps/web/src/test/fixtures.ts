@@ -173,6 +173,7 @@ export function detail(
     history: [],
     blockedBy: [],
     blocking: [],
+    focusedSeconds: 0,
     ...over,
   };
 }

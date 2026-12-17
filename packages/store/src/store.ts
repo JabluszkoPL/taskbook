@@ -52,6 +52,7 @@ import type {
   UpdateTemplateRequest,
   AgendaView,
   BackupFile,
+  FocusState,
   UnblockedTask,
 } from "@taskbook/contracts";
 import {
@@ -75,6 +76,7 @@ import {
   type Actor,
   type Attachment,
   type Comment,
+  type FocusSession,
   type ID,
   type IsoDate,
   type Notification,
@@ -107,6 +109,18 @@ import {
 } from "./context";
 import { historyFromRow } from "./rows";
 import type { SqliteDriver } from "./driver";
+import {
+  activeFocusTaskId,
+  dismissFocus,
+  endFocusOfClosedTasks,
+  extendFocus,
+  settleDueFocus,
+  focusState,
+  pauseFocus,
+  resumeFocus,
+  startFocus,
+  stopFocus,
+} from "./focus";
 import { applyImportPlan } from "./importApply";
 import {
   insertNotification,
@@ -228,6 +242,11 @@ export class Store {
   private readonly clock: () => Date;
   private readonly makeId: () => string;
   private readonly listeners = new Set<ChangeListener>();
+  /**
+   * When this store was opened (ms): a focus session that ran out before
+   * then ran out while the app was not running.
+   */
+  readonly openedAt: number;
 
   /**
    * Migrate, then seed the Inbox and (once) the example template, take a
@@ -238,6 +257,7 @@ export class Store {
     this.db = db;
     this.clock = options.now ?? (() => new Date());
     this.makeId = options.newId ?? (() => globalThis.crypto.randomUUID());
+    this.openedAt = this.clock().getTime();
     this.schemaVersion = migrate(db);
     backfillCompletionLog(db);
     inferJiraSite(db);
@@ -373,7 +393,13 @@ export class Store {
   mutate<T>(actor: Actor, fn: (tx: Tx) => T): T {
     const { tx, changes } = this.tx(actor);
     const result = this.db.transaction(() => {
+      const focusTask = activeFocusTaskId(this.db);
       const r = fn(tx);
+      // A focus session stops with its task (done, cancelled, gone).
+      endFocusOfClosedTasks(tx, changes.taskIds);
+      // Deleting its task (or project) took the session with it.
+      if (focusTask && activeFocusTaskId(this.db) === null)
+        tx.touch("focus", { taskIds: [focusTask] });
       // Badges come with the completions that earn them, same transaction.
       if (changes.completedTaskIds.size)
         changes.unlocked = recordCompletions(tx, changes.completedTaskIds);
@@ -1163,6 +1189,76 @@ export class Store {
       tx.touch("settings");
       return next;
     });
+  }
+
+  /* -------------------------------- focus ------------------------------- */
+
+  /** The active focus session and a finished one still asking (./focus). */
+  focusState(): FocusState {
+    return focusState(this.db, this.clock());
+  }
+
+  /** Start a focus session (minutes default Settings -> Focus length). */
+  startFocus(
+    taskId: unknown,
+    minutes?: unknown,
+    actor: Actor = "user",
+  ): FocusState {
+    this.mutate(actor, (tx) =>
+      startFocus(
+        tx,
+        taskId,
+        minutes,
+        readSettings(tx.db).focus.defaultMinutes,
+        this.openedAt,
+      ),
+    );
+    return this.focusState();
+  }
+
+  pauseFocus(actor: Actor = "user"): FocusState {
+    this.mutate(actor, (tx) => pauseFocus(tx, this.openedAt));
+    return this.focusState();
+  }
+
+  resumeFocus(actor: Actor = "user"): FocusState {
+    this.mutate(actor, (tx) => resumeFocus(tx, this.openedAt));
+    return this.focusState();
+  }
+
+  /**
+   * Stop the active session early. Returns it as logged (completed when its
+   * time had already run out), or null (none, or under a minute).
+   */
+  stopFocus(actor: Actor = "user"): FocusSession | null {
+    return this.mutate(actor, (tx) => stopFocus(tx, this.openedAt));
+  }
+
+  /** "+5 min": on the active session, or a new one on the finished one's task. */
+  extendFocus(minutes?: unknown, actor: Actor = "user"): FocusState {
+    this.mutate(actor, (tx) =>
+      extendFocus(
+        tx,
+        minutes,
+        readSettings(tx.db).focus.defaultMinutes,
+        this.openedAt,
+      ),
+    );
+    return this.focusState();
+  }
+
+  dismissFocus(actor: Actor = "user"): FocusState {
+    this.mutate(actor, (tx) => dismissFocus(tx));
+    return this.focusState();
+  }
+
+  /**
+   * End the running session when its time is up (the scheduler calls this).
+   * `late` (no question in the window, no notification) when it ran out
+   * before this store was opened: the app was not running then.
+   */
+  finishDueFocus(): ReturnType<typeof settleDueFocus> {
+    return this.mutate("system", (tx) => settleDueFocus(tx, this.openedAt));
   }
 
   /* ---------------------------- notifications --------------------------- */

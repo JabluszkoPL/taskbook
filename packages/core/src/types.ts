@@ -309,7 +309,8 @@ export type HistoryKind =
   | "person_changed"
   | "person_deleted"
   | "import_applied"
-  | "backup_restored";
+  | "backup_restored"
+  | "task_focused";
 
 export type HistoryEntity =
   "task" | "project" | "stage" | "person" | "template" | "system";
@@ -392,7 +393,12 @@ export interface Template {
  * (see links.ts `jiraDoneSuggested`): "ABC-1 is Done - complete <task>?".
  */
 export type NotificationKind =
-  "due" | "reminder" | "overdue_digest" | "daily_digest" | "jira_done";
+  | "due"
+  | "reminder"
+  | "overdue_digest"
+  | "daily_digest"
+  | "jira_done"
+  | "focus_end";
 
 export interface Notification {
   id: ID;
@@ -509,6 +515,12 @@ export interface JiraSettings {
   refreshMinutes: JiraRefreshMinutes;
 }
 
+/** Focus sessions (./focus.ts). */
+export interface FocusSettings {
+  /** The length a session gets when none is picked: 25 or 50 minutes. */
+  defaultMinutes: 25 | 50;
+}
+
 /** Everything the user can change in Settings, except the MCP and Jira tokens. */
 export interface Settings {
   appearance: Appearance;
@@ -519,6 +531,7 @@ export interface Settings {
   doneTasks: DoneTasksSettings;
   celebrations: CelebrationSettings;
   jira: JiraSettings;
+  focus: FocusSettings;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -547,6 +560,7 @@ export const DEFAULT_SETTINGS: Settings = {
     email: "",
     refreshMinutes: 30,
   },
+  focus: { defaultMinutes: 25 },
 };
 
 /** Default due time used for reminders when a task has a date but no time. */

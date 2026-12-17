@@ -5,8 +5,19 @@
  * 127.0.0.1:5291 with the data in ~/Library/Application Support/Taskbook, and
  * the window loads the host's URL - the same web app a browser gets. On top it
  * adds what only a Mac app can: native notifications (click opens the task),
- * a menu-bar item with today's count, staying alive when the window closes,
+ * a menu-bar item with today's count (or, during a focus session, the time
+ * left and the task: logic.ts focusTrayLabel), staying alive when the window closes,
  * and the login item behind the `openAtLogin` setting.
+ *
+ * Mini Today: a click on the menu-bar item opens a small popover window under
+ * it that loads the web app's `/mini` (logic.ts popoverBounds,
+ * trayClickAction); it hides on blur and Esc and never shows in the Dock.
+ * The item's menu is a right-click (or Ctrl-click) away, and the popover's
+ * "..." button pops the same menu.
+ *
+ * Links: `taskbook://add`, `/task/<id>`, `/today` and `/search` (logic.ts
+ * parseDeepLink, docs/URL-SCHEME.md) arrive as `open-url`, also before the
+ * host is up (they wait in pendingLinks) and as the launch itself.
  *
  * Background mode: opened at login, or with `--hidden`, the app starts the
  * host and the menu-bar item but no window and no Dock icon; the Dock icon
@@ -38,6 +49,7 @@ import {
   nativeTheme,
   net,
   Notification as NativeNotification,
+  powerMonitor,
   screen,
   session,
   shell,
@@ -67,26 +79,41 @@ import {
   type Notifier,
   type RunningHost,
 } from "@taskbook/host";
-import { CHANNELS, QUICK_ADD_EVENT } from "./ipc";
+import { CHANNELS } from "./ipc";
 import {
+  deepLinkFromArgv,
+  dispatchScript,
   dockIconVisible,
   isAppUrl,
   isExternalWebUrl,
+  launchWindow,
+  miniUrl,
+  MINI_SIZE,
   slackAppUrl,
   loginItemOnBoot,
   loginItemOnChange,
   MIN_WINDOW,
   notificationClick,
+  parseDeepLink,
   permissionAllowed,
+  planDeepLink,
   planOpenTask,
+  popoverBounds,
+  POPOVER_WORKSPACES,
   portHolderFromHealth,
-  quickAddUrl,
+  registerProtocolClient,
   relaunchOpenArgs,
   restoreWindow,
   startFailure,
   startHidden,
   startRetryDelay,
+  silentAddNotice,
+  trayClickAction,
   trayLabel,
+  focusTrayLabel,
+  type TrayFocus,
+  URL_SCHEME,
+  type DeepLinkEvent,
   type PortHolder,
   type WindowPhase,
 } from "./logic";
@@ -186,6 +213,16 @@ let pageReady = false;
 /** The `openAtLogin` value last seen, so only a change to it touches macOS. */
 let lastOpenAtLogin = false;
 let tray: Tray | null = null;
+/** The menu-bar item's menu: a right-click, or Mini Today's "..." button. */
+let trayMenu: Menu | null = null;
+/** Mini Today, the menu-bar popover (made on the first click). */
+let popover: BrowserWindow | null = null;
+/** Whether its page has painted, so it can show without a blank flash. */
+let popoverPainted = false;
+/** Show it as soon as it has painted (a click came before that). */
+let popoverWanted = false;
+/** When it last hid (see trayClickAction). */
+let popoverHiddenAt: number | null = null;
 let quitting = false;
 /** Whether the Dock icon is up; it follows the window (dockIconVisible). */
 let dockShown = true;
@@ -326,6 +363,8 @@ function showWindow(): BrowserWindow {
 
 /** Called by the host: a notification was clicked, or POST /api/tasks/:id/open. */
 function onOpenTask(taskId: string): void {
+  // A row clicked in Mini Today: the popover makes way for the window.
+  hidePopover();
   const plan = planOpenTask(phase(), appBase || host?.url || "", taskId);
   if (plan.kind === "event") {
     // The page hears the host's open_task event.
@@ -339,22 +378,106 @@ function onOpenTask(taskId: string): void {
 }
 
 /**
- * Quick add: ask the page first (a cancelable `taskbook:quick-add` event the
- * web app handles by opening quick add and calling preventDefault); if
- * nothing handled it, load `/?quickadd=1`.
+ * Something for the page to do (quick add, the palette, a view): ask a page
+ * that is up first, with a cancelable window event it handles by calling
+ * preventDefault; with no page yet, or when nothing handled it, load `url`,
+ * whose query does the same at start.
  */
-async function quickAdd(): Promise<void> {
+async function toPage(event: DeepLinkEvent, url: string): Promise<void> {
+  if (phase() === "none") {
+    createWindow(url);
+    if (process.platform === "darwin") app.focus({ steal: true });
+    return;
+  }
   const w = showWindow();
   if (phase() === "ready") {
     const handled = await w.webContents
-      .executeJavaScript(
-        `!window.dispatchEvent(new CustomEvent(${JSON.stringify(QUICK_ADD_EVENT)}, { cancelable: true }))`,
-        true,
-      )
+      .executeJavaScript(dispatchScript(event), true)
       .catch(() => false);
     if (handled === true) return;
   }
-  void w.loadURL(quickAddUrl(appBase));
+  if (!w.isDestroyed()) void w.loadURL(url);
+}
+
+/** Quick add from the menus: what `taskbook://add` does, without text. */
+function quickAdd(): Promise<void> {
+  const plan = planDeepLink({ kind: "add", text: "", silent: false }, appBase);
+  return plan.kind === "page" ? toPage(plan.event, plan.url) : Promise.resolve();
+}
+
+/* ---------------------------- taskbook:// links --------------------------- */
+
+/** Links that came before the host was up; boot() opens them. */
+const pendingLinks: string[] = [];
+
+/** Carry out a `taskbook://` link (logic.ts parseDeepLink / planDeepLink). */
+async function openDeepLink(raw: string): Promise<void> {
+  if (!host || !appBase) {
+    pendingLinks.push(raw);
+    return;
+  }
+  const parsed = parseDeepLink(raw);
+  if (parsed.kind === "ignore") {
+    log(`link ignored (${parsed.reason}): ${raw.slice(0, 200)}`);
+    // A refused add would otherwise vanish without a word.
+    if (parsed.route === "add") {
+      const notice = silentAddNotice({ ok: false, message: parsed.reason });
+      notifyOnce(notice.title, notice.body, () => showWindow());
+    }
+    return;
+  }
+  const plan = planDeepLink(parsed.link, appBase);
+  log(`link: ${parsed.link.kind}${"silent" in parsed.link && parsed.link.silent ? " (silent)" : ""}`);
+  if (plan.kind === "silent-add") silentAdd(plan.text);
+  else if (plan.kind === "open-task") host.openTask(plan.taskId);
+  else await toPage(plan.event, plan.url);
+}
+
+/**
+ * `taskbook://add?silent=1`: save the line through the host's quick add (the
+ * same parsing as the dialog) and say so in a notification that opens the
+ * task. No window comes up.
+ */
+function silentAdd(text: string): void {
+  if (!host) return;
+  try {
+    const task = host.store.quickAdd({ line: text }).task;
+    if (!task) throw new Error("Nothing was saved.");
+    const notice = silentAddNotice({ ok: true, title: task.title });
+    log(`link: added task ${task.id}`);
+    notifyOnce(notice.title, notice.body, () => host?.openTask(task.id));
+  } catch (err) {
+    const message = (err as Error).message || String(err);
+    log(`link: silent add failed: ${message}`);
+    const notice = silentAddNotice({ ok: false, message });
+    notifyOnce(notice.title, notice.body, () => void quickAddWith(text));
+  }
+}
+
+/** Quick add prefilled with `text`, so a failed silent add can be fixed by hand. */
+function quickAddWith(text: string): Promise<void> {
+  const url = new URL(`${URL_SCHEME}://add`);
+  url.searchParams.set("text", text);
+  return openDeepLink(url.toString());
+}
+
+/**
+ * Make Taskbook the default `taskbook://` handler, when this copy should be
+ * (logic.ts registerProtocolClient).
+ */
+function registerScheme(): void {
+  if (
+    !registerProtocolClient({ packaged: app.isPackaged, env: process.env })
+  ) {
+    log(`${URL_SCHEME}:// not registered (development or test copy)`);
+    return;
+  }
+  if (!app.isDefaultProtocolClient(URL_SCHEME))
+    log(
+      app.setAsDefaultProtocolClient(URL_SCHEME)
+        ? `registered as the ${URL_SCHEME}:// handler`
+        : `could not register as the ${URL_SCHEME}:// handler`,
+    );
 }
 
 /**
@@ -444,6 +567,142 @@ function trayImage(): Electron.NativeImage {
   return image;
 }
 
+/* ------------------------------- Mini Today ------------------------------- */
+
+/**
+ * The popover: frameless, rounded, on top, on whichever Space is showing,
+ * not resizable or movable, and never in the Dock (the Dock icon follows the
+ * main window only, syncDock). It loads `/mini` once and then only hides
+ * and shows; the page stays live over SSE meanwhile.
+ */
+function createPopover(): BrowserWindow {
+  const w = new BrowserWindow({
+    ...MINI_SIZE,
+    show: false,
+    frame: false,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    skipTaskbar: true,
+    alwaysOnTop: true,
+    roundedCorners: true,
+    hasShadow: true,
+    title: "Taskbook - Today",
+    backgroundColor: nativeTheme.shouldUseDarkColors ? "#1b1916" : "#f6f1e8",
+    webPreferences: {
+      preload: join(__dirname, "preload.cjs"),
+      additionalArguments: [`--taskbook-version=${VERSION}`],
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+    },
+  });
+  popover = w;
+  popoverPainted = false;
+  w.setVisibleOnAllWorkspaces(true, POPOVER_WORKSPACES);
+  w.once("ready-to-show", () => {
+    popoverPainted = true;
+    if (popoverWanted) revealPopover(w);
+  });
+  w.on("blur", () => hidePopover());
+  w.on("close", (event) => {
+    if (quitting) return;
+    event.preventDefault();
+    hidePopover();
+  });
+  w.on("closed", () => {
+    if (popover === w) popover = null;
+    popoverPainted = false;
+  });
+  const contents = w.webContents;
+  contents.on("render-process-gone", (_e, details) => {
+    log(`popover renderer gone (${details.reason}); reloading`);
+    if (!w.isDestroyed()) contents.reload();
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (isAppUrl(url, allowedOrigins())) return;
+    event.preventDefault();
+    if (isExternalWebUrl(url)) openLink(url);
+  });
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isExternalWebUrl(url)) openLink(url);
+    return { action: "deny" };
+  });
+  void w.loadURL(miniUrl(appBase));
+  return w;
+}
+
+function popoverShown(): boolean {
+  return !!popover && !popover.isDestroyed() && popover.isVisible();
+}
+
+/** Under the menu-bar icon, on its display (logic.ts popoverBounds). */
+function placePopover(w: BrowserWindow): void {
+  if (!tray) return;
+  const trayBounds = tray.getBounds();
+  const cursor = screen.getCursorScreenPoint();
+  const display =
+    trayBounds.width > 0 && trayBounds.height > 0
+      ? screen.getDisplayMatching(trayBounds)
+      : screen.getDisplayNearestPoint(cursor);
+  w.setBounds(
+    popoverBounds({ tray: trayBounds, workArea: display.workArea, cursor }),
+  );
+}
+
+function revealPopover(w: BrowserWindow): void {
+  popoverWanted = false;
+  if (w.isDestroyed()) return;
+  placePopover(w);
+  w.show();
+  w.focus();
+  if (process.platform === "darwin") app.focus({ steal: true });
+}
+
+function showPopover(): void {
+  if (!host || !appBase) return;
+  const w = popover && !popover.isDestroyed() ? popover : createPopover();
+  if (popoverPainted) revealPopover(w);
+  else popoverWanted = true;
+}
+
+/**
+ * `returnFocus` (Esc, a second click on the icon) hands the focus back to
+ * the app that had it, unless the main window is up. A blur needs no help,
+ * and a hide that makes way for the window must not hide the app.
+ */
+function hidePopover(returnFocus = false): void {
+  popoverWanted = false;
+  if (!popoverShown()) return;
+  popover!.hide();
+  popoverHiddenAt = Date.now();
+  const main = window && !window.isDestroyed() && window.isVisible();
+  if (returnFocus && process.platform === "darwin" && !main) app.hide();
+}
+
+/** A left click on the menu-bar icon (Ctrl-click is the menu). */
+function onTrayClick(event: Electron.KeyboardEvent): void {
+  if (event.ctrlKey) {
+    popUpTrayMenu();
+    return;
+  }
+  const action = trayClickAction({
+    visible: popoverShown(),
+    hiddenAt: popoverHiddenAt,
+    now: Date.now(),
+  });
+  if (action === "show") showPopover();
+  else if (action === "hide") hidePopover(true);
+}
+
+function popUpTrayMenu(): void {
+  if (!tray || !trayMenu) return;
+  hidePopover();
+  tray.popUpContextMenu(trayMenu);
+}
+
 function refreshTray(): void {
   if (!tray || !host) return;
   let counts = { overdue: 0, dueToday: 0 };
@@ -457,19 +716,78 @@ function refreshTray(): void {
     log(`agenda failed: ${(err as Error).message}`);
   }
   const label = trayLabel(counts);
-  tray.setTitle(label.title, { fontType: "monospacedDigit" });
-  tray.setToolTip(label.tooltip);
-  tray.setContextMenu(
-    Menu.buildFromTemplate([
-      { label: label.summary, enabled: false },
-      { type: "separator" },
-      { label: "Open Taskbook", click: () => showWindow() },
-      { label: "Quick Add…", click: () => void quickAdd() },
-      { type: "separator" },
-      ...updateMenuItems(),
-      { label: "Quit Taskbook", click: () => app.quit() },
-    ]),
-  );
+  const focus = trayFocusLabel();
+  tray.setTitle(focus?.title ?? label.title, { fontType: "monospacedDigit" });
+  tray.setToolTip(focus?.tooltip ?? label.tooltip);
+  syncFocusTicker(focus?.running ?? false);
+  // Not set as the context menu: a left click opens Mini Today instead.
+  trayMenu = Menu.buildFromTemplate([
+    ...focusMenuItems(focus),
+    { label: label.summary, enabled: false },
+    { type: "separator" },
+    { label: "Open Taskbook", click: () => showWindow() },
+    { label: "Quick Add…", click: () => void quickAdd() },
+    { type: "separator" },
+    ...updateMenuItems(),
+    { label: "Quit Taskbook", click: () => app.quit() },
+  ]);
+}
+
+/** The host's active focus session as of the last refreshTray. */
+let trayFocus: TrayFocus | null = null;
+
+/** Read the host's active focus session and label it for the menu bar. */
+function trayFocusLabel(): ReturnType<typeof focusTrayLabel> | null {
+  if (!host) return null;
+  try {
+    trayFocus = host.store.focusState().active;
+  } catch (err) {
+    log(`focus state failed: ${(err as Error).message}`);
+    trayFocus = null;
+  }
+  return trayFocus ? focusTrayLabel(trayFocus, Date.now()) : null;
+}
+
+/** Focus actions at the top of the menu, straight on the host's store. */
+function focusMenuItems(
+  focus: ReturnType<typeof focusTrayLabel> | null,
+): MenuItemConstructorOptions[] {
+  if (!focus) return [];
+  const act = (fn: () => unknown) => () => {
+    try {
+      fn();
+    } catch (err) {
+      log(`focus action failed: ${(err as Error).message}`);
+    }
+  };
+  return [
+    { label: focus.summary, enabled: false },
+    focus.running
+      ? { label: "Pause Focus", click: act(() => host?.store.pauseFocus()) }
+      : { label: "Resume Focus", click: act(() => host?.store.resumeFocus()) },
+    { label: "+5 min", click: act(() => host?.store.extendFocus()) },
+    { label: "Stop Focus", click: act(() => host?.store.stopFocus()) },
+    { type: "separator" },
+  ];
+}
+
+// While a session runs the title and tooltip count down every second from
+// the session read by refreshTray (the menu is rebuilt on changes and once a
+// minute; the host's change when the time is up refreshes it all).
+let focusTicker: NodeJS.Timeout | null = null;
+function syncFocusTicker(running: boolean): void {
+  if (running && !focusTicker) {
+    focusTicker = setInterval(() => {
+      if (!tray || !trayFocus?.running) return;
+      const focus = focusTrayLabel(trayFocus, Date.now());
+      tray.setTitle(focus.title, { fontType: "monospacedDigit" });
+      tray.setToolTip(focus.tooltip);
+    }, 1000);
+    focusTicker.unref();
+  } else if (!running && focusTicker) {
+    clearInterval(focusTicker);
+    focusTicker = null;
+  }
 }
 
 let trayTimer: NodeJS.Timeout | null = null;
@@ -1091,10 +1409,34 @@ async function boot(): Promise<void> {
     // The store's change listener below applies it to macOS.
     return host.store.updateSettings({ openAtLogin: value }).openAtLogin;
   });
+  // Mini Today (the popover) only: Esc, and its "..." button.
+  const fromPopover = (event: Electron.IpcMainInvokeEvent) =>
+    !!popover && !popover.isDestroyed() && event.sender === popover.webContents;
+  ipcMain.handle(CHANNELS.miniHide, (event) => {
+    if (fromPopover(event)) hidePopover(true);
+  });
+  ipcMain.handle(CHANNELS.miniMenu, (event) => {
+    if (!fromPopover(event) || !trayMenu || !popover) return;
+    // At the pointer, over the popover, which stays open behind it.
+    trayMenu.popup({ window: popover });
+  });
+  ipcMain.handle(CHANNELS.miniOpenApp, (event) => {
+    if (!fromPopover(event)) return;
+    hidePopover();
+    showWindow();
+  });
+
+  // Node's timers do not count sleep: on wake, end a focus session whose
+  // time ran out meanwhile (and notify) at once, not at the next tick.
+  powerMonitor.on("resume", () => {
+    void host?.scheduler.tickNow().catch(() => {});
+    refreshTraySoon();
+  });
 
   host.store.onChange((event) => {
     if (event.entities.includes("settings")) applyLoginItemChange();
-    if (event.entities.includes("tasks")) refreshTraySoon();
+    if (event.entities.includes("tasks") || event.entities.includes("focus"))
+      refreshTraySoon();
   });
   syncLoginItemOnBoot();
 
@@ -1114,22 +1456,45 @@ async function boot(): Promise<void> {
   Menu.setApplicationMenu(appMenu());
   tray = new Tray(trayImage());
   tray.setIgnoreDoubleClickEvents(true);
+  tray.on("click", (event) => onTrayClick(event));
+  tray.on("right-click", () => popUpTrayMenu());
   refreshTray();
   // Day rollover and overdue changes happen without a write.
   setInterval(refreshTray, 60_000).unref();
   scheduleUpdateChecks();
 
-  if (!hidden) createWindow();
+  registerScheme();
+  // A link that started the app (open-url before boot, or an argument on
+  // other systems) makes the window itself, so the app's root never loads
+  // first; a silent add alone leaves the app in the menu bar.
+  const fromArgv = deepLinkFromArgv(process.argv);
+  if (fromArgv) pendingLinks.push(fromArgv);
+  const links = pendingLinks.splice(0);
+  const start = launchWindow({ hidden, links: links.map(parseDeepLink) });
+  if (start === "window") createWindow();
+  else if (start === "none") syncDock();
+  for (const raw of links) await openDeepLink(raw);
 }
 
 if (!app.requestSingleInstanceLock()) {
   // Another Taskbook owns the data dir and the port: it shows itself instead.
+  // Known limit: a second copy LaunchServices starts for a taskbook:// link
+  // (`open -n`, a copy on a disk image) gets the link as open-url and loses it.
   app.quit();
 } else {
   // Opening Taskbook again shows the window; a background start (watchdog,
   // `open -g -a Taskbook --args --hidden`) that finds it running does not.
   app.on("second-instance", (_event, argv) => {
-    if (host && !startHidden({ argv, wasOpenedAtLogin: false })) showWindow();
+    const link = deepLinkFromArgv(argv);
+    if (link) void openDeepLink(link);
+    else if (host && !startHidden({ argv, wasOpenedAtLogin: false }))
+      showWindow();
+  });
+  // macOS hands `taskbook://` links over here, also the one that launches the
+  // app (before "ready"): openDeepLink keeps them until the host is up.
+  app.on("open-url", (event, url) => {
+    event.preventDefault();
+    void openDeepLink(url);
   });
   app.on("activate", () => {
     if (host) showWindow();

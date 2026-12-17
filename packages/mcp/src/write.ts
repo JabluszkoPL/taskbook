@@ -6,6 +6,7 @@ import type { SimilarTasksItem, UpdateTaskRequest } from "@taskbook/contracts";
 import {
   TRASH_DAYS,
   checkStageDates,
+  focusDurationText,
   detectAttachment,
   firstRepeatDate,
   idPrefix,
@@ -377,6 +378,39 @@ export function completeTask(
     ...(unblocked.length
       ? { unblocked: unblocked.map((v) => ({ id: v.id, title: v.title })) }
       : {}),
+  };
+}
+
+export function startFocus(
+  ctx: ToolContext,
+  args: { task: string; in_project?: string; minutes?: number },
+) {
+  const t = findTask(ctx.store, args.task, args.in_project);
+  const before = ctx.store.focusState().active;
+  const a = ctx.store.startFocus(t.id, args.minutes, ACTOR).active!;
+  return {
+    focus: {
+      task: taskRef(ctx.store.taskView(t.id)),
+      plannedMinutes: a.plannedMinutes,
+      startedAt: a.startedAt,
+      endsAt: a.endsAt,
+    },
+    ...(before
+      ? { stoppedFirst: { id: before.taskId, title: before.title } }
+      : {}),
+  };
+}
+
+export function stopFocus(ctx: ToolContext) {
+  const active = ctx.store.focusState().active;
+  if (!active) return { stopped: null, note: "No focus session was running." };
+  const logged = ctx.store.stopFocus(ACTOR);
+  return {
+    stopped: { id: active.taskId, title: active.title },
+    logged: logged
+      ? `Focused ${focusDurationText(logged.seconds)}`
+      : "Under a minute: not logged.",
+    ...(logged ? { minutes: Math.round(logged.seconds / 60) } : {}),
   };
 }
 

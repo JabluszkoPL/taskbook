@@ -31,6 +31,7 @@ import type {
   CreateTaskRequest,
   CreateTemplateRequest,
   EmptyTrashResponse,
+  FocusState,
   HistoryPage,
   HistoryQuery,
   ImportMarkdownRequest,
@@ -141,6 +142,13 @@ export async function withUndo<T>(
   }
   return { value: await sent, tokens };
 }
+
+/**
+ * Starting or stopping a session may log one (history on its task, the
+ * panel's total); pause, resume and +5 only change the session. (The host's
+ * SSE change says what really changed either way.)
+ */
+const FOCUS_TOUCHES: ChangeEntity[] = ["focus", "tasks", "history"];
 
 async function request<T>(
   method: string,
@@ -290,6 +298,8 @@ export const api = {
     return completing(() => post<TaskView>(`/api/tasks/${enc(id)}/complete`));
   },
   reopenTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/reopen`),
+  /** Show the task in the app's window (the Mac app brings it up). */
+  showTask: (id: ID) => post<void>(`/api/tasks/${enc(id)}/open`, {}, []),
   postpone: (id: ID, req: PostponeRequest) =>
     post<TaskView>(`/api/tasks/${enc(id)}/postpone`, req),
   /** A waiting task: comment "Nudged" and move the follow-up date on. */
@@ -368,6 +378,18 @@ export const api = {
     post<void>(`/api/notifications/${enc(id)}/read`, undefined, [
       "notifications",
     ]),
+
+  /* focus (one session at a time, kept by the host) */
+  focus: () => get<FocusState>("/api/focus"),
+  startFocus: (taskId: ID, minutes?: number) =>
+    post<FocusState>("/api/focus", { taskId, minutes }, FOCUS_TOUCHES),
+  pauseFocus: () => post<FocusState>("/api/focus/pause", {}, ["focus"]),
+  resumeFocus: () => post<FocusState>("/api/focus/resume", {}, ["focus"]),
+  stopFocus: () => post<FocusState>("/api/focus/stop", {}, FOCUS_TOUCHES),
+  /** "+5 min": the active session, or a new one after a finished one. */
+  extendFocus: (minutes?: number) =>
+    post<FocusState>("/api/focus/extend", { minutes }, ["focus"]),
+  dismissFocus: () => post<FocusState>("/api/focus/dismiss", {}, ["focus"]),
 
   /* settings and MCP */
   settings: () => get<Settings>("/api/settings"),

@@ -4,6 +4,7 @@ import type { SearchResults } from "@taskbook/contracts";
 import { fuzzyScore } from "@taskbook/core";
 import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
+import { useFocus } from "../../lib/focus";
 import { dueText } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
 import { toggleSidebar } from "../../lib/sidebar";
@@ -25,6 +26,10 @@ interface CommandPaletteProps {
   onNewTask: () => void;
   /** Opens the keyboard shortcuts cheat sheet. */
   onShortcuts: () => void;
+  /** The query to open with (a `taskbook://search` link); empty by default. */
+  initialQuery?: string;
+  /** Changes with every opening request, so the same query can land again. */
+  seed?: number;
 }
 
 const VIEWS: { label: string; to: string; icon: IconName }[] = [
@@ -51,10 +56,13 @@ export function CommandPalette({
   onClose,
   onNewTask,
   onShortcuts,
+  initialQuery = "",
+  seed = 0,
 }: CommandPaletteProps) {
   const app = useAppData();
   const navigate = useNavigate();
-  const { openTask } = useTaskPanel();
+  const { openTask, taskId: currentTaskId } = useTaskPanel();
+  const focus = useFocus();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -71,10 +79,13 @@ export function CommandPalette({
 
   useEffect(() => {
     if (!open) return;
-    setQuery("");
+    setQuery(initialQuery);
     setActive(0);
     setFound(null);
     setEnterPending(false);
+  }, [open, initialQuery, seed]);
+  useEffect(() => {
+    if (!open) return;
     const prev = document.activeElement as HTMLElement | null;
     return () => prev?.focus?.();
   }, [open]);
@@ -166,6 +177,46 @@ export function CommandPalette({
         },
       },
     ];
+    // Focus: on the task open in the panel, and the running session.
+    const active = focus.active;
+    if (currentTaskId && active?.taskId !== currentTaskId)
+      actions.push({
+        id: "a-focus-start",
+        group: "Actions",
+        label: "Start focus on current task",
+        hint: `${focus.defaultMinutes} min`,
+        icon: "timer",
+        run: () => void focus.start(currentTaskId),
+      });
+    if (active) {
+      actions.push(
+        active.running
+          ? {
+              id: "a-focus-pause",
+              group: "Actions",
+              label: "Pause focus",
+              hint: active.title,
+              icon: "pause",
+              run: () => void focus.pause(),
+            }
+          : {
+              id: "a-focus-resume",
+              group: "Actions",
+              label: "Resume focus",
+              hint: active.title,
+              icon: "play",
+              run: () => void focus.resume(),
+            },
+        {
+          id: "a-focus-stop",
+          group: "Actions",
+          label: "Stop focus",
+          hint: active.title,
+          icon: "stop",
+          run: () => void focus.stop(),
+        },
+      );
+    }
     const views: PaletteItem[] = VIEWS.map((v) => ({
       id: `v-${v.to}`,
       group: "Go to",
@@ -224,7 +275,17 @@ export function CommandPalette({
     out.push(...views.filter((v) => match(v.label)));
     out.push(...actions.filter((a) => match(a.label)));
     return out;
-  }, [query, results, app, navigate, openTask, onNewTask, onShortcuts]);
+  }, [
+    query,
+    results,
+    app,
+    navigate,
+    openTask,
+    onNewTask,
+    onShortcuts,
+    currentTaskId,
+    focus,
+  ]);
 
   useEffect(() => {
     setActive((i) => Math.min(i, Math.max(items.length - 1, 0)));

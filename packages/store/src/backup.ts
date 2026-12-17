@@ -24,6 +24,7 @@ import {
   validateRecurrence,
 } from "@taskbook/core";
 import { badRequest, type Tx } from "./context";
+import { endedFocusSessions, restoreFocusSessions } from "./focus";
 import type { SqliteDriver, SqlValue } from "./driver";
 import {
   ATTACHMENT_INSERT,
@@ -108,6 +109,7 @@ export function exportBackup(
     settings: readSettings(db),
     achievements: listUnlocks(db),
     completions: listCompletions(db),
+    focusSessions: endedFocusSessions(db),
   };
   return {
     format: BACKUP_FORMAT,
@@ -120,6 +122,7 @@ export function exportBackup(
 }
 
 const TABLES = [
+  "focus_sessions",
   "history",
   "notifications",
   "comments",
@@ -149,6 +152,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
   db.run("DELETE FROM sqlite_sequence WHERE name = 'history'");
 
   const kept: BlockerEdge[] = [];
+  let focusKept = 0;
   try {
     for (const p of d.projects) db.run(PROJECT_INSERT, projectParams(p));
     for (const s of d.stages) {
@@ -242,6 +246,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
       );
       kept.push({ taskId, blockedById });
     }
+    focusKept = restoreFocusSessions(db, d.focusSessions ?? [], taskIds);
     for (const c of d.comments) {
       db.run(
         "INSERT INTO comments (id, task_id, text, actor, created_at) VALUES (?, ?, ?, ?, ?)",
@@ -335,6 +340,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     people: d.people.length,
     attachments: d.attachments.length,
     taskBlockers: kept.length,
+    focusSessions: focusKept,
     comments: d.comments.length,
     templates: d.templates.length,
     history: d.history.length,
@@ -354,6 +360,7 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
     "notifications",
     "settings",
     "achievements",
+    "focus",
   ] as const)
     tx.touch(e);
   return counts;

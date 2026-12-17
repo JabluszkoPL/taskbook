@@ -214,6 +214,21 @@ export function listTasks(ctx: ToolContext, args: ListTasksArgs) {
   };
 }
 
+/** `{ focus }` when the active focus session is on this task. */
+function focusOn(ctx: ToolContext, taskId: string) {
+  const a = ctx.store.focusState().active;
+  if (!a || a.taskId !== taskId) return {};
+  return {
+    focus: {
+      running: a.running,
+      plannedMinutes: a.plannedMinutes,
+      minutesLeft: Math.ceil(a.remainingSeconds / 60),
+      startedAt: a.startedAt,
+      ...(a.endsAt ? { endsAt: a.endsAt } : {}),
+    },
+  };
+}
+
 export function getTask(
   ctx: ToolContext,
   args: { task: string; in_project?: string },
@@ -241,6 +256,8 @@ export function getTask(
       text: c.text,
     })),
     history: d.history.slice(0, 30).map(historyLine),
+    focusedMinutes: Math.round(d.focusedSeconds / 60),
+    ...focusOn(ctx, t.id),
     createdAt: d.task.createdAt,
     ...(d.task.completedAt ? { completedAt: d.task.completedAt } : {}),
   };

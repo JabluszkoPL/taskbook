@@ -29,6 +29,11 @@ export function renderApp(
     "GET /api/history": () => ({ events: [], nextBefore: null }),
     "GET /api/search": () => ({ tasks: [], projects: [], people: [] }),
     "POST /api/tasks/similar": () => ({ items: [] }),
+    "GET /api/focus": () => ({
+      active: null,
+      finished: null,
+      at: "2026-12-14T10:00:00.000Z",
+    }),
     ...routes,
   });
   const user = userEvent.setup();
