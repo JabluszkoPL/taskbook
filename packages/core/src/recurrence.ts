@@ -4,6 +4,11 @@
  * open occurrence whose later dates have also passed (you were away) is moved
  * to the latest of them by {@link catchUp}: the missed ones are not listed,
  * and marking the latest done covers them all.
+ *
+ * Calendar rules (daily, weekly, monthly on a day / an Nth weekday / the
+ * last day, every N days) step from the previous due date. An `after_done`
+ * rule steps from the day the occurrence was completed instead, so it never
+ * has missed dates to catch up.
  */
 import {
   addDays,
@@ -14,7 +19,26 @@ import {
   makeDate,
   WEEKDAY_NAMES,
 } from "./dates";
-import type { IsoDate, Recurrence } from "./types";
+import type { IsoDate, MonthWeek, Recurrence, RepeatUnit } from "./types";
+
+/** The weeks of the month a `monthly_weekday` rule may name. */
+export const MONTH_WEEKS: readonly MonthWeek[] = [1, 2, 3, 4, -1];
+/** The steps an `after_done` rule may take, with their largest count. */
+export const REPEAT_UNITS: Readonly<Record<RepeatUnit, number>> = {
+  day: 366,
+  week: 52,
+  month: 12,
+};
+
+const isWhole = (v: unknown, min: number, max: number): boolean =>
+  Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+
+/** `months`, when given, is a whole number from 1 to 12. */
+function monthsProblem(r: Record<string, unknown>): string | null {
+  return r.months === undefined || isWhole(r.months, 1, 12)
+    ? null
+    : "Monthly recurrence repeats every 1 to 12 months.";
+}
 
 /** Null when the rule is well-formed, else what is wrong. */
 export function validateRecurrence(value: unknown): string | null {
@@ -29,54 +53,74 @@ export function validateRecurrence(value: unknown): string | null {
       if (!Array.isArray(days) || days.length === 0) {
         return "Weekly recurrence needs weekdays (1 = Monday ... 7 = Sunday).";
       }
-      if (!days.every((d) => Number.isInteger(d) && d >= 1 && d <= 7)) {
+      if (!days.every((d) => isWhole(d, 1, 7))) {
         return "Weekdays are numbers 1 (Monday) to 7 (Sunday).";
       }
       return null;
     }
     case "monthly":
-      if (
-        !Number.isInteger(r.day) ||
-        (r.day as number) < 1 ||
-        (r.day as number) > 31
-      ) {
+      if (!isWhole(r.day, 1, 31)) {
         return "Monthly recurrence needs a day from 1 to 31.";
       }
-      if (
-        r.months !== undefined &&
-        (!Number.isInteger(r.months) ||
-          (r.months as number) < 1 ||
-          (r.months as number) > 12)
-      ) {
-        return "Monthly recurrence repeats every 1 to 12 months.";
+      return monthsProblem(r);
+    case "monthly_weekday":
+      if (!isWhole(r.weekday, 1, 7)) {
+        return "Monthly-on-a-weekday recurrence needs a weekday from 1 (Monday) to 7 (Sunday).";
       }
-      return null;
+      if (!MONTH_WEEKS.includes(r.nth as MonthWeek)) {
+        return "Monthly-on-a-weekday recurrence needs nth: 1 to 4, or -1 for the last.";
+      }
+      return monthsProblem(r);
+    case "monthly_last_day":
+      return monthsProblem(r);
     case "every_n_days":
-      return Number.isInteger(r.n) &&
-        (r.n as number) >= 1 &&
-        (r.n as number) <= 366
+      return isWhole(r.n, 1, 366)
         ? null
         : "Every-N-days recurrence needs n from 1 to 366.";
+    case "after_done": {
+      const unit = r.unit as RepeatUnit;
+      if (!Object.hasOwn(REPEAT_UNITS, unit)) {
+        return "After-done recurrence needs a unit: day, week or month.";
+      }
+      return isWhole(r.n, 1, REPEAT_UNITS[unit])
+        ? null
+        : `After-done recurrence needs n from 1 to ${REPEAT_UNITS[unit]} ${unit}s.`;
+    }
     default:
-      return "Recurrence kind must be daily, weekly, monthly or every_n_days.";
+      return "Recurrence kind must be daily, weekly, monthly, monthly_weekday, monthly_last_day, every_n_days or after_done.";
   }
 }
 
 /** A canonical copy: weekdays sorted and unique; `months` only when over 1. */
 export function normalizeRecurrence(r: Recurrence): Recurrence {
-  if (r.kind === "weekly") {
-    return {
-      kind: "weekly",
-      weekdays: [...new Set(r.weekdays)].sort((a, b) => a - b),
-    };
+  switch (r.kind) {
+    case "weekly":
+      return {
+        kind: "weekly",
+        weekdays: [...new Set(r.weekdays)].sort((a, b) => a - b),
+      };
+    case "monthly":
+      return withMonths({ kind: "monthly", day: r.day }, r);
+    case "monthly_weekday":
+      return withMonths(
+        { kind: "monthly_weekday", weekday: r.weekday, nth: r.nth },
+        r,
+      );
+    case "monthly_last_day":
+      return withMonths({ kind: "monthly_last_day" }, r);
+    case "after_done":
+      return { kind: "after_done", n: r.n, unit: r.unit };
+    default:
+      return { ...r };
   }
-  if (r.kind === "monthly") {
-    const months = monthStep(r);
-    return months > 1
-      ? { kind: "monthly", day: r.day, months }
-      : { kind: "monthly", day: r.day };
-  }
-  return { ...r };
+}
+
+function withMonths<T extends Recurrence>(
+  base: T,
+  rule: { months?: number },
+): T {
+  const months = monthStep(rule);
+  return months > 1 ? { ...base, months } : base;
 }
 
 /** How many months a monthly rule steps: 1 unless `months` says more. */
@@ -84,13 +128,52 @@ function monthStep(rule: { months?: number }): number {
   return rule.months && rule.months > 1 ? rule.months : 1;
 }
 
-/** The first date strictly after `from` on which the rule falls. */
+/** The rules that fall once in each month they step to. */
+type MonthRule = Extract<
+  Recurrence,
+  { kind: "monthly" | "monthly_weekday" | "monthly_last_day" }
+>;
+
+/** The day of `year`-`month` on which a monthly rule falls. */
+function dayInMonth(rule: MonthRule, year: number, month: number): IsoDate {
+  const last = daysInMonth(year, month);
+  switch (rule.kind) {
+    case "monthly":
+      return makeDate(year, month, Math.min(rule.day, last));
+    case "monthly_last_day":
+      return makeDate(year, month, last);
+    case "monthly_weekday": {
+      if (rule.nth === -1) {
+        const lastDate = makeDate(year, month, last);
+        const back = (isoWeekday(lastDate) - rule.weekday + 7) % 7;
+        return makeDate(year, month, last - back);
+      }
+      const first = makeDate(year, month, 1);
+      const ahead = (rule.weekday - isoWeekday(first) + 7) % 7;
+      return makeDate(year, month, 1 + ahead + (rule.nth - 1) * 7);
+    }
+  }
+}
+
+/** `from` plus `n` days, weeks or months (a month's day clamped). */
+function addUnits(from: IsoDate, n: number, unit: RepeatUnit): IsoDate {
+  if (unit === "month") return addMonths(from, n);
+  return addDays(from, unit === "week" ? n * 7 : n);
+}
+
+/**
+ * The first date strictly after `from` on which the rule falls. A monthly
+ * rule takes this month's date when it is still ahead, else steps its
+ * months from `from`'s month. An `after_done` rule counts from `from`.
+ */
 export function nextOccurrence(rule: Recurrence, from: IsoDate): IsoDate {
   switch (rule.kind) {
     case "daily":
       return addDays(from, 1);
     case "every_n_days":
       return addDays(from, Math.max(1, rule.n));
+    case "after_done":
+      return addUnits(from, Math.max(1, rule.n), rule.unit);
     case "weekly": {
       const days = new Set(rule.weekdays);
       for (let i = 1; i <= 7; i++) {
@@ -99,34 +182,29 @@ export function nextOccurrence(rule: Recurrence, from: IsoDate): IsoDate {
       }
       return addDays(from, 7);
     }
-    case "monthly": {
-      const { year, month, day } = dateParts(from);
-      const thisMonth = makeDate(
-        year,
-        month,
-        Math.min(rule.day, daysInMonth(year, month)),
-      );
-      if (day < dateParts(thisMonth).day) return thisMonth;
-      const next = addMonths(makeDate(year, month, 1), monthStep(rule));
-      const n = dateParts(next);
-      return makeDate(
-        n.year,
-        n.month,
-        Math.min(rule.day, daysInMonth(n.year, n.month)),
-      );
+    case "monthly":
+    case "monthly_weekday":
+    case "monthly_last_day": {
+      const { year, month } = dateParts(from);
+      const thisMonth = dayInMonth(rule, year, month);
+      if (from < thisMonth) return thisMonth;
+      const n = dateParts(addMonths(makeDate(year, month, 1), monthStep(rule)));
+      return dayInMonth(rule, n.year, n.month);
     }
   }
 }
 
 /**
  * When the occurrence after one due `due` (or, undated, completed `today`)
- * falls: the rule's next date, but never before today.
+ * falls: the rule's next date, but never before today. An `after_done` rule
+ * counts from `today`, the day it was completed, whatever the due date.
  */
 export function dueAfterCompletion(
   rule: Recurrence,
   due: IsoDate | null,
   today: IsoDate,
 ): IsoDate {
+  if (rule.kind === "after_done") return nextOccurrence(rule, today);
   let next = nextOccurrence(rule, due ?? today);
   while (next < today) next = nextOccurrence(rule, next);
   return next;
@@ -142,7 +220,8 @@ export interface CatchUp {
 
 /**
  * Null while the next date after `due` is still to come (an occurrence is
- * simply overdue); else the latest date on or before `today`, with the
+ * simply overdue), and always for an `after_done` rule (its next date waits
+ * for the completion); else the latest date on or before `today`, with the
  * missed dates it replaces.
  */
 export function catchUp(
@@ -150,6 +229,7 @@ export function catchUp(
   due: IsoDate,
   today: IsoDate,
 ): CatchUp | null {
+  if (rule.kind === "after_done") return null;
   const missed: IsoDate[] = [];
   let date = due;
   for (;;) {
@@ -161,9 +241,15 @@ export function catchUp(
   return missed.length ? { date, missed } : null;
 }
 
+/** "1st" ... "4th", "last". */
+export function monthWeekName(nth: MonthWeek): string {
+  return nth === -1 ? "last" : `${nth}${["st", "nd", "rd", "th"][nth - 1]}`;
+}
+
 /**
  * "Every day", "Weekly on Mon, Thu", "Monthly on day 15", "Every 3 months on
- * day 8", "Every 3 days".
+ * day 8", "Every 3 days", "Every 2nd Tue", "Every last Fri", "Every 3 months
+ * on the last Fri", "Last day of month", "Every 2 weeks after done".
  */
 export function describeRecurrence(rule: Recurrence): string {
   switch (rule.kind) {
@@ -179,7 +265,24 @@ export function describeRecurrence(rule: Recurrence): string {
         ? `Every ${months} months on day ${rule.day}`
         : `Monthly on day ${rule.day}`;
     }
+    case "monthly_weekday": {
+      const months = monthStep(rule);
+      const day = `${monthWeekName(rule.nth)} ${WEEKDAY_NAMES[rule.weekday - 1]}`;
+      return months > 1
+        ? `Every ${months} months on the ${day}`
+        : `Every ${day}`;
+    }
+    case "monthly_last_day": {
+      const months = monthStep(rule);
+      return months > 1
+        ? `Every ${months} months on the last day`
+        : "Last day of month";
+    }
     case "every_n_days":
       return rule.n === 1 ? "Every day" : `Every ${rule.n} days`;
+    case "after_done":
+      return rule.n === 1
+        ? `Every ${rule.unit} after done`
+        : `Every ${rule.n} ${rule.unit}s after done`;
   }
 }

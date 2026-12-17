@@ -85,11 +85,15 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   restored), due time (optional; absent = 09:00 for reminders), reminder (optional
   explicit datetime), people (person ids), attachments, parent task (subtasks,
   one level), sort order, recurrence (optional: daily / weekly on weekdays /
-  monthly on day N, optionally every M months (quarterly = 3) / every N days; completing a recurring task creates the
-  next occurrence; one occurrence is open at a time, and when later dates of
+  monthly on day N, on the Nth weekday (1st-4th or last: "every 2nd Tue",
+  "every last Fri") or on the last day, each optionally every M months
+  (quarterly = 3) / every N days / N days, weeks or months after done; completing a recurring task creates the
+  next occurrence, dated from the previous due date, or for an "after done"
+  rule from the day it was completed (Europe/Warsaw); one occurrence is open at a time, and when later dates of
   the rule pass too (time away) the open one moves to the latest of them, so
   only that one is shown and notifies, and marking it done covers the missed
-  ones; repeating tasks are marked in lists with their rule and when the
+  ones (an "after done" rule never does this: its next date waits for the
+  completion); repeating tasks are marked in lists with their rule and when the
   previous occurrence was done), blocked by (other tasks it waits for, below),
   createdAt, updatedAt, completedAt.
 - **Blocked by**: a link "task A is blocked by task B" (A waits for B). Any
@@ -172,9 +176,24 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   weekday), `every week`, `every 2 weeks` / `biweekly` (every 14 days),
   `every 3 days`, `monthly` (on the due date's day), `every month`,
   `every month on the 5th`, `monthly on the 1st`, `every 3 months` /
-  `quarterly`; Polish `codziennie`, `co dzień`, `w dni robocze`,
+  `quarterly`; the Nth weekday: `every 2nd tuesday`, `every first monday of
+  the month`, `every last friday`, `last friday of every month`,
+  `monthly on the 3rd wed`, `every 3 months on the last friday`,
+  `first monday of every quarter`; the last day: `every month on the last
+  day`, `monthly on the last day`, `end of every month`, `last day of every
+  month`; after done (a days, weeks or months rule followed by `after done`,
+  `after completion`, `from completion`): `every 2 weeks after done`,
+  `every 3 days after completion`, `every month after done`,
+  `weekly after done`; Polish `codziennie`, `co dzień`, `w dni robocze`,
   `co poniedziałek`, `w każdy poniedziałek`, `co pon i czw`, `co tydzień`,
-  `co 2 tygodnie`, `co 3 dni`, `co miesiąc`, `co 3 miesiące`, `co kwartał`.
+  `co 2 tygodnie`, `co 3 dni`, `co miesiąc`, `co 3 miesiące`, `co kwartał`,
+  `w każdy drugi wtorek miesiąca`, `co ostatni piątek miesiąca`,
+  `ostatni piątek każdego miesiąca`, `co kwartał w pierwszy poniedziałek`,
+  `ostatniego dnia miesiąca`, `co miesiąc ostatniego dnia`,
+  `na koniec każdego miesiąca`, `co 2 tygodnie od wykonania`,
+  `co 3 dni po wykonaniu` (`do ostatniego dnia miesiąca` is a deadline,
+  not a repeat). Rows and the preview word them as `Every 2nd Tue`,
+  `Every last Fri`, `Last day of month`, `Every 2 weeks after done`.
   A date typed too is the first occurrence; else it is the first day the
   rule falls on from today (from tomorrow when a time alone has passed).
   "every monday" is never also the date "monday", and `w piątek` alone stays

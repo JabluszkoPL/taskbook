@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { Recurrence } from "@taskbook/core";
 import { dispatchLiveEvent, invalidate } from "../../lib/live";
 import { renderApp } from "../../test/render";
 import { detail, task } from "../../test/fixtures";
@@ -115,6 +116,101 @@ describe("task panel: values are committed, not every keystroke", () => {
     await waitFor(() =>
       expect(server.called("PATCH /api/tasks/t1").at(-1)?.body).toEqual({
         recurrence: { kind: "monthly", day: 8, months: 3 },
+      }),
+    );
+  });
+});
+
+describe("task panel: the richer repeats", () => {
+  const withRule = (
+    server: { on: (k: string, f: () => unknown) => void },
+    recurrence: Recurrence,
+  ) => {
+    server.on("GET /api/tasks/:id", () => detail({ ...T, recurrence }));
+    act(() => invalidate(["tasks"]));
+  };
+
+  it("repeats on the due date's week and weekday of the month", async () => {
+    // Due Tuesday 15 Dec: the 3rd Tuesday.
+    const { user, server } = setup();
+    await user.selectOptions(
+      await screen.findByLabelText("Repeat"),
+      "monthly_weekday",
+    );
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")[0]?.body).toEqual({
+        recurrence: { kind: "monthly_weekday", weekday: 2, nth: 3 },
+      }),
+    );
+    withRule(server, { kind: "monthly_weekday", weekday: 2, nth: 3 });
+    expect(await screen.findByText("Every 3rd Tue")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Week of the month"), "-1");
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1").at(-1)?.body).toEqual({
+        recurrence: { kind: "monthly_weekday", weekday: 2, nth: -1 },
+      }),
+    );
+    await user.selectOptions(screen.getByLabelText("Weekday"), "5");
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1").at(-1)?.body).toEqual({
+        recurrence: { kind: "monthly_weekday", weekday: 5, nth: 3 },
+      }),
+    );
+    const months = screen.getByLabelText("Every how many months");
+    await user.clear(months);
+    await user.type(months, "3");
+    fireEvent.blur(months);
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1").at(-1)?.body).toEqual({
+        recurrence: { kind: "monthly_weekday", weekday: 2, nth: 3, months: 3 },
+      }),
+    );
+  });
+
+  it("repeats on the month's last day", async () => {
+    const { user, server } = setup();
+    await user.selectOptions(
+      await screen.findByLabelText("Repeat"),
+      "monthly_last_day",
+    );
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")[0]?.body).toEqual({
+        recurrence: { kind: "monthly_last_day" },
+      }),
+    );
+    withRule(server, { kind: "monthly_last_day" });
+    expect(await screen.findByText("Last day of month")).toBeInTheDocument();
+  });
+
+  it("repeats some time after done, in days, weeks or months", async () => {
+    const { user, server } = setup();
+    await user.selectOptions(
+      await screen.findByLabelText("Repeat"),
+      "after_done",
+    );
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1")[0]?.body).toEqual({
+        recurrence: { kind: "after_done", n: 1, unit: "week" },
+      }),
+    );
+    withRule(server, { kind: "after_done", n: 20, unit: "day" });
+    expect(
+      await screen.findByText("Every 20 days after done"),
+    ).toBeInTheDocument();
+    // A count too big for the new unit is cut to its largest.
+    await user.selectOptions(screen.getByLabelText("Unit"), "month");
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1").at(-1)?.body).toEqual({
+        recurrence: { kind: "after_done", n: 12, unit: "month" },
+      }),
+    );
+    const n = screen.getByLabelText("How many after done");
+    await user.clear(n);
+    await user.type(n, "3");
+    fireEvent.blur(n);
+    await waitFor(() =>
+      expect(server.called("PATCH /api/tasks/t1").at(-1)?.body).toEqual({
+        recurrence: { kind: "after_done", n: 3, unit: "day" },
       }),
     );
   });

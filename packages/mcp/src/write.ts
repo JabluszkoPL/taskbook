@@ -6,13 +6,19 @@ import type { UpdateTaskRequest } from "@taskbook/contracts";
 import {
   checkStageDates,
   detectAttachment,
+  firstRepeatDate,
   idPrefix,
   idStartsWith,
   isIsoDate,
+  normalizeRecurrence,
   normName,
+  parseRepeat,
+  repeatRule,
   type ID,
+  type IsoDate,
   type ProjectStatus,
   type Recurrence,
+  type RepeatSpec,
   type TaskStatus,
 } from "@taskbook/core";
 import { ToolError, type ToolContext } from "./context";
@@ -38,6 +44,26 @@ function summary(ctx: ToolContext, id: ID) {
   return taskSummary(ctx.store.taskView(id), lookup(ctx.store));
 }
 
+/** `repeat_text` read as a rule; one of `repeat` and `repeat_text` only. */
+function readRepeatText(args: {
+  repeat?: Recurrence;
+  repeat_text?: string;
+}): RepeatSpec | null {
+  if (args.repeat_text === undefined) return null;
+  if (args.repeat !== undefined)
+    throw new ToolError("Give repeat or repeat_text, not both.");
+  const spec = parseRepeat(args.repeat_text);
+  if (!spec)
+    throw new ToolError(
+      `"${args.repeat_text}" is not a repeat rule. Try "every monday", "every 2 weeks", "monthly on the 1st", "every last friday", "end of every month" or "every 2 weeks after done", or give repeat as an object.`,
+    );
+  return spec;
+}
+
+/** The stored rule for a spec, its gaps filled from the due date. */
+const ruleFor = (spec: RepeatSpec, due: IsoDate): Recurrence =>
+  normalizeRecurrence(repeatRule(spec, due));
+
 export interface CreateTaskArgs {
   title?: string;
   line?: string;
@@ -53,6 +79,8 @@ export interface CreateTaskArgs {
   people?: string[];
   links?: string[];
   repeat?: Recurrence;
+  /** A repeat rule in words ("every last friday"), instead of `repeat`. */
+  repeat_text?: string;
 }
 
 export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
@@ -60,6 +88,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
     throw new ToolError(
       "Give either title or line (a quick-add line), not both.",
     );
+  const spec = readRepeatText(args);
   const project = args.project
     ? findProject(ctx.store, args.project)
     : undefined;
@@ -73,6 +102,20 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
 
   let id: ID;
   let parsed: unknown;
+  let due = args.due;
+  let repeat = args.repeat;
+  if (spec) {
+    // No date given: the first day the rule falls on, as in quick add (a
+    // date in the line counts as given).
+    if (!due) {
+      const line = args.line
+        ? ctx.store.quickAdd({ line: args.line, dryRun: true }).parsed
+        : null;
+      const typed = line?.tokens.find((t) => t.kind === "date" && t.text);
+      due = typed ? line!.dueDate : firstRepeatDate(spec, ctx.store.today());
+    }
+    repeat = ruleFor(spec, due);
+  }
   if (args.line) {
     // One store call: the line and every extra field in one transaction,
     // so a bad extra (an invalid reminder, say) creates nothing.
@@ -88,10 +131,10 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         ...(args.notes !== undefined ? { notes: args.notes } : {}),
         ...(args.draft !== undefined ? { draft: args.draft } : {}),
         ...(args.status ? { status: args.status } : {}),
-        ...(args.due ? { dueDate: args.due } : {}),
+        ...(due ? { dueDate: due } : {}),
         ...(args.time ? { dueTime: args.time } : {}),
         ...(args.reminder ? { reminderAt: args.reminder } : {}),
-        ...(args.repeat ? { recurrence: args.repeat } : {}),
+        ...(repeat ? { recurrence: repeat } : {}),
         ...(args.people?.length ? { handles: args.people } : {}),
         ...(args.links?.length
           ? { attachments: args.links.map((text) => ({ text })) }
@@ -110,10 +153,10 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         stageId: stage?.id ?? null,
         parentId: parent?.id ?? null,
         status: args.status,
-        dueDate: args.due ?? null,
+        dueDate: due ?? null,
         dueTime: args.time ?? null,
         reminderAt: args.reminder ?? null,
-        recurrence: args.repeat ?? null,
+        recurrence: repeat ?? null,
         handles: args.people,
         attachments: (args.links ?? []).map((text) => ({ text })),
       },
@@ -134,6 +177,8 @@ export interface UpdateTaskArgs {
   time?: string;
   reminder?: string;
   repeat?: Recurrence;
+  /** A repeat rule in words, instead of `repeat`. */
+  repeat_text?: string;
   /** A person (id, @handle, name); null or "" clears it. */
   waiting_on?: string | null;
   /** No "due": every task keeps a due date. */
@@ -151,6 +196,8 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
   if (args.time !== undefined) patch.dueTime = args.time;
   if (args.reminder !== undefined) patch.reminderAt = args.reminder;
   if (args.repeat !== undefined) patch.recurrence = args.repeat;
+  const spec = readRepeatText(args);
+  if (spec) patch.recurrence = ruleFor(spec, args.due ?? t.dueDate);
   if (args.waiting_on !== undefined)
     patch.waitingOn =
       args.waiting_on === null || !args.waiting_on.trim()

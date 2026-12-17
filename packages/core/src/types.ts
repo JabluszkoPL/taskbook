@@ -91,12 +91,32 @@ export const isClosed = (s: TaskStatus): boolean =>
  *    with `months` (2-12), every that many months counted from the previous
  *    due date, so `months: 3` is quarterly. Absent means every month.
  *  - `every_n_days`: N days after the previous due date.
+ *  - `monthly_weekday`: on the `nth` (1-4, or -1 = last) ISO `weekday` of
+ *    the month ("every 2nd Tue", "every last Fri"); `months` as for monthly.
+ *  - `monthly_last_day`: on the month's last day; `months` as for monthly.
+ *  - `after_done`: `n` days / weeks / months after the day the previous
+ *    occurrence was completed (Europe/Warsaw), not after its due date; it
+ *    never catches up missed dates.
  */
 export type Recurrence =
   | { kind: "daily" }
   | { kind: "weekly"; weekdays: number[] }
   | { kind: "monthly"; day: number; months?: number }
-  | { kind: "every_n_days"; n: number };
+  | { kind: "every_n_days"; n: number }
+  | {
+      kind: "monthly_weekday";
+      weekday: number;
+      nth: MonthWeek;
+      months?: number;
+    }
+  | { kind: "monthly_last_day"; months?: number }
+  | { kind: "after_done"; n: number; unit: RepeatUnit };
+
+/** Which week of the month: the 1st to 4th, or -1 for the last. */
+export type MonthWeek = 1 | 2 | 3 | 4 | -1;
+
+/** The step of an `after_done` rule. */
+export type RepeatUnit = "day" | "week" | "month";
 
 export interface Task {
   id: ID;

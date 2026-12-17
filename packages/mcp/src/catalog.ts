@@ -94,11 +94,19 @@ const PROJECT_STATUS: JsonSchema = {
 const REPEAT: ObjectSchema = {
   type: "object",
   description:
-    'How the task repeats; completing it creates the next one. {"kind":"daily"}, {"kind":"weekly","weekdays":[1,4]} (1 = Monday), {"kind":"monthly","day":15}, {"kind":"monthly","day":8,"months":3} (every 3 months: quarterly, counted from the due date), {"kind":"every_n_days","n":3}.',
+    'How the task repeats; completing it creates the next one. {"kind":"daily"}, {"kind":"weekly","weekdays":[1,4]} (1 = Monday), {"kind":"monthly","day":15}, {"kind":"monthly","day":8,"months":3} (every 3 months: quarterly, counted from the due date), {"kind":"monthly_weekday","weekday":2,"nth":2} (every 2nd Tuesday; nth -1 = last, so {"weekday":5,"nth":-1} is every last Friday; months as for monthly), {"kind":"monthly_last_day"} (the last day of each month; months as for monthly), {"kind":"every_n_days","n":3}, {"kind":"after_done","n":2,"unit":"week"} (2 weeks after the day it is completed, not after its due date; unit day, week or month). Or give repeat_text instead.',
   properties: {
     kind: {
       type: "string",
-      enum: ["daily", "weekly", "monthly", "every_n_days"],
+      enum: [
+        "daily",
+        "weekly",
+        "monthly",
+        "monthly_weekday",
+        "monthly_last_day",
+        "every_n_days",
+        "after_done",
+      ],
     },
     weekdays: {
       type: "array",
@@ -107,11 +115,17 @@ const REPEAT: ObjectSchema = {
     },
     day: { type: "integer", minimum: 1, maximum: 31 },
     months: { type: "integer", minimum: 1, maximum: 12 },
+    weekday: { type: "integer", minimum: 1, maximum: 7 },
+    nth: { type: "integer", minimum: -1, maximum: 4 },
     n: { type: "integer", minimum: 1, maximum: 366 },
+    unit: { type: "string", enum: ["day", "week", "month"] },
   },
   required: ["kind"],
   additionalProperties: false,
 };
+const REPEAT_TEXT = str(
+  'The repeat rule in words, as quick add reads it, instead of repeat: "every monday", "every 2 weeks", "monthly on the 1st", "every 2nd tuesday", "every last friday", "every 3 months on the last friday", "end of every month", "every 2 weeks after done", "co ostatni piątek miesiąca", "co 3 dni po wykonaniu". What it leaves out (the weekday of "weekly", the day of "monthly") comes from the due date.',
+);
 
 /* ------------------------------- the table ------------------------------- */
 
@@ -308,7 +322,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "create_task",
     "Create a task",
-    'Create a task from a title and fields, or from a quick-add line such as "Send deck to @jess #alpha /beta tomorrow 15:00" (@person, #project, /stage, dates like today, tomorrow, mon, +3d, in 2 weeks, 2026-12-18, 18.12, times, repeats like every monday, every mon and thu, every 2 weeks, monthly on the 1st, co tydzień, URLs). Defaults to the Inbox. Returns the created task.',
+    'Create a task from a title and fields, or from a quick-add line such as "Send deck to @jess #alpha /beta tomorrow 15:00" (@person, #project, /stage, dates like today, tomorrow, mon, +3d, in 2 weeks, 2026-12-18, 18.12, times, repeats like every monday, every mon and thu, every 2 weeks, monthly on the 1st, every last friday, end of every month, every 2 weeks after done, co tydzień, URLs). Defaults to the Inbox. Returns the created task.',
     obj({
       title: str("The title. Give this or line."),
       line: str("A quick-add line to parse. Give this or title."),
@@ -336,6 +350,7 @@ const ENTRIES: ToolEntry[] = [
         "URLs, Jira keys (ABC-123) or #slack-channels to attach; the kind is detected.",
       ),
       repeat: REPEAT,
+      repeat_text: REPEAT_TEXT,
     }),
     (ctx, args) => write.createTask(ctx, args),
   ),
@@ -365,6 +380,7 @@ const ENTRIES: ToolEntry[] = [
           description: "Reminder moment, YYYY-MM-DDTHH:MM in Warsaw time.",
         },
         repeat: REPEAT,
+        repeat_text: REPEAT_TEXT,
         clear: list(
           "Fields to remove.",
           {

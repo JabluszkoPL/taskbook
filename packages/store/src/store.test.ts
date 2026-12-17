@@ -796,6 +796,61 @@ describe("recurrence", () => {
     store.completeTask(task.id);
     expect(store.listTasks()[0].dueDate).toBe("2026-12-17");
   });
+  it("dates an after-done repeat from the completion day, reminder too", () => {
+    // Due 1 Dec, done today (14 Dec): two weeks from today, not from the 1st.
+    const task = store.createTask({
+      title: "Haircut",
+      dueDate: "2026-12-01",
+      reminderAt: "2026-12-01T09:00",
+      recurrence: { kind: "after_done", n: 2, unit: "week" },
+    });
+    store.completeTask(task.id);
+    expect(store.listTasks()[0]).toMatchObject({
+      dueDate: "2026-12-28",
+      reminderAt: "2026-12-28T09:00",
+      recurrence: { kind: "after_done", n: 2, unit: "week" },
+    });
+  });
+
+  it("never catches up an after-done repeat, but does a last-Friday one", () => {
+    t.setNow("2026-09-01T09:00:00.000Z");
+    const after = store.createTask({
+      title: "Water plants",
+      dueDate: "2026-09-02",
+      recurrence: { kind: "after_done", n: 3, unit: "day" },
+    });
+    const lastFriday = store.createTask({
+      title: "Payroll",
+      dueDate: "2026-09-25",
+      recurrence: { kind: "monthly_weekday", weekday: 5, nth: -1 },
+    });
+    t.setNow(TEST_NOW);
+    expect(store.catchUpRecurring()).toEqual([lastFriday.id]);
+    expect(store.getTask(after.id).task.dueDate).toBe("2026-09-02");
+    expect(store.getTask(lastFriday.id).task.dueDate).toBe("2026-11-27");
+    store.completeTask(lastFriday.id);
+    expect(
+      store.listTasks({ parentId: null }).find((x) => x.title === "Payroll")
+        ?.dueDate,
+    ).toBe("2026-12-25");
+  });
+
+  it("refuses a malformed rich rule and stores a canonical one", () => {
+    expect(() =>
+      store.createTask({
+        title: "x",
+        recurrence: { kind: "monthly_weekday", weekday: 2, nth: 5 } as never,
+      }),
+    ).toThrow(StoreError);
+    const task = store.createTask({
+      title: "Close books",
+      recurrence: { kind: "monthly_last_day", months: 1 },
+    });
+    expect(task.recurrence).toEqual({ kind: "monthly_last_day" });
+    expect(
+      store.quickAdd({ line: "Invoice end of every month" }).task!.recurrence,
+    ).toEqual({ kind: "monthly_last_day" });
+  });
 });
 
 describe("drafts", () => {

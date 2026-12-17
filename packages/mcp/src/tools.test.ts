@@ -314,6 +314,83 @@ describe("write tools", () => {
     });
   });
 
+  it("takes the richer repeat rules, as objects or in words", () => {
+    // Today is Monday 2026-12-14; the last Friday of December is the 25th.
+    const obj = run("create_task", {
+      title: "Payroll",
+      due: "2026-12-25",
+      repeat: { kind: "monthly_weekday", weekday: 5, nth: -1 },
+    });
+    expect(obj.created.repeats).toBe("Every last Fri");
+    const words = run("create_task", {
+      title: "Sync",
+      repeat_text: "every 2nd tuesday",
+    });
+    expect(words.created).toMatchObject({
+      due: "2027-01-12",
+      repeats: "Every 2nd Tue",
+    });
+    const line = run("create_task", {
+      line: "Close books tomorrow",
+      repeat_text: "ostatniego dnia miesiąca",
+    });
+    // The line's date stays the first occurrence.
+    expect(line.created).toMatchObject({
+      title: "Close books",
+      due: "2026-12-15",
+      repeats: "Last day of month",
+    });
+    const after = run("create_task", {
+      line: "Haircut",
+      repeat_text: "every 3 weeks after done",
+    });
+    expect(after.created).toMatchObject({
+      due: "2026-12-14",
+      repeats: "Every 3 weeks after done",
+    });
+    expect(
+      run("update_task", {
+        task: obj.created.id,
+        repeat_text: "co 2 tygodnie od wykonania",
+      }).updated.repeats,
+    ).toBe("Every 2 weeks after done");
+    // "monthly" takes its day from the due date (the 25th).
+    expect(
+      run("update_task", { task: obj.created.id, repeat_text: "monthly" })
+        .updated.repeats,
+    ).toBe("Monthly on day 25");
+    expect(
+      fails("update_task", {
+        task: obj.created.id,
+        repeat_text: "whenever I feel like it",
+      }),
+    ).toMatch(/not a repeat rule/);
+    expect(
+      fails("create_task", {
+        title: "x",
+        repeat: { kind: "daily" },
+        repeat_text: "daily",
+      }),
+    ).toMatch(/not both/);
+    expect(
+      fails("create_task", {
+        title: "x",
+        repeat: { kind: "monthly_weekday", weekday: 2, nth: 0 },
+      }),
+    ).toMatch(/nth/);
+  });
+
+  it("complete_task dates an after-done repeat from today", () => {
+    const { created } = run("create_task", {
+      title: "Water plants",
+      due: "2026-12-01",
+      repeat: { kind: "after_done", n: 3, unit: "day" },
+    });
+    expect(
+      run("complete_task", { task: created.id }).nextOccurrence,
+    ).toMatchObject({ due: "2026-12-17", repeats: "Every 3 days after done" });
+  });
+
   it("sets, reads and clears a task's draft", () => {
     const { created } = run("create_task", {
       title: "Answer Jess",

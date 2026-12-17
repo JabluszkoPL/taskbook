@@ -13,6 +13,12 @@ export * from "./ids";
 export * from "./postpone";
 export * from "./recurrence";
 export * from "./dateText";
+export {
+  firstRepeatDate,
+  parseRepeat,
+  repeatRule,
+  type RepeatSpec,
+} from "./repeatText";
 export * from "./quickAdd";
 export * from "./templates";
 export * from "./history";
