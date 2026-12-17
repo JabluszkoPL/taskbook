@@ -252,6 +252,9 @@ export const api = {
     post<TaskView>(`/api/tasks/${enc(id)}/postpone`, req),
   /** A waiting task: comment "Nudged" and move the follow-up date on. */
   nudge: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/nudge`),
+  /** Hide "Jira done - Complete" until one of its Jira statuses changes. */
+  dismissJiraDone: (id: ID) =>
+    post<TaskView>(`/api/tasks/${enc(id)}/jira-done/dismiss`),
   moveTask: (id: ID, req: MoveTaskRequest) =>
     post<TaskView>(`/api/tasks/${enc(id)}/move`, req),
   addPeople: (id: ID, req: AddPeopleRequest) =>

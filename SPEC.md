@@ -127,6 +127,19 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   closed = success, in progress / review / QA = accent, blocked / on hold =
   warning, else muted), with the set time in its tooltip. A repeating task's
   next occurrence keeps it; backups keep it.
+  **Jira done**: when a Jira link's status changes to a done-like one (the
+  success words: done, closed, resolved...) from any source but the user's
+  own hand in the panel (the Jira refresh, MCP), and every Jira link on that
+  open task now reads done, Taskbook suggests completing it: a `jira_done`
+  notification "ABC-1 is Done - complete <task title>?" whose click opens
+  the task (Settings > Notifications "Jira done", default on), and on its
+  row, board card and panel a "Jira done" suggestion with Complete (marks it
+  done in one click) and Dismiss (hides it until a Jira status on the task
+  changes again). Each link remembers the status it suggested for, so one
+  transition suggests once (the next refresh finding the same status does
+  not repeat it); any later status change forgets it, and closing the task
+  ends it. A repeating task's next occurrence keeps the statuses but not the
+  suggestion; backups keep it.
 - **Comment**: text on a task, with time. Part of the task's history.
 - **History event**: log of every change (kept 14 days, newest 2000; field
   changes can be undone from the list) (task created, renamed,
@@ -148,7 +161,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   one generic example template ("Feature release": Pre-production, Production,
   Beta, Release) that can be deleted.
 - **Notification**: stored rows (id, task, kind `due` / `reminder` /
-  `overdue_digest` / `daily_digest`, title, body, fireAt, deliveredAt, readAt)
+  `overdue_digest` / `daily_digest` / `jira_done`, title, body, fireAt,
+  deliveredAt, readAt)
   so restarts never duplicate. They reach the user only as system
   notifications (native in the Mac app, browser ones otherwise).
 
@@ -295,7 +309,9 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   digest at a configurable time (default 09:00, weekdays) listing overdue +
   today counts. Delivered via the injected notifier (Electron `Notification`;
   click opens the task in the window) plus the in-app bell with unread count.
-  Settings: on/off per kind, digest time, quiet weekends. Standalone
+  `jira_done` is stored when Jira turns every ticket of an open task done
+  (see Attachment) and delivered at once.
+  Settings: on/off per kind (Jira done too), digest time, quiet weekends. Standalone
   (no Electron) mode uses a console notifier and, when the page is open, the
   browser Notification API via SSE.
 - **Live updates**: every mutation (UI or MCP) is broadcast over SSE, so the
@@ -363,7 +379,8 @@ tasks, links, recent history), `get_timeline` (stage spans of active, or
 also paused, projects in a date range; default three months from the start
 of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
-text, blocked, include_done, limit), `get_task` (with comments, attachments,
+text, blocked, jira_done (Jira links all done), include_done, limit; a task
+the app suggests completing carries `jiraDoneSuggested`), `get_task` (with comments, attachments,
 blocked by, blocking, history),
 `list_people`, `list_templates`, `get_template`, `get_history` (scope task /
 project / all, since, limit), `list_notifications`, `list_jira_links` (each
@@ -372,7 +389,8 @@ and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
 line), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
-`complete_task`, `reopen_task`, `postpone_task` (days or
+`complete_task`, `dismiss_jira_done` (hide a task's Jira done
+suggestion), `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task`,
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
 `add_blocker` / `remove_blocker` (task, blocked_by),

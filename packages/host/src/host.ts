@@ -129,13 +129,6 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     hub.broadcast({ type: "open_task", taskId });
   };
 
-  // Every committed change goes to every open page.
-  const unsubscribe = store.onChange((event) => {
-    hub.broadcast(event);
-    if (event.entities.includes("settings"))
-      hub.broadcast({ type: "settings", settings: store.settings() });
-  });
-
   const scheduler = new NotificationScheduler({
     store,
     notifier,
@@ -143,6 +136,24 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     log,
     onFired: (notification) =>
       hub.broadcast({ type: "notification", notification }),
+  });
+  const tickMs = options.tickMs === false ? null : (options.tickMs ?? TICK_MS);
+  const ticking = tickMs !== null;
+
+  // Every committed change goes to every open page.
+  const unsubscribe = store.onChange((event) => {
+    hub.broadcast(event);
+    if (event.entities.includes("settings"))
+      hub.broadcast({ type: "settings", settings: store.settings() });
+    // A Jira refresh or an MCP write may have stored a "Jira done"
+    // notification: deliver it now rather than at the next tick. (The
+    // scheduler's own writes are the user's, so this never loops.)
+    if (
+      ticking &&
+      event.entities.includes("notifications") &&
+      event.actor !== "user"
+    )
+      void scheduler.tick();
   });
 
   const api = buildApi({
@@ -301,8 +312,8 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
         )
       : null;
   daily?.unref?.();
-  if (options.tickMs !== false) {
-    scheduler.start(options.tickMs ?? TICK_MS);
+  if (tickMs !== null) {
+    scheduler.start(tickMs);
     jira.start();
   }
 

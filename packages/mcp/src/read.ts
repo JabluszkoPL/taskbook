@@ -155,6 +155,7 @@ export interface ListTasksArgs {
   text?: string;
   include_done?: boolean;
   blocked?: boolean;
+  jira_done?: boolean;
   limit?: number;
 }
 
@@ -182,6 +183,7 @@ export function listTasks(ctx: ToolContext, args: ListTasksArgs) {
       ...(args.overdue !== undefined ? { overdue: args.overdue } : {}),
       ...(args.text ? { text: args.text } : {}),
       ...(args.blocked !== undefined ? { blocked: args.blocked } : {}),
+      ...(args.jira_done !== undefined ? { jiraDone: args.jira_done } : {}),
       includeDone: args.include_done ?? false,
     },
     "due",

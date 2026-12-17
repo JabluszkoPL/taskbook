@@ -44,6 +44,12 @@ export interface TaskView extends Task {
    * link first; empty = not blocked.
    */
   openBlockers: TaskRef[];
+  /**
+   * "Jira done - Complete": the task is open, every Jira link on it reads
+   * done and Taskbook suggested completing it (not dismissed since). See
+   * core `jiraDoneSuggested`.
+   */
+  jiraDoneSuggested: boolean;
 }
 
 /** The occurrence before this one of a repeating task. */

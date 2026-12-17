@@ -24,6 +24,8 @@ import {
   countBlueprints,
   currentStageId,
   isIsoDate,
+  jiraAllDone,
+  jiraDoneSuggested,
   matchesFilter,
   normName,
   sortTasks,
@@ -471,7 +473,22 @@ export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
     commentCount: comments.get(t.id) ?? 0,
     previous: previous.get(t.id) ?? null,
     openBlockers: blockers.get(t.id) ?? [],
+    jiraDoneSuggested: jiraDoneSuggested(t, atts.get(t.id) ?? []),
   }));
+}
+
+/** Tasks with at least one Jira link, every one of them done-like. */
+export function jiraAllDoneTaskIds(db: SqliteDriver): Set<ID> {
+  const byTask = new Map<string, Attachment[]>();
+  for (const r of db.all<Row>(
+    "SELECT * FROM attachments WHERE kind = 'jira' AND task_id IS NOT NULL",
+  )) {
+    const a = attachmentFromRow(r);
+    byTask.set(a.taskId!, [...(byTask.get(a.taskId!) ?? []), a]);
+  }
+  return new Set(
+    [...byTask].filter(([, links]) => jiraAllDone(links)).map(([id]) => id),
+  );
 }
 
 export function listTasks(
@@ -491,8 +508,10 @@ export function listTasks(
     }
   }
   const blocked = filter.blocked === undefined ? undefined : blockedTaskIds(db);
+  const jiraDone =
+    filter.jiraDone === undefined ? undefined : jiraAllDoneTaskIds(db);
   let tasks = allTasks(db).filter((t) =>
-    matchesFilter(t, people.get(t.id) ?? [], filter, today, blocked),
+    matchesFilter(t, people.get(t.id) ?? [], filter, today, blocked, jiraDone),
   );
   tasks = sortTasks(tasks, sort);
   if (limit !== undefined && limit >= 0) tasks = tasks.slice(0, limit);

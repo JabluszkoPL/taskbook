@@ -1402,3 +1402,67 @@ textarea.title-input.closed {
   margin: var(--space-1) 0 0;
   font-size: 12px;
 }
+
+/* "Jira done - Complete": a task whose Jira tickets all turned done. */
+.jira-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ok);
+}
+.jira-done-chip {
+  flex: none;
+  padding: 0 2px 0 6px;
+  border-radius: 4px;
+  border: 1px solid var(--ok);
+  background: var(--ok-bg);
+  font-size: 11.5px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+.jira-done-banner {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--ok);
+  background: var(--ok-bg);
+  font-size: 13px;
+}
+.jira-done-banner .jira-done-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+}
+.jira-done button {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.jira-done-chip button {
+  padding: 0 4px;
+  line-height: 16px;
+}
+.jira-done-banner button {
+  padding: 3px 8px;
+}
+.jira-done-complete {
+  font-weight: 600;
+}
+.jira-done button:hover {
+  background: var(--hover-soft);
+}
+.jira-done button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.jira-done-dismiss {
+  color: var(--muted);
+}

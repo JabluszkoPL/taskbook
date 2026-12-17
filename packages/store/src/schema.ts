@@ -251,6 +251,15 @@ CREATE TABLE task_blockers (
 CREATE INDEX idx_task_blockers_blocked_by ON task_blockers(blocked_by_id);
 `;
 
+/**
+ * "Jira done - complete?": on a task's Jira link, the done-like status for
+ * which Taskbook suggested completing the task ("" = no suggestion: none
+ * made, dismissed, the status changed since, or the task was closed).
+ */
+const V9 = `
+ALTER TABLE attachments ADD COLUMN done_suggested_for TEXT NOT NULL DEFAULT '';
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -260,6 +269,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 6, name: "waiting on a person", up: V6 },
   { version: 7, name: "stage dates", up: V7 },
   { version: 8, name: "task blockers", up: V8 },
+  { version: 9, name: "jira done suggestion", up: V9 },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

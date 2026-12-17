@@ -210,7 +210,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_tasks",
     "List tasks",
-    "Tasks matching filters, by due date (undated last). Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; blocked tasks with their openBlockers).",
+    "Tasks matching filters, by due date (undated last). Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; blocked tasks with their openBlockers; jiraDoneSuggested when Taskbook suggests completing a task because its Jira is all done).",
     obj({
       project: PROJECT,
       stage: STAGE,
@@ -226,6 +226,9 @@ const ENTRIES: ToolEntry[] = [
       include_done: bool("Include done and cancelled tasks (default false)."),
       blocked: bool(
         "true = only tasks blocked by an open task, false = only tasks that are not.",
+      ),
+      jira_done: bool(
+        "true = only tasks with Jira links that all read done (Done, Closed, Resolved...): likely ready to complete; false = only other tasks.",
       ),
       limit: int("Most tasks to return (default 50).", 1, 500),
     }),
@@ -392,6 +395,13 @@ const ENTRIES: ToolEntry[] = [
     obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
     (ctx, args) => write.completeTask(ctx, args),
     { idempotent: true },
+  ),
+  writeTool(
+    "dismiss_jira_done",
+    "Dismiss a Jira done suggestion",
+    'Hide a task\'s "Jira done - Complete" suggestion (shown when every Jira ticket linked from an open task turned done; jiraDoneSuggested in task results) without completing it, until one of its Jira statuses changes again. To accept it, call complete_task instead. Returns the task.',
+    obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
+    (ctx, args) => write.dismissJiraDone(ctx, args),
   ),
   writeTool(
     "reopen_task",
@@ -745,7 +755,7 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - Arguments that name a project, stage, task, person or template take its id or its exact name (case-insensitive; people also by @handle). An ambiguous name is refused with the candidates' ids. Ids are safest; the list and get tools return them.
 - Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. Every task has a due date (today when none is given); it can be moved, never removed. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.
 - Every change is recorded in the task's history as made by "mcp" and shows in the open window at once. There is no undo; prefer completing or cancelling over delete_task.
-- Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.
+- Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each. When every Jira ticket of an open task turns done (not by the user's hand), Taskbook suggests completing it (jiraDoneSuggested; list_tasks jira_done finds them): complete_task accepts, dismiss_jira_done hides it.
 - A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
 - Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today).

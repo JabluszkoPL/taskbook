@@ -211,13 +211,14 @@ export function attachmentFromRow(r: Row): Attachment {
     key: s(r.key),
     status: s(r.status),
     statusUpdatedAt: sn(r.status_updated_at),
+    doneSuggestedFor: s(r.done_suggested_for),
     sortOrder: n(r.sort_order),
     createdAt: s(r.created_at),
   };
 }
 
 export const ATTACHMENT_INSERT =
-  "INSERT INTO attachments (id, task_id, project_id, kind, url, title, channel, author, quote, key, status, status_updated_at, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  "INSERT INTO attachments (id, task_id, project_id, kind, url, title, channel, author, quote, key, status, status_updated_at, done_suggested_for, sort_order, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 export function attachmentParams(a: Attachment): SqlValue[] {
   return [
@@ -234,6 +235,8 @@ export function attachmentParams(a: Attachment): SqlValue[] {
     // A backup from before Jira statuses has none.
     a.status ?? "",
     a.statusUpdatedAt ?? null,
+    // ...and one from before "Jira done" suggestions none either.
+    a.doneSuggestedFor ?? "",
     a.sortOrder,
     a.createdAt,
   ];

@@ -7,6 +7,10 @@
  *  - `daily_digest` / `overdue_digest`: on weekdays at the digest time, a
  *    count of tasks due today (and overdue, which makes it an
  *    `overdue_digest`). Nothing is sent when both counts are zero.
+ *  - `jira_done`: stored by the store itself when Jira turns every ticket
+ *    of an open task done (store jiraDone.ts); the tick only delivers it,
+ *    like anything stored and not yet delivered. The host also ticks as
+ *    soon as such a change commits.
  *
  * Each notification is a stored row with a unique dedupe key (kind, task,
  * fire time), inserted before it is delivered, so neither two ticks nor a

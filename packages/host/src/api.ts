@@ -149,6 +149,8 @@ export function taskFilterFromQuery(q: URLSearchParams): {
   if (includeDone !== undefined) filter.includeDone = includeDone;
   const blocked = qBool(q, "blocked");
   if (blocked !== undefined) filter.blocked = blocked;
+  const jiraDone = qBool(q, "jiraDone");
+  if (jiraDone !== undefined) filter.jiraDone = jiraDone;
   const sort = (qStr(q, "sort") ?? "due") as TaskSort;
   if (!TASK_SORTS.includes(sort))
     throw badRequest(`sort must be one of: ${TASK_SORTS.join(", ")}.`);
@@ -296,6 +298,9 @@ export function buildApi(deps: ApiDeps): Router {
     store.postponeTask(c.params.id, body<PostponeRequest>(c)),
   );
   r.post("/api/tasks/:id/nudge", (c) => store.nudgeTask(c.params.id));
+  r.post("/api/tasks/:id/jira-done/dismiss", (c) =>
+    store.dismissJiraDone(c.params.id),
+  );
   r.post("/api/tasks/:id/move", (c) =>
     store.moveTask(c.params.id, body<MoveTaskRequest>(c)),
   );

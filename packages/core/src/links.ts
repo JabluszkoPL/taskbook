@@ -10,8 +10,13 @@
  * A bare Jira key gets its URL from the Jira site in Settings > Jira
  * (`jiraSite`); with no site set it is a key without a URL.
  */
-import type { AttachmentData, AttachmentKind } from "./types";
-import { ATTACHMENT_KINDS } from "./types";
+import type {
+  Attachment,
+  AttachmentData,
+  AttachmentKind,
+  TaskStatus,
+} from "./types";
+import { ATTACHMENT_KINDS, isClosed } from "./types";
 
 const JIRA_KEY = /^[A-Z][A-Z0-9]{1,9}-\d{1,7}$/;
 const CHANNEL_NAME = /^#[\p{L}\p{N}][\p{L}\p{N}._-]*$/u;
@@ -355,6 +360,42 @@ export function jiraStatusTone(status: string): JiraStatusTone {
   const s = status.toLowerCase();
   for (const [tone, re] of TONE_WORDS) if (re.test(s)) return tone;
   return "other";
+}
+
+/** A Jira status that reads as finished (tone `done`: Done, Closed...). */
+export function isJiraDone(status: string): boolean {
+  return status !== "" && jiraStatusTone(status) === "done";
+}
+
+/**
+ * True when `attachments` hold at least one Jira link and every Jira link
+ * is done-like. Other kinds of attachment do not count.
+ */
+export function jiraAllDone(
+  attachments: readonly Pick<Attachment, "kind" | "status">[],
+): boolean {
+  const jira = attachments.filter((a) => a.kind === "jira");
+  return jira.length > 0 && jira.every((a) => isJiraDone(a.status));
+}
+
+/**
+ * Whether a task shows "Jira done - Complete": it is open, every Jira link
+ * on it is done-like, and Taskbook suggested completing it for each link's
+ * current status (`doneSuggestedFor`, set when Jira - not the user by hand -
+ * turned the last of them done, cleared by Dismiss, a status change or
+ * closing the task).
+ */
+export function jiraDoneSuggested(
+  task: { status: TaskStatus },
+  attachments: readonly Pick<
+    Attachment,
+    "kind" | "status" | "doneSuggestedFor"
+  >[],
+): boolean {
+  if (isClosed(task.status) || !jiraAllDone(attachments)) return false;
+  return attachments
+    .filter((a) => a.kind === "jira")
+    .every((a) => a.doneSuggestedFor !== "" && a.doneSuggestedFor === a.status);
 }
 
 /** True when two attachments point at the same thing. */

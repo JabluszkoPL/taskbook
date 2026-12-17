@@ -224,6 +224,8 @@ export interface TaskListQuery {
   parent?: ID | "none";
   /** `true` = only tasks with an open blocker, `false` = only without. */
   blocked?: "true" | "false";
+  /** Only tasks whose Jira links all read done (`true`), or the others. */
+  jiraDone?: "true" | "false";
   sort?: TaskSort;
   limit?: string;
 }

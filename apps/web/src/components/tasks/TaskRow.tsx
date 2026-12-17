@@ -30,6 +30,7 @@ import {
   AttachmentChip,
   BlockedChip,
   DraftChip,
+  JiraDoneSuggestion,
   DueBadge,
   PeopleAvatars,
   RepeatChip,
@@ -270,6 +271,7 @@ export function TaskRow({
           {!task.waitingOn && <StatusBadge status={task.status} />}
           <WaitingChip task={task} />
           <BlockedChip task={task} />
+          <JiraDoneSuggestion task={task} />
           {showProject && project && !project.isInbox && (
             <span
               className="task-project"

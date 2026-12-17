@@ -216,6 +216,13 @@ export interface Attachment extends AttachmentData {
   projectId: ID | null;
   status: string;
   statusUpdatedAt: Instant | null;
+  /**
+   * A `jira` link on a task: the done-like status ("Done", "Closed"...) for
+   * which Taskbook suggested completing the task, "" when it has not (or the
+   * suggestion was dismissed, the status changed since, or the task was
+   * closed). See links.ts `jiraDoneSuggested`.
+   */
+  doneSuggestedFor: string;
   sortOrder: number;
   createdAt: Instant;
 }
@@ -349,8 +356,12 @@ export interface Template {
 
 /* ------------------------------ notifications ----------------------------- */
 
+/**
+ * `jira_done`: every Jira ticket linked from an open task turned done-like
+ * (see links.ts `jiraDoneSuggested`): "ABC-1 is Done - complete <task>?".
+ */
 export type NotificationKind =
-  "due" | "reminder" | "overdue_digest" | "daily_digest";
+  "due" | "reminder" | "overdue_digest" | "daily_digest" | "jira_done";
 
 export interface Notification {
   id: ID;
@@ -376,6 +387,8 @@ export interface NotificationSettings {
   digestTime: ClockTime;
   /** No due notifications or digest on Saturdays and Sundays. */
   quietWeekends: boolean;
+  /** "ABC-1 is Done - complete <task>?" when a task's Jira is all done. */
+  jiraDone: boolean;
 }
 
 export interface McpSettings {
@@ -486,6 +499,7 @@ export const DEFAULT_SETTINGS: Settings = {
     digest: true,
     digestTime: "09:00",
     quietWeekends: true,
+    jiraDone: true,
   },
   openAtLogin: false,
   mcp: { enabled: true, allowWrites: true },
