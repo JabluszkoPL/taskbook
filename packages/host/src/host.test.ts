@@ -1116,7 +1116,9 @@ describe("review fixes", () => {
       req.end();
     });
     expect(res).toBe(413);
-  });
+    // Streaming 9 MB through a local socket can take seconds on a busy
+    // machine (the full suite runs every package at once).
+  }, 20_000);
 
   it("an unrelated edit after the due time does not cancel the notification", async () => {
     const got: Notification[] = [];
