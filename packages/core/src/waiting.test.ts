@@ -150,6 +150,7 @@ const base: Task = {
   status: "waiting",
   waitingOn: null,
   waitingSince: EARLIER,
+  someday: false,
   dueDate: "2026-12-14",
   dueTime: null,
   reminderAt: null,

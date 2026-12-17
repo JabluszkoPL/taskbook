@@ -82,6 +82,15 @@ const OPEN = "('todo','doing','waiting')";
  */
 export const LIVE = "deleted_at IS NULL";
 
+/**
+ * SQL over `tasks` (no alias): the task is not parked in Someday. Every read
+ * about what is due (agenda, project counts and next deadline, stage spans,
+ * notifications, catching up repeats) adds it; see core's someday.ts.
+ */
+export const NOT_SOMEDAY = "someday = 0";
+/** SQL over `tasks`: the task is parked in Someday. */
+export const IS_SOMEDAY = "someday = 1";
+
 /* -------------------------------- projects -------------------------------- */
 
 /**
@@ -175,8 +184,8 @@ export function requireStage(db: SqliteDriver, id: ID): Stage {
 
 /**
  * The earliest and latest due date of each stage's tasks (open and done,
- * subtasks included; cancelled ones left out), for the stages of the given
- * projects. The SQL twin of core's taskDateRanges.
+ * subtasks included; cancelled and Someday ones left out), for the stages
+ * of the given projects. The SQL twin of core's taskDateRanges.
  */
 export function stageTaskRanges(
   db: SqliteDriver,
@@ -187,7 +196,7 @@ export function stageTaskRanges(
   for (const r of db.all<Row>(
     `SELECT stage_id, MIN(due_date) AS min, MAX(due_date) AS max FROM tasks
       WHERE stage_id IS NOT NULL AND due_date IS NOT NULL AND status <> 'cancelled' AND ${LIVE}
-        AND project_id IN (SELECT value FROM json_each(?))
+        AND ${NOT_SOMEDAY} AND project_id IN (SELECT value FROM json_each(?))
       GROUP BY stage_id`,
     [JSON.stringify(projectIds)],
   )) {
@@ -200,7 +209,7 @@ export function stageTaskRanges(
  * What core's readiness needs, for the given projects, without turning done
  * tasks into objects: the open top-level tasks in a stage, per project, and
  * the number of done top-level tasks per stage (subtasks and cancelled tasks
- * never count).
+ * never count; tasks in the trash or open ones parked in Someday neither).
  */
 export interface ReadinessInputs {
   open: Map<ID, ReadinessTask[]>;
@@ -218,7 +227,8 @@ export function readinessInputs(
   for (const r of db.all<Row>(
     `SELECT id, project_id, stage_id, title, status, due_date FROM tasks
       WHERE stage_id IS NOT NULL AND parent_id IS NULL AND status IN ${OPEN}
-        AND ${LIVE} AND project_id IN (SELECT value FROM json_each(?))`,
+        AND ${LIVE} AND ${NOT_SOMEDAY}
+        AND project_id IN (SELECT value FROM json_each(?))`,
     [ids],
   )) {
     const pid = String(r.project_id);
@@ -251,7 +261,8 @@ export function readinessInputs(
  * when the oldest such link was made), waiting tasks (with since when), and
  * the time of the last change (the newest history event not made by the
  * system, so a recurring roll-over or a Jira status refresh does not count).
- * A few indexed queries, so bootstrap stays cheap.
+ * Tasks in the trash and tasks parked in Someday are left out. A few indexed
+ * queries, so bootstrap stays cheap.
  */
 export interface HealthData {
   overdue: Map<ID, ReadinessTaskRef[]>;
@@ -281,7 +292,8 @@ export function healthData(
   for (const r of db.all<Row>(
     `SELECT id, project_id, title, status, due_date, waiting_since FROM tasks
       WHERE status IN ${OPEN} AND (due_date < ? OR status = 'waiting')
-        AND ${LIVE} AND project_id IN (SELECT value FROM json_each(?))`,
+        AND ${LIVE} AND ${NOT_SOMEDAY}
+        AND project_id IN (SELECT value FROM json_each(?))`,
     [today, ids],
   )) {
     const pid = String(r.project_id);
@@ -303,7 +315,7 @@ export function healthData(
        JOIN tasks t ON t.id = b.task_id
        JOIN tasks o ON o.id = b.blocked_by_id
       WHERE t.status IN ${OPEN} AND o.status IN ${OPEN}
-        AND t.deleted_at IS NULL AND o.deleted_at IS NULL
+        AND t.deleted_at IS NULL AND o.deleted_at IS NULL AND t.${NOT_SOMEDAY}
         AND t.project_id IN (SELECT value FROM json_each(?))
       GROUP BY t.id`,
     [ids],
@@ -467,8 +479,9 @@ export function projectViews(
     `SELECT project_id,
             COUNT(*) AS total,
             SUM(status IN ${OPEN}) AS open,
-            SUM(status IN ${OPEN} AND due_date < ?) AS overdue,
-            SUM(status IN ${OPEN} AND due_date = ?) AS due_today,
+            SUM(status IN ${OPEN} AND ${NOT_SOMEDAY} AND due_date < ?) AS overdue,
+            SUM(status IN ${OPEN} AND ${NOT_SOMEDAY} AND due_date = ?) AS due_today,
+            SUM(status IN ${OPEN} AND ${IS_SOMEDAY}) AS someday,
             SUM(status = 'done') AS done
        FROM tasks WHERE project_id IN (SELECT value FROM json_each(?)) AND ${LIVE}
       GROUP BY project_id`,
@@ -479,7 +492,7 @@ export function projectViews(
   const next = new Map<string, Row>();
   for (const r of db.all<Row>(
     `SELECT id, project_id, title, due_date, due_time FROM tasks
-      WHERE status IN ${OPEN} AND ${LIVE} AND due_date >= ? AND project_id IN (SELECT value FROM json_each(?))
+      WHERE status IN ${OPEN} AND ${LIVE} AND ${NOT_SOMEDAY} AND due_date >= ? AND project_id IN (SELECT value FROM json_each(?))
       ORDER BY due_date, COALESCE(due_time, '99:99'), sort_order`,
     [today, ids],
   )) {
@@ -533,6 +546,7 @@ export function projectViews(
         open: Number(c?.open ?? 0),
         overdue: Number(c?.overdue ?? 0),
         dueToday: Number(c?.due_today ?? 0),
+        someday: Number(c?.someday ?? 0),
         done: Number(c?.done ?? 0),
       },
       nextDue: nd
@@ -587,6 +601,21 @@ export function requireTask(db: SqliteDriver, id: ID): Task {
   return t;
 }
 
+/**
+ * Open tasks parked in Someday, as the Someday view lists them: a subtask
+ * parked with its parent counts with the parent, not on its own.
+ */
+export function somedayCount(db: SqliteDriver): number {
+  const r = db.get<Row>(
+    `SELECT COUNT(*) AS n FROM tasks t WHERE t.status IN ${OPEN} AND t.${IS_SOMEDAY}
+       AND t.deleted_at IS NULL
+       AND (t.parent_id IS NULL OR NOT EXISTS (
+         SELECT 1 FROM tasks p WHERE p.id = t.parent_id AND p.${IS_SOMEDAY}
+           AND p.deleted_at IS NULL))`,
+  );
+  return Number(r?.n ?? 0);
+}
+
 export function allTasks(db: SqliteDriver): Task[] {
   return db.all<Row>(`SELECT * FROM tasks WHERE ${LIVE}`).map(taskFromRow);
 }
@@ -602,6 +631,8 @@ export interface OpenTaskForDuplicates {
   dueTime: string | null;
   /** An open occurrence of a repeating series. */
   repeats: boolean;
+  /** Parked in Someday: still named, marked so. */
+  someday: boolean;
   links: Pick<Attachment, "kind" | "url" | "key">[];
 }
 
@@ -609,14 +640,15 @@ export interface OpenTaskForDuplicates {
  * Every open task (todo, doing, waiting) with its attachments' kind, URL
  * and key, soonest due first: what a new task is checked against for
  * duplicates. The one query that says which tasks count as open here; a
- * rule that hides more tasks (a trash, say) belongs in its WHERE.
+ * rule that hides more tasks (the trash) belongs in its WHERE. Tasks parked
+ * in Someday count: they are the same work, set aside.
  */
 export function openTasksForDuplicates(
   db: SqliteDriver,
 ): OpenTaskForDuplicates[] {
   const rows = db.all<Row>(
     `SELECT t.id, t.title, t.status, t.project_id, t.parent_id, t.due_date,
-            t.due_time, t.recurrence IS NOT NULL AS repeats,
+            t.due_time, t.recurrence IS NOT NULL AS repeats, t.someday,
             a.kind AS a_kind, a.url AS a_url, a.key AS a_key
        FROM tasks t
        LEFT JOIN attachments a ON a.task_id = t.id
@@ -638,6 +670,7 @@ export function openTasksForDuplicates(
         dueDate: String(r.due_date ?? ""),
         dueTime: r.due_time == null ? null : String(r.due_time),
         repeats: Boolean(Number(r.repeats)),
+        someday: Number(r.someday) === 1,
         links: [],
       };
       byId.set(id, t);
@@ -918,7 +951,9 @@ export function taskDetail(
 
 export function agenda(db: SqliteDriver, today: IsoDate, days = 7): AgendaView {
   const tasks = db
-    .all<Row>(`SELECT * FROM tasks WHERE status IN ${OPEN} AND ${LIVE}`)
+    .all<Row>(
+      `SELECT * FROM tasks WHERE status IN ${OPEN} AND ${LIVE} AND ${NOT_SOMEDAY}`,
+    )
     .map(taskFromRow);
   const a = buildAgenda(taskViews(db, tasks), today, days);
   return { ...a, days };
@@ -959,7 +994,17 @@ export function peopleViews(db: SqliteDriver, people: Person[]): PersonView[] {
   )) {
     counts.set(String(r.person_id), Number(r.n));
   }
-  return people.map((p) => ({ ...p, openTaskCount: counts.get(p.id) ?? 0 }));
+  const points = new Map<string, number>();
+  for (const r of db.all<Row>(
+    "SELECT person_id, COUNT(*) AS n FROM talking_points WHERE done = 0 GROUP BY person_id",
+  )) {
+    points.set(String(r.person_id), Number(r.n));
+  }
+  return people.map((p) => ({
+    ...p,
+    openTaskCount: counts.get(p.id) ?? 0,
+    openPointCount: points.get(p.id) ?? 0,
+  }));
 }
 
 export function personDetail(

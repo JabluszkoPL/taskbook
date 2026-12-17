@@ -21,6 +21,8 @@ interface PeopleFieldProps {
   morePlaceholder?: string;
   /** A chip's remove button name. Default "Remove <name>". */
   removeLabel?: (person: Person) => string;
+  /** When given, each chip offers "Add to 1:1 with <name>". */
+  onTalkAbout?: (person: Person) => void;
 }
 
 /**
@@ -36,6 +38,7 @@ export function PeopleField({
   placeholder = "@ Add a person",
   morePlaceholder = "Add…",
   removeLabel = (p) => `Remove ${p.name}`,
+  onTalkAbout,
 }: PeopleFieldProps) {
   const app = useAppData();
   const listId = useId();
@@ -77,6 +80,17 @@ export function PeopleField({
           <Link to={`/people/${p.id}`} title={`@${p.handle}`}>
             {p.name}
           </Link>
+          {onTalkAbout && (
+            <button
+              type="button"
+              className="att-remove chip-talk"
+              aria-label={`Add to 1:1 with ${p.name}`}
+              title={`Add to 1:1 with ${p.name}`}
+              onClick={() => onTalkAbout(p)}
+            >
+              <Icon name="message" size={11} />
+            </button>
+          )}
           <button
             type="button"
             className="att-remove"

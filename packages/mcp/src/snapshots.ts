@@ -77,7 +77,8 @@ const isOpen = (t: TaskView) => t.status !== "done" && t.status !== "cancelled";
  * included): each day's list and the overdue list keep that order.
  */
 function openTasks(store: Store): TaskView[] {
-  return store.listTasks({}, "starred");
+  // Parked in Someday: not due, so not planned or briefed.
+  return store.listTasks({ someday: false }, "starred");
 }
 
 /* -------------------------------- the week -------------------------------- */
@@ -173,7 +174,8 @@ export function projectSnapshot(store: Store, project: ProjectView) {
     { projectId: project.id, includeDone: true },
     "starred",
   );
-  const open = all.filter(isOpen);
+  // Parked in Someday: not due, so not overdue, next or waiting here.
+  const open = all.filter((t) => isOpen(t) && !t.someday);
   const doneOn = (t: TaskView) =>
     t.completedAt ? warsawToday(new Date(t.completedAt)) : null;
   const done = all
@@ -256,7 +258,11 @@ export function inboxSnapshot(store: Store) {
   const inbox = store.inbox();
   const l = lookup(store);
   const cap = new Capper();
-  const tasks = store.listTasks({ projectId: inbox.id, parentId: null }, "due");
+  // Parked in Someday: already given a place, not to triage.
+  const tasks = store.listTasks(
+    { projectId: inbox.id, parentId: null, someday: false },
+    "due",
+  );
   const projects = store
     .listProjects()
     .filter((p) => !p.isInbox)

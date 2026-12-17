@@ -139,6 +139,18 @@ describe("focus end", () => {
     };
   }
 
+  it("stays quiet with Focus done off in Settings, but still ends and asks", async () => {
+    const r = recorder();
+    await start({ notifier: r.notifier });
+    const id = await newTask("Write the spec");
+    await api("PATCH", "/api/settings", { notifications: { focusEnd: false } });
+    await api("POST", "/api/focus", { taskId: id });
+    later(25.5);
+    expect(await host.scheduler.tick()).toEqual([]);
+    const state = (await api<FocusState>("GET", "/api/focus")).data;
+    expect(state).toMatchObject({ active: null, finished: { taskId: id } });
+  });
+
   it("notifies once when the time is up, and the click opens the task", async () => {
     const r = recorder();
     await start({

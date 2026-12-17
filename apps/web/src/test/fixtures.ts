@@ -50,7 +50,14 @@ export function project(
     updatedAt: AT,
     stages: [],
     links: [],
-    counts: { total: 0, open: 0, overdue: 0, dueToday: 0, done: 0 },
+    counts: {
+      total: 0,
+      open: 0,
+      overdue: 0,
+      dueToday: 0,
+      someday: 0,
+      done: 0,
+    },
     nextDue: null,
     currentStageId: null,
     readiness: [],
@@ -86,6 +93,7 @@ export function person(
     createdAt: AT,
     updatedAt: AT,
     openTaskCount: 0,
+    openPointCount: 0,
     ...over,
   };
 }
@@ -103,6 +111,7 @@ export function task(
     status: "todo",
     waitingOn: null,
     waitingSince: null,
+    someday: false,
     // Out of every view's range unless a test sets one.
     dueDate: "2027-06-30",
     dueTime: null,
@@ -138,7 +147,14 @@ export const ALPHA = project({
     stage("s-pre", "alpha", "Pre-production", 0),
     stage("s-beta", "alpha", "Beta", 1),
   ],
-  counts: { total: 3, open: 3, overdue: 1, dueToday: 0, done: 0 },
+  counts: {
+    total: 3,
+    open: 3,
+    overdue: 1,
+    dueToday: 0,
+    someday: 0,
+    done: 0,
+  },
 });
 export const JESS = person({ id: "p-jess", name: "Jess", handle: "jess" });
 export const MAYA = person({ id: "p-maya", name: "Maya", handle: "maya" });

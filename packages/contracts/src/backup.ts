@@ -9,6 +9,7 @@ import type {
   AchievementUnlock,
   Attachment,
   BlockerLink,
+  Checklist,
   Comment,
   FocusSession,
   HistoryEvent,
@@ -20,6 +21,7 @@ import type {
   Settings,
   Stage,
   Task,
+  TalkingPoint,
   Template,
 } from "@taskbook/core";
 
@@ -52,6 +54,16 @@ export interface BackupData {
   comments: Comment[];
   history: HistoryEvent[];
   templates: Template[];
+  /**
+   * Checklists (left out by builds from before them: a restore of such a
+   * backup keeps the checklists already there).
+   */
+  checklists?: Checklist[];
+  /**
+   * 1:1 talking points (left out by builds from before them: a restore of
+   * such a backup keeps the points already there whose person it restores).
+   */
+  talkingPoints?: TalkingPoint[];
   notifications: Notification[];
   settings: Settings;
   /**
@@ -99,7 +111,13 @@ export function checkBackup(value: unknown): string | null {
   ]) {
     if (!Array.isArray(d[key])) return `Backup data.${key} must be a list.`;
   }
-  for (const key of ["achievements", "completions", "focusSessions"]) {
+  for (const key of [
+    "achievements",
+    "completions",
+    "focusSessions",
+    "checklists",
+    "talkingPoints",
+  ]) {
     if (d[key] !== undefined && !Array.isArray(d[key]))
       return `Backup data.${key} must be a list.`;
   }

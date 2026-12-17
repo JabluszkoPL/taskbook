@@ -59,4 +59,27 @@ describe("checkBackup", () => {
       }),
     ).toBeNull();
   });
+
+  it("accepts checklists, and a backup from before them", () => {
+    const backup = (extra: object) => ({
+      format: "taskbook-backup",
+      version: 1,
+      data: { ...data, ...extra },
+    });
+    expect(checkBackup(backup({ checklists: [] }))).toBeNull();
+    expect(checkBackup(backup({ checklists: {} }))).toMatch(/checklists/);
+  });
+
+  it("accepts talking points, and a backup from before them", () => {
+    const backup = (extra: object) => ({
+      format: "taskbook-backup",
+      version: 1,
+      data: { ...data, ...extra },
+    });
+    expect(checkBackup(backup({}))).toBeNull();
+    expect(checkBackup(backup({ talkingPoints: [] }))).toBeNull();
+    expect(checkBackup(backup({ talkingPoints: "x" }))).toMatch(
+      /talkingPoints/,
+    );
+  });
 });

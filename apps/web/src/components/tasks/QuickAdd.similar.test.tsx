@@ -20,6 +20,7 @@ const match = (over: Partial<SimilarTask> = {}): SimilarTask => ({
   dueDate: OLD.dueDate,
   dueTime: null,
   repeats: false,
+  someday: false,
   reason: "title",
   ...over,
 });

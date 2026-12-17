@@ -8,6 +8,7 @@ import {
 } from "react-router-dom";
 import {
   isClosed,
+  notificationPath,
   QUICK_ADD_LINK_MAX,
   quickAddLinkText,
   type IsoDate,
@@ -71,9 +72,16 @@ function linkText(raw: string | null, refused: () => void): string {
 /**
  * The frame around every page: sidebar, the routed page, the task panel,
  * the bulk bar, the quick-add dialog, the command palette and the milestone
- * celebration. Also where the live connection, `open_task`, browser
- * notifications and the global keyboard shortcuts are wired.
+ * celebration. Also where the live connection, `open_task` / `open_view`,
+ * browser notifications and the global keyboard shortcuts are wired.
  */
+/** A path inside this app (`/someday`), never another origin (`//x`). */
+export function isAppPath(path: unknown): path is string {
+  return (
+    typeof path === "string" && path.startsWith("/") && !path.startsWith("//")
+  );
+}
+
 export function AppShell() {
   const [quickOpen, setQuickOpenState] = useState(false);
   // The dialog's text outlives it: opening a duplicate warning's task
@@ -133,6 +141,7 @@ export function AppShell() {
     toast,
     undo,
     today,
+    navigate,
   });
   latest.current = {
     openTask,
@@ -143,6 +152,7 @@ export function AppShell() {
     toast,
     undo,
     today,
+    navigate,
   };
 
   useEffect(() => connectLive(), []);
@@ -217,6 +227,9 @@ export function AppShell() {
     () =>
       onLiveEvent((event) => {
         if (event.type === "open_task") latest.current.openTask(event.taskId);
+        // The monthly Someday review was clicked: show Someday.
+        if (event.type === "open_view" && isAppPath(event.path))
+          latest.current.navigate(event.path);
         // An AI assistant finished tasks: show it like a click here.
         if (event.type === "change" && event.actor === "mcp" && event.completed)
           latest.current.act.doneByAssistant(event.completed);
@@ -240,7 +253,9 @@ export function AppShell() {
         if (event.type === "notification") {
           showBrowserNotification(event.notification, (n) => {
             void api.markRead(n.id).catch(() => {});
+            const path = notificationPath(n);
             if (n.taskId) latest.current.openTask(n.taskId);
+            else if (path) latest.current.navigate(path);
           });
         }
       }),

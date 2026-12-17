@@ -1,5 +1,11 @@
 import { useState } from "react";
-import type { IsoDate, PostponeBy } from "@taskbook/core";
+import {
+  addDays,
+  isWeekend,
+  nextMonday,
+  type IsoDate,
+  type PostponeBy,
+} from "@taskbook/core";
 import type { TaskView } from "@taskbook/contracts";
 import { useAppData } from "../../lib/appData";
 import { useTaskActions } from "../../lib/taskActions";
@@ -60,4 +66,69 @@ export function PostponeMenu({
       />
     </>
   );
+}
+
+/**
+ * For a task parked in Someday, in place of the postpone menu: bring it
+ * back today, tomorrow, next Monday or on a picked date.
+ */
+export function ScheduleMenu({
+  task,
+}: {
+  task: Pick<TaskView, "id" | "title" | "dueDate">;
+}) {
+  const actions = useTaskActions();
+  const { today } = useAppData();
+  const [picking, setPicking] = useState(false);
+  return (
+    <>
+      <Menu
+        label={`Schedule "${task.title}"`}
+        title="Schedule"
+        trigger={<Icon name="calendar" size={15} />}
+        items={[
+          ...scheduleChoices(today).map((c) => ({
+            label: c.label,
+            onSelect: () => void actions.schedule(task.id, c.date),
+          })),
+          {
+            label: "Pick date…",
+            icon: "calendar" as const,
+            separator: true,
+            onSelect: () => setPicking(true),
+          },
+        ]}
+      />
+      <DatePickModal
+        open={picking}
+        title="Schedule for"
+        initial={today}
+        confirmLabel="Schedule"
+        onClose={() => setPicking(false)}
+        onPick={(date) => void actions.schedule(task.id, date)}
+      />
+    </>
+  );
+}
+
+/**
+ * The quick schedule choices, in menu order: Today, Tomorrow (unless it is
+ * a weekend day) and Next Monday (unless that is tomorrow). Each label says
+ * the day it means.
+ */
+export function scheduleChoices(
+  today: IsoDate,
+): { label: string; date: IsoDate }[] {
+  const tomorrow = addDays(today, 1);
+  const monday = nextMonday(today);
+  return [
+    { label: "Today", date: today },
+    ...(isWeekend(tomorrow) ? [] : [{ label: "Tomorrow", date: tomorrow }]),
+    ...(monday === tomorrow ? [] : [{ label: "Next Monday", date: monday }]),
+  ];
+}
+
+/** "Schedule today", "Schedule next Monday": a choice as a button label. */
+export function scheduleLabel(choice: { label: string }): string {
+  return `Schedule ${choice.label.charAt(0).toLowerCase()}${choice.label.slice(1)}`;
 }

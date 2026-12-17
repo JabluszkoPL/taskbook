@@ -26,13 +26,17 @@ export interface NewNotification {
  * What makes two notifications the same. A task's due / reminder: kind,
  * task and moment. The digest: one per Warsaw day, whichever kind it is and
  * whenever it fired, so moving the digest time later the same day does not
- * send a second one.
+ * send a second one. The Someday review: one per Warsaw month.
  */
 export function dedupeKey(
   n: Pick<NewNotification, "kind" | "taskId" | "fireAt">,
 ): string {
   if (n.kind === "daily_digest" || n.kind === "overdue_digest") {
     return `digest:${warsawToday(new Date(n.fireAt))}`;
+  }
+  // One a month, whatever time it fired.
+  if (n.kind === "someday_review") {
+    return `someday_review:${warsawToday(new Date(n.fireAt)).slice(0, 7)}`;
   }
   return `${n.kind}:${n.taskId ?? ""}:${n.fireAt}`;
 }

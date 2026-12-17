@@ -14,6 +14,7 @@ const base: Task = {
   status: "todo",
   waitingOn: null,
   waitingSince: null,
+  someday: false,
   dueDate: "2026-12-01",
   dueTime: null,
   reminderAt: null,

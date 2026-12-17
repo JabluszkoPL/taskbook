@@ -22,6 +22,8 @@ export type ChangeEntity =
   | "tasks"
   | "people"
   | "templates"
+  | "checklists"
+  | "talkingPoints"
   | "history"
   | "notifications"
   | "settings"
@@ -84,13 +86,27 @@ export interface OpenTaskEvent {
   taskId: ID;
 }
 
+/**
+ * Show this view of the web app, a path like `/someday` (a notification
+ * without a task was clicked).
+ */
+export interface OpenViewEvent {
+  type: "open_view";
+  path: string;
+}
+
 export interface SettingsEvent {
   type: "settings";
   settings: Settings;
 }
 
 export type LiveEvent =
-  HelloEvent | ChangeEvent | NotificationEvent | OpenTaskEvent | SettingsEvent;
+  | HelloEvent
+  | ChangeEvent
+  | NotificationEvent
+  | OpenTaskEvent
+  | OpenViewEvent
+  | SettingsEvent;
 
 export type LiveEventType = LiveEvent["type"];
 

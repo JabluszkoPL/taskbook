@@ -184,7 +184,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_agenda",
     "Get the agenda",
-    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks (with waitingOn, the person, and waitingSince; their due date is the follow-up date). Starred tasks come first within overdue, today and each day. Each task: id, title, status, due, project, stage, people, links, starred: true when starred.",
+    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks (with waitingOn, the person, and waitingSince; their due date is the follow-up date). Starred tasks come first within overdue, today and each day. Tasks parked in Someday are left out (list_tasks someday: true lists them). Each task: id, title, status, due, project, stage, people, links, starred: true when starred.",
     obj({
       days: int("How many days after today to include (default 7).", 0, 60),
     }),
@@ -193,7 +193,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_projects",
     "List projects",
-    'Projects with id, status, stages (with their set dates, if any), the current stage (the one running today), health (active projects: On track / At risk / Off track with the reasons, and a quiet note after 14 days without changes), stageReadiness (per stage with tasks: percent of top-level tasks done and warnings such as "Ends in 2 days, 3 open"), counts (open, overdue, due today, done), the next deadline and links. Archived projects only with include_archived.',
+    'Projects with id, status, stages (with their set dates, if any), the current stage (the one running today), health (active projects: On track / At risk / Off track with the reasons, and a quiet note after 14 quiet days), stageReadiness (per stage with tasks: percent of top-level tasks done and warnings such as "Ends in 2 days, 3 open"), counts (open, overdue, due today, parked in Someday, done), the next deadline and links. Archived projects only with include_archived.',
     obj({
       include_archived: bool("Include archived projects (default false)."),
     }),
@@ -226,7 +226,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_tasks",
     "List tasks",
-    "Tasks matching filters, by due date (undated last), or starred first with sort: starred. Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; starred: true when starred; blocked tasks with their openBlockers; jiraDoneSuggested when Taskbook suggests completing a task because its Jira is all done).",
+    "Tasks matching filters, by due date (undated last), or starred first with sort: starred. Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; starred: true when starred; blocked tasks with their openBlockers; jiraDoneSuggested when Taskbook suggests completing a task because its Jira is all done; someday: true on tasks parked in Someday).",
     obj({
       project: PROJECT,
       stage: STAGE,
@@ -252,6 +252,9 @@ const ENTRIES: ToolEntry[] = [
       },
       jira_done: bool(
         "true = only tasks with Jira links that all read done (Done, Closed, Resolved...): likely ready to complete; false = only other tasks.",
+      ),
+      someday: bool(
+        "true = only tasks parked in Someday, false = only tasks that are not (default: both).",
       ),
       limit: int("Most tasks to return (default 50).", 1, 500),
     }),
@@ -283,6 +286,21 @@ const ENTRIES: ToolEntry[] = [
     (ctx) => read.listPeople(ctx),
   ),
   readTool(
+    "list_talking_points",
+    "List 1:1 talking points",
+    'A person\'s 1:1 list ("Talk about"): open talking points in the order to raise them (id, text, linked task), plus what is worth raising: tasks waiting on them, their blocked tasks and their tasks due within 7 days or overdue. include_discussed adds points checked off in the last 30 days.',
+    obj(
+      {
+        person: str("The person: id, @handle or exact name."),
+        include_discussed: bool(
+          "Also list points discussed (checked off) in the last 30 days.",
+        ),
+      },
+      ["person"],
+    ),
+    (ctx, args) => read.listTalkingPoints(ctx, args),
+  ),
+  readTool(
     "list_templates",
     "List templates",
     "Templates with id, name, kind (project = several stages, stage = one list), description and size.",
@@ -295,6 +313,13 @@ const ENTRIES: ToolEntry[] = [
     "One template: its stages and task blueprints with day offsets from the anchor date, weekend rule, time, people, star and subtasks.",
     obj({ template: str("The template's id or exact name.") }, ["template"]),
     (ctx, args) => read.getTemplate(ctx, args),
+  ),
+  readTool(
+    "list_checklists",
+    "List checklists",
+    "Checklists (reusable lists of subtasks) with id, name and their items (title, notes). apply_checklist adds one's items as subtasks of a task.",
+    obj({}),
+    (ctx) => read.listChecklists(ctx),
   ),
   readTool(
     "get_history",
@@ -322,7 +347,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_notifications",
     "List notifications",
-    "Notifications that fired (due, reminder, daily digest), newest first, with the unread count.",
+    "Notifications that fired (due, reminder, daily digest, the monthly Someday review), newest first, with the unread count.",
     obj({
       unread_only: bool("Only unread ones (default false)."),
       limit: int("Most to return (default 30).", 1, 200),
@@ -374,6 +399,9 @@ const ENTRIES: ToolEntry[] = [
       ),
       repeat: REPEAT,
       repeat_text: REPEAT_TEXT,
+      someday: bool(
+        'Park it in Someday: kept with its due date but out of the agenda, overdue and notifications. A line ending in "someday" (or "kiedyś") does the same.',
+      ),
     }),
     (ctx, args) => write.createTask(ctx, args),
   ),
@@ -406,7 +434,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "update_task",
     "Update a task",
-    "Change a task's title, notes, draft, star, status, who it waits on, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
+    "Change a task's title, notes, draft, star, status, who it waits on, whether it is parked in Someday, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
     obj(
       {
         task: TASK,
@@ -422,6 +450,9 @@ const ENTRIES: ToolEntry[] = [
           description:
             'The person the task waits on: id, @handle or exact name. Makes the task waiting (since now, unless it already was) and adds the person; the due date is the follow-up date. null or "" clears it (the status stays). Leaving status waiting clears it too.',
         },
+        someday: bool(
+          "true parks it (and its open subtasks) in Someday, keeping its due date; false brings it back (schedule it: give due too). A new due date alone also brings it back.",
+        ),
         due: date("New due date"),
         time: time("New due time"),
         reminder: {
@@ -777,6 +808,72 @@ const ENTRIES: ToolEntry[] = [
     (ctx, args) => write.saveTemplateFromProject(ctx, args),
   ),
   writeTool(
+    "create_checklist",
+    "Create a checklist",
+    "Create a reusable checklist (a list of subtasks): from items, or from_task to save that task's subtasks (done ones too, cancelled ones not) as one.",
+    obj(
+      {
+        name: str("The checklist's name."),
+        items: list(
+          "The items, in order. Each: a title and optional notes.",
+          obj({ title: str("Item title."), notes: text("Notes.") }, ["title"]),
+          200,
+        ),
+        from_task: TASK,
+        in_project: IN_PROJECT,
+      },
+      ["name"],
+    ),
+    (ctx, args) => write.createChecklist(ctx, args),
+  ),
+  writeTool(
+    "apply_checklist",
+    "Apply a checklist to a task",
+    "Add a checklist's items as subtasks of a task (a top-level one), due with it. Items whose title the task already has as a subtask are skipped and listed.",
+    obj(
+      {
+        checklist: str("The checklist's id or exact name."),
+        task: TASK,
+        in_project: IN_PROJECT,
+      },
+      ["checklist", "task"],
+    ),
+    (ctx, args) => write.applyChecklist(ctx, args),
+  ),
+  writeTool(
+    "add_talking_point",
+    "Add a 1:1 talking point",
+    "Add something to raise at the next 1:1 with a person, last on their list. Optionally link a task (its title is the text when none is given); a task already on their open list is refused.",
+    obj(
+      {
+        person: str("The person: id, @handle or exact name."),
+        text: text("What to talk about."),
+        task: TASK,
+        in_project: IN_PROJECT,
+      },
+      ["person"],
+    ),
+    (ctx, args) => write.addTalkingPoint(ctx, args),
+  ),
+  writeTool(
+    "complete_talking_point",
+    "Check off a 1:1 talking point",
+    "Mark a talking point discussed (it leaves the open list and shows under Discussed for 30 days), or done: false to put it back on the list.",
+    obj(
+      {
+        point: str(
+          "The point's id (from list_talking_points), or its exact text together with person.",
+        ),
+        person: str(
+          "The person whose point it is: id, @handle or exact name. Needed when point is text.",
+        ),
+        done: bool("false puts the point back on the open list. Default true."),
+      },
+      ["point"],
+    ),
+    (ctx, args) => write.completeTalkingPoint(ctx, args),
+  ),
+  writeTool(
     "upsert_person",
     "Create or update a person",
     "Update the person given by person (id, @handle or name), or create a new one when person is omitted.",
@@ -853,14 +950,15 @@ export function runTool(
 }
 
 /** Shown to the model once per session. */
-export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: projects (with ordered stages and links), tasks (status todo / doing / waiting / done / cancelled, due date and time, reminders, people, links to Slack / Jira / pages, subtasks, repeat rules, comments) and templates.
+export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: projects (with ordered stages and links), tasks (status todo / doing / waiting / done / cancelled, due date and time, reminders, people, links to Slack / Jira / pages, subtasks, repeat rules, comments), templates, checklists (reusable lists of subtasks: apply_checklist) and per-person 1:1 lists of talking points (list_talking_points).
 
-- Arguments that name a project, stage, task, person or template take its id or its exact name (case-insensitive; people also by @handle). An ambiguous name is refused with the candidates' ids. Ids are safest; the list and get tools return them.
+- Arguments that name a project, stage, task, person, template or checklist take its id or its exact name (case-insensitive; people also by @handle). An ambiguous name is refused with the candidates' ids. Ids are safest; the list and get tools return them.
 - Dates are YYYY-MM-DD and times HH:MM, Europe/Warsaw. Every task has a due date (today when none is given); it can be moved, never removed. "Overdue" tasks are open tasks due before today: their real status is unknown, so ask the user before assuming one is done.
 - Every change is recorded in the task's history as made by "mcp" and shows in the open window at once. There is no undo; prefer completing or cancelling over delete_task.
 - Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each. When every Jira ticket of an open task turns done (not by the user's hand), Taskbook suggests completing it (jiraDoneSuggested; list_tasks jira_done finds them): complete_task accepts, dismiss_jira_done hides it.
 - A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
+- A task can be parked in Someday (update_task someday: true): it keeps its due date but is never due or overdue, and stays out of get_agenda and notifications. list_tasks someday: true lists them; update_task with a new due (or someday: false) schedules one back.
 - Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today). Each stage's readiness is the share of its top-level tasks done (cancelled ones left out); its warnings say when a stage ends within 3 days or has ended with tasks still open, or has open tasks due after its own end date (slipping).
 - Active projects have a health: Off track when a stage with its own end date has ended with tasks open or 3+ tasks are overdue; At risk when a task is overdue, a stage is slipping, a task has been blocked for over 3 days or waiting for over 7; else On track. "Quiet" means no change in 14 days or more. Each reason lists its tasks in get_project.
 - Focus sessions: start_focus puts a timer on a task (one at a time), stop_focus ends it early; time focused is logged on the task (get_task focusedMinutes).

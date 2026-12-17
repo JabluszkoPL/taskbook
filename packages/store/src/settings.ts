@@ -143,7 +143,9 @@ export function applySettingsPatch(
             k === "reminder" ||
             k === "digest" ||
             k === "quietWeekends" ||
-            k === "jiraDone"
+            k === "jiraDone" ||
+            k === "somedayReview" ||
+            k === "focusEnd"
           ) {
             next.notifications[k] = bool(v, `notifications.${k}`);
           } else {

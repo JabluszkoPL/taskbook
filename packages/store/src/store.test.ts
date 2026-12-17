@@ -1212,6 +1212,7 @@ describe("projects and stages", () => {
       open: 3,
       overdue: 1,
       dueToday: 1,
+      someday: 0,
       done: 1,
     });
     expect(view.nextDue).toMatchObject({

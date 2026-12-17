@@ -14,8 +14,10 @@ import type {
   AchievementList,
   AddBlockerRequest,
   AddPeopleRequest,
+  AddTalkingPointRequest,
   AgendaView,
   ApiError,
+  ApplyChecklistResponse,
   ApplyTemplateRequest,
   ApplyTemplateResponse,
   AttachmentInput,
@@ -24,6 +26,7 @@ import type {
   BulkRequest,
   BulkResponse,
   ChangeEntity,
+  CreateChecklistRequest,
   CreatePersonRequest,
   CreateProjectFromTemplateRequest,
   CreateProjectRequest,
@@ -49,8 +52,10 @@ import type {
   QuickAddRequest,
   QuickAddResponse,
   RestoreResponse,
+  SaveChecklistRequest,
   SaveTemplateRequest,
   SearchResults,
+  TalkingPointList,
   SettingsPatch,
   SimilarTasksRequest,
   SimilarTasksResponse,
@@ -62,7 +67,9 @@ import type {
   TimelineQuery,
   TimelineView,
   TrashList,
+  UpdateChecklistRequest,
   UpdatePersonRequest,
+  UpdateTalkingPointRequest,
   UpdateProjectRequest,
   UpdateStageRequest,
   UpdateTaskRequest,
@@ -73,9 +80,11 @@ import { UNDO_HEADER } from "@taskbook/contracts";
 import {
   isClosed,
   type Attachment,
+  type Checklist,
   type Comment,
   type ID,
   type Person,
+  type TalkingPoint,
   type Settings,
   type Stage,
   type Template,
@@ -115,6 +124,8 @@ const WRITE_TOUCHES: ChangeEntity[] = [
   "tasks",
   "people",
   "templates",
+  "checklists",
+  "talkingPoints",
   "history",
   "notifications",
 ];
@@ -343,6 +354,20 @@ export const api = {
     patch<Person>(`/api/people/${enc(id)}`, req),
   deletePerson: (id: ID) => del(`/api/people/${enc(id)}`),
 
+  /* 1:1 talking points */
+  talkingPoints: (personId: ID) =>
+    get<TalkingPointList>(`/api/people/${enc(personId)}/talking-points`),
+  addTalkingPoint: (personId: ID, req: AddTalkingPointRequest) =>
+    post<TalkingPoint>(`/api/people/${enc(personId)}/talking-points`, req),
+  updateTalkingPoint: (id: ID, req: UpdateTalkingPointRequest) =>
+    patch<TalkingPoint>(`/api/talking-points/${enc(id)}`, req),
+  deleteTalkingPoint: (id: ID) => del(`/api/talking-points/${enc(id)}`),
+  reorderTalkingPoints: (personId: ID, ids: ID[]) =>
+    post<TalkingPointList>(
+      `/api/people/${enc(personId)}/talking-points/reorder`,
+      { ids },
+    ),
+
   /* templates */
   templates: () => get<TemplateSummary[]>("/api/templates"),
   createTemplate: (req: CreateTemplateRequest) =>
@@ -365,6 +390,20 @@ export const api = {
   deleteForever: (id: ID) =>
     request<EmptyTrashResponse>("DELETE", `/api/trash/${enc(id)}`),
   emptyTrash: () => request<EmptyTrashResponse>("DELETE", "/api/trash"),
+  /* checklists */
+  checklists: () => get<Checklist[]>("/api/checklists"),
+  checklist: (id: ID) => get<Checklist>(`/api/checklists/${enc(id)}`),
+  createChecklist: (req: CreateChecklistRequest) =>
+    post<Checklist>("/api/checklists", req),
+  updateChecklist: (id: ID, req: UpdateChecklistRequest) =>
+    patch<Checklist>(`/api/checklists/${enc(id)}`, req),
+  deleteChecklist: (id: ID) => del(`/api/checklists/${enc(id)}`),
+  applyChecklist: (id: ID, taskId: ID) =>
+    post<ApplyChecklistResponse>(`/api/checklists/${enc(id)}/apply`, {
+      taskId,
+    }),
+  saveAsChecklist: (taskId: ID, req: SaveChecklistRequest) =>
+    post<Checklist>(`/api/tasks/${enc(taskId)}/save-as-checklist`, req),
 
   /* history and notifications */
   achievements: () => get<AchievementList>("/api/achievements"),

@@ -218,6 +218,26 @@ export function DueBadge({
   );
 }
 
+/**
+ * Where the due date goes for a task parked in Someday: it keeps its date
+ * (in the tooltip) but is not due.
+ */
+export function SomedayBadge({ date }: { date?: IsoDate | null }) {
+  return (
+    <span
+      className="due due-someday"
+      title={
+        date
+          ? `In Someday (was due ${date}): not due until scheduled`
+          : "In Someday: not due until scheduled"
+      }
+    >
+      <Icon name="cloud" size={12} />
+      Someday
+    </span>
+  );
+}
+
 /** A stable tint per person, from the categorical palette. */
 export function personColor(id: string): string {
   let h = 0;

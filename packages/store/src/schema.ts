@@ -299,6 +299,49 @@ CREATE INDEX idx_focus_sessions_task ON focus_sessions(task_id);
 CREATE UNIQUE INDEX idx_focus_sessions_active ON focus_sessions((ended_at IS NULL)) WHERE ended_at IS NULL;
 `;
 
+/**
+ * Checklists: reusable lists of subtasks (Checklist). Items are a JSON list
+ * of { title, notes? }.
+ */
+const V_CHECKLISTS = `
+CREATE TABLE checklists (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  items_json  TEXT NOT NULL DEFAULT '[]',
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+`;
+
+/**
+ * 1:1 talking points (TalkingPoint): what to raise with a person, optionally
+ * linked to a task. They go with their person; a deleted task only unlinks.
+ */
+const V_TALKING_POINTS = `
+CREATE TABLE talking_points (
+  id          TEXT PRIMARY KEY,
+  person_id   TEXT NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+  text        TEXT NOT NULL,
+  task_id     TEXT REFERENCES tasks(id) ON DELETE SET NULL,
+  done        INTEGER NOT NULL DEFAULT 0,
+  done_at     TEXT,
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+CREATE INDEX idx_talking_points_person ON talking_points(person_id, done, sort_order);
+CREATE INDEX idx_talking_points_task ON talking_points(task_id);
+`;
+
+/**
+ * Someday / Maybe (Task.someday): a parked task keeps its due date but is
+ * left out of what is due. 0/1.
+ */
+const V_SOMEDAY = `
+ALTER TABLE tasks ADD COLUMN someday INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX idx_tasks_someday ON tasks(someday) WHERE someday = 1;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -312,6 +355,9 @@ export const MIGRATIONS: Migration[] = [
   { version: 10, name: "task star", up: V_STARRED },
   { version: 11, name: "jira done suggestion", up: V_JIRA_DONE },
   { version: 12, name: "focus sessions", up: V_FOCUS },
+  { version: 13, name: "checklists", up: V_CHECKLISTS },
+  { version: 14, name: "talking points", up: V_TALKING_POINTS },
+  { version: 15, name: "someday", up: V_SOMEDAY },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

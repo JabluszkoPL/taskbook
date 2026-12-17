@@ -5,6 +5,7 @@
  */
 import type {
   AttachmentData,
+  ChecklistItem,
   ClockTime,
   ID,
   ImportPlan,
@@ -110,6 +111,11 @@ export interface CreateTaskRequest {
    */
   waitingOn?: ID | null;
   /**
+   * Park it in Someday (see Task.someday); it keeps its due date. A subtask
+   * of a parked task is parked unless this says false.
+   */
+  someday?: boolean;
+  /**
    * Absent or null = today (a closed task: the day it was completed).
    * Every task has a due date.
    */
@@ -142,7 +148,13 @@ export interface UpdateTaskRequest {
   projectId?: ID;
   stageId?: ID | null;
   parentId?: ID | null;
-  /** A date can be moved, never removed. */
+  /**
+   * true parks it in Someday (with its open subtasks); false brings it back
+   * (with its parked subtasks, none due before it). Changing dueDate brings
+   * it back too, unless this is true.
+   */
+  someday?: boolean;
+  /** A date can be moved, never removed; moving it leaves Someday. */
   dueDate?: IsoDate;
   dueTime?: ClockTime | null;
   reminderAt?: LocalDateTime | null;
@@ -266,6 +278,10 @@ export type BulkRequest =
   | { ids: ID[]; action: "status"; status: TaskStatus }
   /** Star or unstar them all; the response lists the ones that changed. */
   | { ids: ID[]; action: "star"; starred: boolean }
+  /** Park in Someday. */
+  | { ids: ID[]; action: "someday" }
+  /** Bring back from Someday (or just re-date) to `dueDate`. */
+  | { ids: ID[]; action: "schedule"; dueDate: IsoDate }
   | { ids: ID[]; action: "delete" };
 
 export interface BulkResponse {
@@ -310,6 +326,8 @@ export interface TaskListQuery {
   starred?: "true" | "false";
   /** Only tasks whose Jira links all read done (`true`), or the others. */
   jiraDone?: "true" | "false";
+  /** `true` = only tasks parked in Someday, `false` = only others. */
+  someday?: "true" | "false";
   sort?: TaskSort;
   limit?: string;
 }
@@ -379,6 +397,65 @@ export interface SaveTemplateRequest {
   stageId?: ID | null;
   /** Include done tasks. Default true. Cancelled tasks are never included. */
   includeDone?: boolean;
+}
+
+/* ------------------------------- checklists ------------------------------- */
+
+export interface CreateChecklistRequest {
+  name: string;
+  /** Default: none. Titles may not be empty; empty notes are dropped. */
+  items?: ChecklistItem[];
+}
+
+export type UpdateChecklistRequest = Partial<CreateChecklistRequest>;
+
+/** POST /api/checklists/:id/apply */
+export interface ApplyChecklistRequest {
+  /** A top-level task: the items become its subtasks. */
+  taskId: ID;
+}
+
+export interface ApplyChecklistResponse {
+  taskId: ID;
+  /** Subtasks created, in checklist order. */
+  taskIds: ID[];
+  /**
+   * Item titles left out: already a subtask of the task (ignoring case and
+   * spacing), or repeated in the list.
+   */
+  skipped: string[];
+}
+
+/** POST /api/tasks/:id/save-as-checklist */
+export interface SaveChecklistRequest {
+  name: string;
+  /** Include done subtasks. Default true. Cancelled ones never are. */
+  includeDone?: boolean;
+}
+
+/* ---------------------------- 1:1 talking points --------------------------- */
+
+/** POST /api/people/:id/talking-points */
+export interface AddTalkingPointRequest {
+  /** Required unless taskId is given (then the task's title is the default). */
+  text?: string;
+  /** Link the point to a task. */
+  taskId?: ID;
+}
+
+/** PATCH /api/talking-points/:id */
+export interface UpdateTalkingPointRequest {
+  text?: string;
+  /** Check (discussed) or uncheck; unchecking puts it last of the open ones. */
+  done?: boolean;
+  /** Link to a task, or null to unlink. */
+  taskId?: ID | null;
+}
+
+/** POST /api/people/:id/talking-points/reorder */
+export interface ReorderTalkingPointsRequest {
+  /** Every open point of the person, in the new order. */
+  ids: ID[];
 }
 
 /* --------------------------------- history -------------------------------- */

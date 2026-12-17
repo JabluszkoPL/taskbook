@@ -6,6 +6,7 @@ import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { useFocus } from "../../lib/focus";
 import { dueText } from "../../lib/format";
+import { requestApplyChecklist } from "../../lib/checklists";
 import { useTaskPanel } from "../../lib/panel";
 import { toggleSidebar } from "../../lib/sidebar";
 import { Icon, type IconName } from "../ui/Icon";
@@ -35,11 +36,13 @@ interface CommandPaletteProps {
 const VIEWS: { label: string; to: string; icon: IconName }[] = [
   { label: "Today", to: "/", icon: "sun" },
   { label: "Upcoming", to: "/upcoming", icon: "calendar" },
+  { label: "Someday", to: "/someday", icon: "cloud" },
   { label: "All tasks", to: "/tasks", icon: "list" },
   { label: "Projects", to: "/projects", icon: "folder" },
   { label: "Timeline", to: "/timeline", icon: "timeline" },
   { label: "People", to: "/people", icon: "users" },
   { label: "Templates", to: "/templates", icon: "template" },
+  { label: "Checklists", to: "/templates/checklists", icon: "list" },
   { label: "History", to: "/history", icon: "history" },
   { label: "Trash", to: "/trash", icon: "trash" },
   { label: "Achievements", to: "/achievements", icon: "trophy" },
@@ -217,6 +220,14 @@ export function CommandPalette({
         },
       );
     }
+    if (currentTaskId)
+      actions.unshift({
+        id: "a-checklist",
+        group: "Actions",
+        label: "Apply checklist to task",
+        icon: "list",
+        run: () => requestApplyChecklist(currentTaskId),
+      });
     const views: PaletteItem[] = VIEWS.map((v) => ({
       id: `v-${v.to}`,
       group: "Go to",

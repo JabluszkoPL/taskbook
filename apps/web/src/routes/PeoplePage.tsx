@@ -7,6 +7,7 @@ import { useAppData } from "../lib/appData";
 import { plural } from "../lib/format";
 import { useTaskActions } from "../lib/taskActions";
 import { useQuery } from "../lib/useQuery";
+import { OneOnOne } from "../components/people/OneOnOne";
 import { personColor } from "../components/tasks/bits";
 import { TaskList } from "../components/tasks/TaskList";
 import { Button } from "../components/ui/Button";
@@ -71,6 +72,9 @@ export function PeoplePage() {
                 <th scope="col" className="num">
                   Open tasks
                 </th>
+                <th scope="col" className="num">
+                  1:1 points
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -92,6 +96,13 @@ export function PeoplePage() {
                   </td>
                   <td className="muted">{p.email}</td>
                   <td className="num">{p.openTaskCount}</td>
+                  <td
+                    className={
+                      "num" + (p.openPointCount ? " points-count" : " muted")
+                    }
+                  >
+                    {p.openPointCount}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -174,7 +185,7 @@ export function PersonPage() {
   const { data, error } = useQuery<PersonDetail>(
     `person:${id}`,
     () => api.person(id),
-    ["people", "tasks"],
+    ["people", "tasks", "talkingPoints"],
   );
   if (!data)
     return (
@@ -233,7 +244,9 @@ function PersonView({ detail }: { detail: PersonDetail }) {
               const ok = await confirm({
                 title: `Delete ${person.name}?`,
                 message:
-                  "They are removed from every task. Mentions in text stay as text.",
+                  person.openPointCount > 0
+                    ? `They are removed from every task, and their 1:1 talking points (${person.openPointCount} open) are deleted. Mentions in text stay as text.`
+                    : "They are removed from every task, and their 1:1 talking points are deleted. Mentions in text stay as text.",
                 confirmLabel: "Delete",
                 danger: true,
               });
@@ -251,6 +264,7 @@ function PersonView({ detail }: { detail: PersonDetail }) {
           </Button>
         }
       />
+      <OneOnOne person={person} detail={detail} />
       <div className="grid-2 person-layout">
         <div className="stack">
           <Panel title="Waiting on them">

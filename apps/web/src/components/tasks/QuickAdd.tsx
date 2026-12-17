@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -18,6 +19,7 @@ import {
   splitLines,
   splitQuickAddLines,
   type ID,
+  type QuickAddResult,
 } from "@taskbook/core";
 import { api, errorMessage } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
@@ -63,6 +65,8 @@ interface QuickAddProps {
   onDraftChange?: (line: string) => void;
   className?: string;
   label?: string;
+  /** Park what is added in Someday (the Someday view). */
+  park?: boolean;
 }
 
 /**
@@ -70,8 +74,9 @@ interface QuickAddProps {
  * host uses): `@name` people, `#project`, `/stage`, dates like `tomorrow`,
  * `fri`, `+3d`, `15.12`, a time, a repeat (`every monday`, `co 2 tygodnie`,
  * shown in the words task rows use), a standalone `!` for the star and URLs
- * as attachments. The preview shows
- * what was understood before Enter saves it.
+ * as attachments; `someday` / `kiedyś` as the last word parks it in
+ * Someday. The preview shows what was understood before Enter saves it; a
+ * parked task shows "Someday" instead of the implied date.
  *
  * Several lines (a pasted list, or Shift+Enter) are a batch: one task per
  * non-empty line, list markers stripped and `[x]` read as done (core
@@ -105,6 +110,7 @@ export function QuickAdd({
   onDraftChange,
   className,
   label = "Quick add a task",
+  park = false,
 }: QuickAddProps) {
   const app = useAppData();
   const toast = useToast();
@@ -139,14 +145,24 @@ export function QuickAdd({
   // The list's stage only goes with the list's own project.
   const listStage = listProject === projectId ? stageId : null;
 
-  const parsed = useMemo(() => {
-    if (batch || empty) return null;
+  // What is sent and how it reads: with `park`, a line not already ending
+  // in "someday" gets it, so the preview and the host agree.
+  const parkedLine = useCallback(
+    (l: string, read: (l: string) => QuickAddResult) => {
+      const first = read(l);
+      if (!park || first.someday) return { parsed: first, sent: l };
+      const parked = `${l} someday`;
+      return { parsed: read(parked), sent: parked };
+    },
+    [park],
+  );
+  const { parsed, sent } = useMemo(() => {
+    if (batch || empty) return { parsed: null, sent: line };
     const ctx = app.quickAddContext(projectId);
-    return parseQuickAdd(
-      line,
-      subtask ? { ...ctx, projects: [], stages: [] } : ctx,
+    return parkedLine(line, (l) =>
+      parseQuickAdd(l, subtask ? { ...ctx, projects: [], stages: [] } : ctx),
     );
-  }, [batch, empty, line, app, projectId, subtask]);
+  }, [batch, empty, line, app, projectId, subtask, parkedLine]);
   const impliedProject =
     parsed && !subtask && !parsed.projectId && projectId
       ? app.project(projectId)
@@ -165,11 +181,16 @@ export function QuickAdd({
     const ctx = app.quickAddContext(listProject);
     const c = subtask ? { ...ctx, projects: [], stages: [] } : ctx;
     return splitQuickAddLines(line).map((l) => {
-      const parsed = parseQuickAdd(l.text, c);
+      const { parsed, sent } = parkedLine(l.text, (t) => parseQuickAdd(t, c));
       // A ticked line that repeats starts open (as the host creates it).
-      return { ...l, done: quickAddLineDone(l, parsed), parsed };
+      return {
+        ...l,
+        done: quickAddLineDone(l, parsed),
+        parsed,
+        parked: sent !== l.text,
+      };
     });
-  }, [batch, line, app, listProject, subtask]);
+  }, [batch, line, app, listProject, subtask, parkedLine]);
   const tooMany = rows !== null && rows.length > QUICK_ADD_MAX_LINES;
 
   // Duplicate warnings: open tasks like each line, and earlier batch rows.
@@ -266,7 +287,10 @@ export function QuickAdd({
     }
     const source = splitLines(line);
     const res = await api.quickAddBatch({
-      lines: rows.map((r) => source[r.index] ?? r.text),
+      lines: rows.map((r) => {
+        const l = source[r.index] ?? r.text;
+        return r.parked ? `${l} someday` : l;
+      }),
       projectId: listProject ?? undefined,
       stageId: listStage,
       parentId,
@@ -284,12 +308,14 @@ export function QuickAdd({
           dueTime: parsed.dueTime,
           recurrence: parsed.recurrence,
           starred: parsed.starred,
+          // Absent: a subtask of a parked task is parked with it.
+          ...(parsed.someday ? { someday: true } : {}),
           handles: parsed.people.map((p) => p.handle),
           attachments: parsed.attachments,
         })
       : (
           await api.quickAdd({
-            line,
+            line: sent,
             projectId: projectId ?? undefined,
             stageId,
             parentId,

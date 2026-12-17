@@ -12,6 +12,7 @@
  *  - The due date is the follow-up date: a nudge moves it on by
  *    {@link NUDGE_WORKING_DAYS} working days.
  */
+import { isSomeday } from "./someday";
 import { addDays, diffDays, isWeekend, warsawToday } from "./dates";
 import { postponeBase } from "./postpone";
 import type { ID, Instant, IsoDate, Task, TaskStatus } from "./types";
@@ -84,10 +85,16 @@ export function nudgeDate(due: IsoDate | null, today: IsoDate): IsoDate {
 
 /** A waiting task whose follow-up date is today or past: time to nudge. */
 export function canNudge(
-  task: Pick<Task, "status" | "dueDate">,
+  task: Pick<Task, "status" | "dueDate"> & { someday?: boolean },
   today: IsoDate,
 ): boolean {
-  return task.status === "waiting" && !!task.dueDate && task.dueDate <= today;
+  // A task parked in Someday is not due, so there is nothing to follow up.
+  return (
+    task.status === "waiting" &&
+    !isSomeday(task) &&
+    !!task.dueDate &&
+    task.dueDate <= today
+  );
 }
 
 export interface WaitingGroup<T> {

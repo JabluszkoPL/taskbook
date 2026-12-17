@@ -35,13 +35,15 @@ import {
   DueBadge,
   PeopleAvatars,
   RepeatChip,
+  SomedayBadge,
   StarButton,
   StatusBadge,
   STATUS_ICON,
   TaskCheck,
   WaitingChip,
 } from "./bits";
-import { PostponeMenu } from "./PostponeMenu";
+import { DatePickModal } from "./DatePickModal";
+import { PostponeMenu, ScheduleMenu } from "./PostponeMenu";
 
 export interface TaskRowProps {
   task: TaskView;
@@ -91,7 +93,10 @@ export function TaskRow({
   const copyText = useCopyText();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState(task.title);
+  const [scheduling, setScheduling] = useState(false);
   const closed = isClosed(task.status);
+  // Parked in Someday: not due, so no due date or postpone, but Schedule.
+  const parked = !closed && task.someday;
   const project = app.project(task.projectId);
   const stage = app.stage(task.stageId);
   const selected = selection.has(task.id);
@@ -183,6 +188,23 @@ export function TaskRow({
               onSelect: () => void focus.start(task.id),
             },
           ]),
+    ...(parked
+      ? [
+          {
+            label: "Schedule…",
+            icon: "calendar" as const,
+            onSelect: () => setScheduling(true),
+          },
+        ]
+      : !closed
+        ? [
+            {
+              label: "Move to Someday",
+              icon: "cloud" as const,
+              onSelect: () => void act.moveToSomeday(task.id),
+            },
+          ]
+        : []),
     ...STATUS_CHOICES.filter((s) => s !== task.status).map((s, i) => ({
       label: `Set ${STATUS_LABEL[s].toLowerCase()}`,
       icon: STATUS_ICON[s],
@@ -208,6 +230,7 @@ export function TaskRow({
         (app.settings.taskRows === "twoLine" ? " two-line" : "") +
         (task.recurrence ? " repeating" : "") +
         (task.starred ? " starred" : "") +
+        (parked ? " someday" : "") +
         (phase && phase !== "reopened" ? " lingering" : "") +
         (phase === "counting" ? " counting" : "") +
         (leaving ? " leaving" : "") +
@@ -345,7 +368,11 @@ export function TaskRow({
         {phase === "counting" && linger?.endsAt != null && (
           <LingerCountdown endsAt={linger.endsAt} />
         )}
-        <DueBadge date={task.dueDate} time={task.dueTime} closed={closed} />
+        {parked ? (
+          <SomedayBadge date={task.dueDate} />
+        ) : (
+          <DueBadge date={task.dueDate} time={task.dueTime} closed={closed} />
+        )}
         <PeopleAvatars ids={task.personIds} />
       </div>
       <div className="task-actions" onClick={(e) => e.stopPropagation()}>
@@ -367,8 +394,20 @@ export function TaskRow({
             Nudge
           </button>
         )}
-        {!closed && <PostponeMenu task={task} />}
+        {parked ? (
+          <ScheduleMenu task={task} />
+        ) : (
+          !closed && <PostponeMenu task={task} />
+        )}
         <Menu label={`More actions for "${task.title}"`} items={items} />
+        <DatePickModal
+          open={scheduling}
+          title="Schedule for"
+          initial={app.today}
+          confirmLabel="Schedule"
+          onClose={() => setScheduling(false)}
+          onPick={(date) => void act.schedule(task.id, date)}
+        />
       </div>
     </li>
   );

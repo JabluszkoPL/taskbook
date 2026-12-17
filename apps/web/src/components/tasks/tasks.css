@@ -91,6 +91,10 @@
 .token-star svg path {
   fill: currentColor;
 }
+.token-someday {
+  background: var(--hover-soft);
+  color: var(--text);
+}
 .token-implied {
   opacity: 0.75;
 }
@@ -542,6 +546,17 @@ body:has(.bulk-bar) [data-task-row] {
 .due-soon {
   color: var(--text);
 }
+/* A task parked in Someday: not due, so no date tone. */
+.due-someday {
+  color: var(--muted);
+  font-style: italic;
+}
+.someday-note {
+  align-self: center;
+  font-size: 12px;
+  padding-left: 8px;
+  margin-right: 4px;
+}
 .status-badge {
   font-size: 11px;
   font-weight: 600;
@@ -721,6 +736,14 @@ button.jira-status:hover {
 .att-remove:hover {
   background: var(--danger-bg);
   color: var(--danger);
+}
+/* "Add to 1:1 with <name>" on a person chip: an add, not a remove. */
+.att-remove.chip-talk {
+  margin-right: 2px;
+}
+.att-remove.chip-talk:hover {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
 }
 
 /* --- side panel ---

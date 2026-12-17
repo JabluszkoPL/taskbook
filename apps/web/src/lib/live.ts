@@ -18,6 +18,8 @@ export const ALL_ENTITIES: ChangeEntity[] = [
   "tasks",
   "people",
   "templates",
+  "checklists",
+  "talkingPoints",
   "history",
   "notifications",
   "settings",
@@ -55,7 +57,7 @@ export function onInvalidate(listener: InvalidateListener): () => void {
   return () => invalidateListeners.delete(listener);
 }
 
-/** Every live event from the host (hello, change, notification, open_task, settings). */
+/** Every live event from the host (hello, change, notification, open_task, open_view, settings). */
 export function onLiveEvent(listener: EventListener): () => void {
   eventListeners.add(listener);
   return () => eventListeners.delete(listener);
@@ -93,6 +95,7 @@ const EVENT_TYPES: LiveEvent["type"][] = [
   "change",
   "notification",
   "open_task",
+  "open_view",
   "settings",
 ];
 

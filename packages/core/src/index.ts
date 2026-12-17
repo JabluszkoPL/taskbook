@@ -1,8 +1,8 @@
 /**
  * @taskbook/core - the pure Taskbook domain. No React, no DOM, no Node
  * built-ins: types, Europe/Warsaw dates, the quick-add parser, mentions and
- * link detection, postpone and recurrence rules, templates, history diffing
- * and the Google Doc importer.
+ * link detection, postpone and recurrence rules, templates, checklists,
+ * 1:1 talking points, Someday, history diffing and the Google Doc importer.
  */
 export * from "./types";
 export * from "./dates";
@@ -23,11 +23,14 @@ export * from "./quickAdd";
 export * from "./quickAddLines";
 export * from "./quickAddLink";
 export * from "./templates";
+export * from "./checklists";
+export * from "./talkingPoints";
 export * from "./history";
 export * from "./importer";
 export * from "./agenda";
 export * from "./achievements";
 export * from "./waiting";
+export * from "./someday";
 export * from "./blockers";
 export * from "./timeline";
 export * from "./trash";

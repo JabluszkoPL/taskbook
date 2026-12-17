@@ -31,13 +31,16 @@ import {
   personSummary,
   projectSummary,
   similarSummary,
+  talkingPointSummary,
   taskRef,
   taskSummary,
 } from "./format";
 import {
+  findChecklist,
   findPerson,
   findProject,
   findStage,
+  findTalkingPoint,
   findTask,
   findTemplate,
   findTrashed,
@@ -110,6 +113,8 @@ export interface CreateTaskArgs {
   repeat?: Recurrence;
   /** A repeat rule in words ("every last friday"), instead of `repeat`. */
   repeat_text?: string;
+  /** Park it in Someday. */
+  someday?: boolean;
 }
 
 export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
@@ -165,6 +170,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         ...(args.time ? { dueTime: args.time } : {}),
         ...(args.reminder ? { reminderAt: args.reminder } : {}),
         ...(repeat ? { recurrence: repeat } : {}),
+        ...(args.someday !== undefined ? { someday: args.someday } : {}),
         ...(args.people?.length ? { handles: args.people } : {}),
         ...(args.links?.length
           ? { attachments: args.links.map((text) => ({ text })) }
@@ -188,6 +194,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         dueTime: args.time ?? null,
         reminderAt: args.reminder ?? null,
         recurrence: repeat ?? null,
+        ...(args.someday !== undefined ? { someday: args.someday } : {}),
         handles: args.people,
         attachments: (args.links ?? []).map((text) => ({ text })),
       },
@@ -304,6 +311,8 @@ export interface UpdateTaskArgs {
   repeat_text?: string;
   /** A person (id, @handle, name); null or "" clears it. */
   waiting_on?: string | null;
+  /** true parks it in Someday, false brings it back (see `due`). */
+  someday?: boolean;
   /** No "due": every task keeps a due date. */
   clear?: ("time" | "reminder" | "repeat" | "notes" | "draft" | "waiting_on")[];
 }
@@ -333,6 +342,7 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
     }
     patch.recurrence = ruleFor(spec, due);
   }
+  if (args.someday !== undefined) patch.someday = args.someday;
   if (args.waiting_on !== undefined)
     patch.waitingOn =
       args.waiting_on === null || !args.waiting_on.trim()
@@ -954,6 +964,92 @@ export function saveTemplateFromProject(
   );
   return {
     saved: { id: t.id, name: t.name, kind: t.kind, stages: t.stages.length },
+  };
+}
+
+export function createChecklist(
+  ctx: ToolContext,
+  args: {
+    name: string;
+    items?: { title: string; notes?: string }[];
+    from_task?: string;
+    in_project?: string;
+  },
+) {
+  if (!args.items === !args.from_task)
+    throw new ToolError(
+      "Give either items or from_task (save that task's subtasks), not both.",
+    );
+  const c = args.from_task
+    ? ctx.store.saveChecklistFromTask(
+        findTask(ctx.store, args.from_task, args.in_project).id,
+        { name: args.name },
+        ACTOR,
+      )
+    : ctx.store.createChecklist(
+        { name: args.name, items: args.items ?? [] },
+        ACTOR,
+      );
+  return { created: { id: c.id, name: c.name, items: c.items } };
+}
+
+export function applyChecklist(
+  ctx: ToolContext,
+  args: { checklist: string; task: string; in_project?: string },
+) {
+  const c = findChecklist(ctx.store, args.checklist);
+  const t = findTask(ctx.store, args.task, args.in_project);
+  const res = ctx.store.applyChecklist(c.id, t.id, ACTOR);
+  const l = lookup(ctx.store);
+  return {
+    task: taskRef(ctx.store.taskView(t.id)),
+    added: res.taskIds.map((id) => taskSummary(ctx.store.taskView(id), l)),
+    skipped: res.skipped,
+  };
+}
+
+export function addTalkingPoint(
+  ctx: ToolContext,
+  args: { person: string; text?: string; task?: string; in_project?: string },
+) {
+  if (!args.text?.trim() && !args.task)
+    throw new ToolError("Give the text, a task, or both.");
+  const person = findPerson(ctx.store, args.person);
+  const task = args.task
+    ? findTask(ctx.store, args.task, args.in_project)
+    : null;
+  const p = ctx.store.addTalkingPoint(
+    person.id,
+    {
+      ...(args.text?.trim() ? { text: args.text } : {}),
+      ...(task ? { taskId: task.id } : {}),
+    },
+    ACTOR,
+  );
+  const list = ctx.store.talkingPoints(person.id);
+  return {
+    added: talkingPointSummary(
+      list.open.find((x) => x.id === p.id) ?? { ...p, task: null },
+    ),
+    person: { id: person.id, name: person.name },
+    openPoints: list.open.length,
+  };
+}
+
+export function completeTalkingPoint(
+  ctx: ToolContext,
+  args: { point: string; person?: string; done?: boolean },
+) {
+  const point = findTalkingPoint(ctx.store, args.point, args.person);
+  const p = ctx.store.updateTalkingPoint(
+    point.id,
+    { done: args.done ?? true },
+    ACTOR,
+  );
+  const list = ctx.store.talkingPoints(p.personId);
+  return {
+    point: { id: p.id, text: p.text, done: p.done, discussedAt: p.doneAt },
+    openPoints: list.open.map(talkingPointSummary),
   };
 }
 

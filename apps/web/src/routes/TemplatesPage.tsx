@@ -30,6 +30,7 @@ import { Page, PageHeader } from "../components/ui/Page";
 import { Panel } from "../components/ui/Panel";
 import { Segmented } from "../components/ui/Segmented";
 import "../components/project/project.css";
+import { TemplatesTabs } from "./ChecklistsPage";
 
 /** Template cards: create a project from one, apply one, or edit. */
 export function TemplatesPage() {
@@ -52,6 +53,7 @@ export function TemplatesPage() {
           </Button>
         }
       />
+      <TemplatesTabs current="templates" />
       {app.templates.length === 0 ? (
         <EmptyState
           title="No templates"

@@ -18,6 +18,13 @@ import type {
   CreateStageRequest,
   CreateTaskRequest,
   CreateTemplateRequest,
+  CreateChecklistRequest,
+  UpdateChecklistRequest,
+  ApplyChecklistRequest,
+  SaveChecklistRequest,
+  AddTalkingPointRequest,
+  ReorderTalkingPointsRequest,
+  UpdateTalkingPointRequest,
   Health,
   ImportMarkdownRequest,
   McpInfo,
@@ -162,6 +169,8 @@ export function taskFilterFromQuery(q: URLSearchParams): {
   if (starred !== undefined) filter.starred = starred;
   const jiraDone = qBool(q, "jiraDone");
   if (jiraDone !== undefined) filter.jiraDone = jiraDone;
+  const someday = qBool(q, "someday");
+  if (someday !== undefined) filter.someday = someday;
   const sort = (qStr(q, "sort") ?? "due") as TaskSort;
   if (!TASK_SORTS.includes(sort))
     throw badRequest(`sort must be one of: ${TASK_SORTS.join(", ")}.`);
@@ -435,6 +444,30 @@ export function buildApi(deps: ApiDeps): Router {
     return undefined;
   });
 
+  /* ------------------------- 1:1 talking points ------------------------- */
+  r.get("/api/people/:id/talking-points", (c) =>
+    store.talkingPoints(c.params.id, qStr(c.query, "discussed") === "all"),
+  );
+  r.post("/api/people/:id/talking-points", (c) =>
+    created(
+      store.addTalkingPoint(c.params.id, body<AddTalkingPointRequest>(c)),
+    ),
+  );
+  r.post("/api/people/:id/talking-points/reorder", (c) => {
+    store.reorderTalkingPoints(
+      c.params.id,
+      body<ReorderTalkingPointsRequest>(c).ids,
+    );
+    return store.talkingPoints(c.params.id);
+  });
+  r.patch("/api/talking-points/:id", (c) =>
+    store.updateTalkingPoint(c.params.id, body<UpdateTalkingPointRequest>(c)),
+  );
+  r.delete("/api/talking-points/:id", (c) => {
+    store.deleteTalkingPoint(c.params.id);
+    return undefined;
+  });
+
   /* ------------------------------ templates ----------------------------- */
   r.get("/api/templates", () => store.listTemplates());
   r.post("/api/templates", (c) =>
@@ -457,6 +490,30 @@ export function buildApi(deps: ApiDeps): Router {
         c.params.id,
         body<CreateProjectFromTemplateRequest>(c),
       ),
+    ),
+  );
+
+  /* ------------------------------ checklists ---------------------------- */
+  r.get("/api/checklists", () => store.listChecklists());
+  r.post("/api/checklists", (c) =>
+    created(store.createChecklist(body<CreateChecklistRequest>(c))),
+  );
+  r.get("/api/checklists/:id", (c) => store.getChecklist(c.params.id));
+  r.patch("/api/checklists/:id", (c) =>
+    store.updateChecklist(c.params.id, body<UpdateChecklistRequest>(c)),
+  );
+  r.delete("/api/checklists/:id", (c) => {
+    store.deleteChecklist(c.params.id);
+    return undefined;
+  });
+  r.post("/api/checklists/:id/apply", (c) =>
+    created(
+      store.applyChecklist(c.params.id, body<ApplyChecklistRequest>(c).taskId),
+    ),
+  );
+  r.post("/api/tasks/:id/save-as-checklist", (c) =>
+    created(
+      store.saveChecklistFromTask(c.params.id, body<SaveChecklistRequest>(c)),
     ),
   );
 

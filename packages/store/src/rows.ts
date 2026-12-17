@@ -6,6 +6,7 @@ import type {
   Actor,
   Attachment,
   AttachmentKind,
+  Checklist,
   Comment,
   HistoryEntity,
   HistoryEvent,
@@ -19,6 +20,7 @@ import type {
   Stage,
   Task,
   TaskStatus,
+  TalkingPoint,
   Template,
   TemplateKind,
 } from "@taskbook/core";
@@ -119,6 +121,7 @@ export function taskFromRow(r: Row): Task {
     status: s(r.status) as TaskStatus,
     waitingOn: sn(r.waiting_on),
     waitingSince: sn(r.waiting_since),
+    someday: n(r.someday) === 1,
     // Never null once the store has opened (fillMissingDueDates); only the
     // backfill itself sees a row from before every task had a date.
     dueDate: sn(r.due_date) as string,
@@ -133,7 +136,7 @@ export function taskFromRow(r: Row): Task {
 }
 
 export const TASK_INSERT =
-  "INSERT INTO tasks (id, project_id, stage_id, parent_id, title, notes, draft, starred, status, waiting_on, waiting_since, due_date, due_time, reminder_at, recurrence, sort_order, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+  "INSERT INTO tasks (id, project_id, stage_id, parent_id, title, notes, draft, starred, status, waiting_on, waiting_since, someday, due_date, due_time, reminder_at, recurrence, sort_order, created_at, updated_at, completed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
 export function taskParams(t: Task): SqlValue[] {
   return [
@@ -151,6 +154,8 @@ export function taskParams(t: Task): SqlValue[] {
     // A backup from before "waiting on" has neither.
     t.waitingOn ?? null,
     t.waitingSince ?? null,
+    // A backup from before Someday has no flag.
+    t.someday === true ? 1 : 0,
     t.dueDate,
     t.dueTime,
     t.reminderAt,
@@ -163,7 +168,7 @@ export function taskParams(t: Task): SqlValue[] {
 }
 
 export const TASK_UPDATE =
-  "UPDATE tasks SET project_id = ?, stage_id = ?, parent_id = ?, title = ?, notes = ?, draft = ?, starred = ?, status = ?, waiting_on = ?, waiting_since = ?, due_date = ?, due_time = ?, reminder_at = ?, recurrence = ?, sort_order = ?, updated_at = ?, completed_at = ? WHERE id = ?";
+  "UPDATE tasks SET project_id = ?, stage_id = ?, parent_id = ?, title = ?, notes = ?, draft = ?, starred = ?, status = ?, waiting_on = ?, waiting_since = ?, someday = ?, due_date = ?, due_time = ?, reminder_at = ?, recurrence = ?, sort_order = ?, updated_at = ?, completed_at = ? WHERE id = ?";
 
 export function taskUpdateParams(t: Task): SqlValue[] {
   return [
@@ -177,6 +182,7 @@ export function taskUpdateParams(t: Task): SqlValue[] {
     t.status,
     t.waitingOn ?? null,
     t.waitingSince ?? null,
+    t.someday === true ? 1 : 0,
     t.dueDate,
     t.dueTime,
     t.reminderAt,
@@ -283,6 +289,54 @@ export function templateFromRow(r: Row): Template {
     createdAt: s(r.created_at),
     updatedAt: s(r.updated_at),
   };
+}
+
+export function checklistFromRow(r: Row): Checklist {
+  return {
+    id: s(r.id),
+    name: s(r.name),
+    items: json(r.items_json, []),
+    createdAt: s(r.created_at),
+    updatedAt: s(r.updated_at),
+  };
+}
+
+export function talkingPointFromRow(r: Row): TalkingPoint {
+  return {
+    id: s(r.id),
+    personId: s(r.person_id),
+    text: s(r.text),
+    taskId: sn(r.task_id),
+    done: n(r.done) === 1,
+    doneAt: sn(r.done_at),
+    sortOrder: n(r.sort_order),
+    createdAt: s(r.created_at),
+    updatedAt: s(r.updated_at),
+  };
+}
+
+export const TALKING_POINT_INSERT =
+  "INSERT INTO talking_points (id, person_id, text, task_id, done, done_at, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
+
+export function talkingPointParams(p: TalkingPoint): SqlValue[] {
+  return [
+    p.id,
+    p.personId,
+    p.text,
+    p.taskId,
+    p.done ? 1 : 0,
+    p.doneAt,
+    p.sortOrder,
+    p.createdAt,
+    p.updatedAt,
+  ];
+}
+
+export const CHECKLIST_INSERT =
+  "INSERT INTO checklists (id, name, items_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)";
+
+export function checklistParams(c: Checklist): SqlValue[] {
+  return [c.id, c.name, JSON.stringify(c.items), c.createdAt, c.updatedAt];
 }
 
 export function notificationFromRow(r: Row): Notification {

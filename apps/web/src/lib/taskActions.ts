@@ -2,7 +2,7 @@
  * Task actions shared by rows, cards, the panel, the bulk bar and keyboard
  * shortcuts: each calls the API and reports failure in a toast, so callers
  * stay one line. Changes the user may regret (complete, reopen, status,
- * delete, move, due date, postpone, star, bulk) go through `undoable`: a toast
+ * delete, move, due date, postpone, star, Someday, bulk) go through `undoable`: a toast
  * with Undo, and Cmd+Z (lib/undo.ts).
  */
 import { useMemo } from "react";
@@ -51,6 +51,13 @@ export function doneMessage(
   if (!task.recurrence || task.status !== "done") return undefined;
   const next = dueAfterCompletion(task.recurrence, task.dueDate, today);
   return `Done. Next one ${shortDate(next, today)}`;
+}
+
+/** What scheduling a task from Someday says. */
+export function scheduledMessage(dueDate: IsoDate, today: IsoDate): string {
+  return dueDate === today
+    ? "Scheduled for today"
+    : `Scheduled: ${shortDate(dueDate, today)}`;
 }
 
 /** What the page says when an AI assistant (over MCP) finished tasks. */
@@ -239,6 +246,35 @@ export function useTaskActions() {
           () => api.updateTask(id, { dueDate }),
           (t) => `Due ${shortDate(t.dueDate, today)}: ${t.title}`,
           () => ({ quiet: true }),
+        ),
+      /**
+       * Park a task in Someday: it keeps its date but leaves Today,
+       * Upcoming, the calendars and notifications (its open subtasks too).
+       * Undo (or Cmd+Z) brings it back.
+       */
+      moveToSomeday: (id: ID) =>
+        undoable(
+          () => api.updateTask(id, { someday: true }),
+          () => "Moved to Someday",
+        ),
+      /** Bring a parked task back, due `dueDate` (today by default). */
+      schedule: (id: ID, dueDate: IsoDate = today) =>
+        undoable(
+          () => api.updateTask(id, { dueDate, someday: false }),
+          () => scheduledMessage(dueDate, today),
+        ),
+      /** Park several tasks in Someday in one change (the bulk bar). */
+      moveManyToSomeday: (ids: ID[]) =>
+        undoable(
+          () => api.bulk({ ids, action: "someday" }),
+          () => `Moved ${ids.length} to Someday`,
+        ),
+      /** Schedule several tasks for `dueDate`, out of Someday (the bulk bar). */
+      scheduleMany: (ids: ID[], dueDate: IsoDate = today) =>
+        undoable(
+          () => api.bulk({ ids, action: "schedule", dueDate }),
+          () =>
+            `${ids.length} ${scheduledMessage(dueDate, today).toLowerCase()}`,
         ),
       /**
        * Move to another project or stage (undoable), or to `index` among

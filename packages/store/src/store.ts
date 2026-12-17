@@ -9,12 +9,15 @@
 import type {
   AchievementList,
   AddPeopleRequest,
+  AddTalkingPointRequest,
+  ApplyChecklistResponse,
   ApplyTemplateRequest,
   ApplyTemplateResponse,
   AttachmentInput,
   Bootstrap,
   BulkRequest,
   ChangeEvent,
+  CreateChecklistRequest,
   CreatePersonRequest,
   CreateProjectFromTemplateRequest,
   CreateProjectRequest,
@@ -33,7 +36,9 @@ import type {
   QuickAddBatchResponse,
   QuickAddRequest,
   QuickAddResponse,
+  SaveChecklistRequest,
   SaveTemplateRequest,
+  TalkingPointList,
   SearchResults,
   SettingsPatch,
   SimilarTask,
@@ -49,7 +54,9 @@ import type {
   UpdateProjectRequest,
   UpdateStageRequest,
   UpdateTaskRequest,
+  UpdateChecklistRequest,
   UpdateTemplateRequest,
+  UpdateTalkingPointRequest,
   AgendaView,
   BackupFile,
   FocusState,
@@ -90,6 +97,8 @@ import {
   type Task,
   type TaskFilter,
   type TaskSort,
+  type Checklist,
+  type TalkingPoint,
   type Template,
 } from "@taskbook/core";
 import {
@@ -191,6 +200,24 @@ import {
   seedExampleTemplate,
   updateTemplate,
 } from "./templates";
+import {
+  allChecklists,
+  applyChecklist,
+  createChecklist,
+  deleteChecklist,
+  requireChecklist,
+  saveChecklistFromTask,
+  seedExampleChecklist,
+  updateChecklist,
+} from "./checklists";
+import {
+  addTalkingPoint,
+  deleteTalkingPoint,
+  reorderTalkingPoints,
+  requireTalkingPoint,
+  talkingPointList,
+  updateTalkingPoint,
+} from "./talkingPoints";
 
 export interface StoreOptions {
   now?: () => Date;
@@ -231,6 +258,8 @@ function quickAddTask(
     recurrence:
       extra.recurrence !== undefined ? extra.recurrence : parsed.recurrence,
     starred: extra.starred !== undefined ? extra.starred : parsed.starred,
+    // "someday" in the line parks it; an explicit someday wins.
+    someday: extra.someday ?? (parsed.someday ? true : undefined),
     handles: [...parsed.people.map((p) => p.handle), ...(extra.handles ?? [])],
     attachments: [...parsed.attachments, ...(extra.attachments ?? [])],
   };
@@ -249,9 +278,9 @@ export class Store {
   readonly openedAt: number;
 
   /**
-   * Migrate, then seed the Inbox and (once) the example template, take a
-   * never-set Jira site from the Jira links (settings.ts), and date any task
-   * left without a due date by an older build.
+   * Migrate, then seed the Inbox and (once each) the example template and
+   * checklist, take a never-set Jira site from the Jira links (settings.ts),
+   * and date any task left without a due date by an older build.
    */
   constructor(db: SqliteDriver, options: StoreOptions = {}) {
     this.db = db;
@@ -361,6 +390,10 @@ export class Store {
       if (getMeta(this.db, "seeded_example_template") === null) {
         seedExampleTemplate(tx);
         setMeta(this.db, "seeded_example_template", tx.nowIso);
+      }
+      if (getMeta(this.db, "seeded_example_checklist") === null) {
+        seedExampleChecklist(tx);
+        setMeta(this.db, "seeded_example_checklist", tx.nowIso);
       }
     });
   }
@@ -588,6 +621,18 @@ export class Store {
     return reads.personDetail(this.db, id, this.today());
   }
 
+  /**
+   * A person's 1:1 talking points: open ones in order, and those checked in
+   * the last 30 days (every checked one with `allDiscussed`).
+   */
+  talkingPoints(personId: ID, allDiscussed = false): TalkingPointList {
+    return talkingPointList(this.db, personId, this.today(), allDiscussed);
+  }
+
+  getTalkingPoint(id: ID): TalkingPoint {
+    return requireTalkingPoint(this.db, id);
+  }
+
   listTemplates(): TemplateSummary[] {
     return reads.allTemplates(this.db).map(reads.templateSummary);
   }
@@ -598,6 +643,15 @@ export class Store {
 
   allTemplates(): Template[] {
     return reads.allTemplates(this.db);
+  }
+
+  /** Every checklist, by name. */
+  listChecklists(): Checklist[] {
+    return allChecklists(this.db);
+  }
+
+  getChecklist(id: ID): Checklist {
+    return requireChecklist(this.db, id);
   }
 
   history(filter: reads.HistoryFilter = {}): HistoryPage {
@@ -625,11 +679,21 @@ export class Store {
     return exportBackup(this.db, appVersion, this.clock().toISOString());
   }
 
-  /** Raw tasks, for the notification scheduler. */
+  /**
+   * Raw open tasks, for the notification scheduler: tasks parked in Someday
+   * are left out (they never notify).
+   */
   openTasks(): Task[] {
     return reads
       .allTasks(this.db)
-      .filter((t) => t.status !== "done" && t.status !== "cancelled");
+      .filter(
+        (t) => t.status !== "done" && t.status !== "cancelled" && !t.someday,
+      );
+  }
+
+  /** How many open tasks are parked in Someday (the monthly review). */
+  somedayCount(): number {
+    return reads.somedayCount(this.db);
   }
 
   /**
@@ -888,6 +952,7 @@ export class Store {
           dueDate: item.dueDate,
           dueTime: item.dueTime,
           repeats: item.repeats,
+          someday: item.someday,
           reason,
         }),
       ),
@@ -1105,6 +1170,37 @@ export class Store {
     this.mutate(actor, (tx) => deletePerson(tx, id));
   }
 
+  /* -------------------------- 1:1 talking points ------------------------- */
+
+  addTalkingPoint(
+    personId: ID,
+    req: AddTalkingPointRequest,
+    actor: Actor = "user",
+  ): TalkingPoint {
+    return this.mutate(actor, (tx) => addTalkingPoint(tx, personId, req));
+  }
+
+  updateTalkingPoint(
+    id: ID,
+    patch: UpdateTalkingPointRequest,
+    actor: Actor = "user",
+  ): TalkingPoint {
+    return this.mutate(actor, (tx) => updateTalkingPoint(tx, id, patch));
+  }
+
+  deleteTalkingPoint(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => deleteTalkingPoint(tx, id));
+  }
+
+  /** Put a person's open points in this order (every open id, once). */
+  reorderTalkingPoints(
+    personId: ID,
+    ids: ID[],
+    actor: Actor = "user",
+  ): TalkingPoint[] {
+    return this.mutate(actor, (tx) => reorderTalkingPoints(tx, personId, ids));
+  }
+
   /* ------------------------------ templates ----------------------------- */
 
   createTemplate(req: CreateTemplateRequest, actor: Actor = "user"): Template {
@@ -1149,6 +1245,44 @@ export class Store {
     return this.mutate(actor, (tx) =>
       saveTemplateFromProject(tx, projectId, req),
     );
+  }
+
+  /* ------------------------------ checklists ---------------------------- */
+
+  createChecklist(
+    req: CreateChecklistRequest,
+    actor: Actor = "user",
+  ): Checklist {
+    return this.mutate(actor, (tx) => createChecklist(tx, req));
+  }
+
+  updateChecklist(
+    id: ID,
+    patch: UpdateChecklistRequest,
+    actor: Actor = "user",
+  ): Checklist {
+    return this.mutate(actor, (tx) => updateChecklist(tx, id, patch));
+  }
+
+  deleteChecklist(id: ID, actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => deleteChecklist(tx, id));
+  }
+
+  /** Add a checklist's items as subtasks of a top-level task. */
+  applyChecklist(
+    checklistId: ID,
+    taskId: ID,
+    actor: Actor = "user",
+  ): ApplyChecklistResponse {
+    return this.mutate(actor, (tx) => applyChecklist(tx, checklistId, taskId));
+  }
+
+  saveChecklistFromTask(
+    taskId: ID,
+    req: SaveChecklistRequest,
+    actor: Actor = "user",
+  ): Checklist {
+    return this.mutate(actor, (tx) => saveChecklistFromTask(tx, taskId, req));
   }
 
   /* --------------------------- import, backup --------------------------- */

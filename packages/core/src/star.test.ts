@@ -26,6 +26,7 @@ const base: Task = {
   status: "todo",
   waitingOn: null,
   waitingSince: null,
+  someday: false,
   dueDate: TODAY,
   dueTime: null,
   reminderAt: null,

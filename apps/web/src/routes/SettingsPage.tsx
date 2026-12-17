@@ -382,7 +382,14 @@ function NotificationsSection() {
     void act.run(api.patchSettings({ notifications: p }));
 
   const sw = (
-    key: "due" | "reminder" | "digest" | "quietWeekends" | "jiraDone",
+    key:
+      | "due"
+      | "reminder"
+      | "digest"
+      | "quietWeekends"
+      | "jiraDone"
+      | "somedayReview"
+      | "focusEnd",
     label: string,
     hint: string,
   ) => (
@@ -420,7 +427,8 @@ function NotificationsSection() {
             id={`${id}-time`}
             type="time"
             value={n.digestTime}
-            disabled={!n.digest}
+            // The Someday review goes out at the digest time too.
+            disabled={!n.digest && !n.somedayReview}
             validate={(v) => (v ? null : "The digest needs a time.")}
             onCommit={(digestTime) => patch({ digestTime })}
           />
@@ -434,6 +442,16 @@ function NotificationsSection() {
           "jiraDone",
           "Jira done",
           "When every Jira ticket of an open task turns done: complete it? The task still shows a Complete button when this is off.",
+        )}
+        {sw(
+          "somedayReview",
+          "Someday review",
+          "On the first Monday of each month at the digest time: how many tasks wait in Someday (nothing when it is empty).",
+        )}
+        {sw(
+          "focusEnd",
+          "Focus done",
+          'When a focus session\'s time is up: "Focus done: <title>". The window still asks what next when this is off.',
         )}
       </SettingsGroup>
       {!hostBridge() && (

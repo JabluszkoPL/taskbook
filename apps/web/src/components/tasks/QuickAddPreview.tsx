@@ -21,6 +21,7 @@ const TOKEN_ICON: Record<QuickAddTokenKind, IconName> = {
   person: "user",
   attachment: "paperclip",
   star: "star",
+  someday: "cloud",
 };
 
 /**
@@ -51,21 +52,24 @@ export function QuickTokens({
           {impliedStage.name}
         </span>
       )}
-      {parsed.tokens.map((t, i) => (
-        <span
-          key={`${t.kind}-${i}`}
-          // An empty text is implied: no date typed means today.
-          className={`token token-${t.kind}${t.text ? "" : " token-implied"}`}
-          title={t.text ? `${t.text} → ${t.label}` : t.label}
-        >
-          <Icon name={TOKEN_ICON[t.kind]} size={12} />
-          {t.kind === "date"
-            ? `${dueLabel(t.label, app.today)} (${t.label})`
-            : t.kind === "attachment"
-              ? (ATTACHMENT_KIND_LABEL[t.label as AttachmentKind] ?? t.label)
-              : t.label}
-        </span>
-      ))}
+      {parsed.tokens
+        // A parked task's date does not matter until it is scheduled.
+        .filter((t) => !(parsed.someday && t.kind === "date" && !t.text))
+        .map((t, i) => (
+          <span
+            key={`${t.kind}-${i}`}
+            // An empty text is implied: no date typed means today.
+            className={`token token-${t.kind}${t.text ? "" : " token-implied"}`}
+            title={t.text ? `${t.text} → ${t.label}` : t.label}
+          >
+            <Icon name={TOKEN_ICON[t.kind]} size={12} />
+            {t.kind === "date"
+              ? `${dueLabel(t.label, app.today)} (${t.label})`
+              : t.kind === "attachment"
+                ? (ATTACHMENT_KIND_LABEL[t.label as AttachmentKind] ?? t.label)
+                : t.label}
+          </span>
+        ))}
     </>
   );
 }
@@ -172,7 +176,7 @@ export function SimilarNotice({
               {" - "}
               {project ? projectLabel(project) : "Unknown project"}
               {" - "}
-              {dueText(t.dueDate, t.dueTime, app.today)}
+              {t.someday ? "Someday" : dueText(t.dueDate, t.dueTime, app.today)}
               {t.repeats && " (repeats)"}
             </button>
           </li>

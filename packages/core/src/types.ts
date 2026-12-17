@@ -146,6 +146,13 @@ export interface Task {
   waitingOn: ID | null;
   /** When the task last entered `waiting`; null while it is not waiting. */
   waitingSince: Instant | null;
+  /**
+   * Parked in Someday / Maybe: kept with its due date, but left out of
+   * everything about what is due (agenda, overdue, notifications, digests,
+   * project counts and next deadline, stage spans). Any due date change,
+   * or "Schedule", brings it back (see someday.ts).
+   */
+  someday: boolean;
   /** Every task has one: today unless given (see SPEC "Task"). */
   dueDate: IsoDate;
   /** Absent = 09:00 for reminders. */
@@ -193,6 +200,23 @@ export interface Person {
   slackHandle: string;
   email: string;
   note: string;
+  createdAt: Instant;
+  updatedAt: Instant;
+}
+
+/**
+ * Something to raise at the next 1:1 with a person ("Talk about"). Open
+ * points are ordered by `sortOrder`; a checked one is "discussed" from
+ * `doneAt`. `taskId` links the point to a task (cleared when it is deleted).
+ */
+export interface TalkingPoint {
+  id: ID;
+  personId: ID;
+  text: string;
+  taskId: ID | null;
+  done: boolean;
+  doneAt: Instant | null;
+  sortOrder: number;
   createdAt: Instant;
   updatedAt: Instant;
 }
@@ -271,6 +295,8 @@ export type HistoryKind =
   | "draft_changed"
   | "status_changed"
   | "waiting_on_changed"
+  | "moved_to_someday"
+  | "task_scheduled"
   | "task_completed"
   | "task_reopened"
   | "task_starred"
@@ -299,6 +325,16 @@ export type HistoryKind =
   | "template_saved"
   | "template_changed"
   | "template_deleted"
+  | "checklist_saved"
+  | "checklist_changed"
+  | "checklist_deleted"
+  | "checklist_applied"
+  | "talking_point_added"
+  | "talking_point_changed"
+  | "talking_point_discussed"
+  | "talking_point_reopened"
+  | "talking_point_deleted"
+  | "talking_points_reordered"
   | "project_created"
   | "project_changed"
   | "project_deleted"
@@ -313,7 +349,7 @@ export type HistoryKind =
   | "task_focused";
 
 export type HistoryEntity =
-  "task" | "project" | "stage" | "person" | "template" | "system";
+  "task" | "project" | "stage" | "person" | "template" | "checklist" | "system";
 
 /**
  * One append-only log line. `summary` is a human sentence ("Due date changed
@@ -386,6 +422,27 @@ export interface Template {
   updatedAt: Instant;
 }
 
+/* ------------------------------- checklists ------------------------------- */
+
+/** One line of a checklist: becomes a subtask when the checklist is applied. */
+export interface ChecklistItem {
+  title: string;
+  /** Absent or "" = none. */
+  notes?: string;
+}
+
+/**
+ * A reusable list of subtasks (a "snippet"): applying it to a task adds its
+ * items as that task's subtasks, skipping titles the task already has.
+ */
+export interface Checklist {
+  id: ID;
+  name: string;
+  items: ChecklistItem[];
+  createdAt: Instant;
+  updatedAt: Instant;
+}
+
 /* ------------------------------ notifications ----------------------------- */
 
 /**
@@ -398,7 +455,9 @@ export type NotificationKind =
   | "overdue_digest"
   | "daily_digest"
   | "jira_done"
-  | "focus_end";
+  | "focus_end"
+  /** Monthly: "N tasks in Someday - worth a look?" (no task; opens Someday). */
+  | "someday_review";
 
 export interface Notification {
   id: ID;
@@ -426,6 +485,13 @@ export interface NotificationSettings {
   quietWeekends: boolean;
   /** "ABC-1 is Done - complete <task>?" when a task's Jira is all done. */
   jiraDone: boolean;
+  /**
+   * On the first Monday of each month at the digest time, a nudge to look
+   * through Someday (only when it holds something).
+   */
+  somedayReview: boolean;
+  /** "Focus done: <task>" when a focus session's time is up. */
+  focusEnd: boolean;
 }
 
 export interface McpSettings {
@@ -544,6 +610,8 @@ export const DEFAULT_SETTINGS: Settings = {
     digestTime: "09:00",
     quietWeekends: true,
     jiraDone: true,
+    somedayReview: true,
+    focusEnd: true,
   },
   openAtLogin: false,
   mcp: { enabled: true, allowWrites: true },

@@ -25,6 +25,7 @@ import type {
   StageReadiness,
   StageSpan,
   Task,
+  TalkingPoint,
   TaskRef,
   TemplateKind,
 } from "@taskbook/core";
@@ -40,6 +41,8 @@ export interface SimilarTask extends TaskRef {
   dueTime: ClockTime | null;
   /** An open occurrence of a repeating series. */
   repeats: boolean;
+  /** Parked in Someday (still a match: the same work, set aside). */
+  someday: boolean;
   /** Why: a shared Jira key, a shared link, or a similar title. */
   reason: SimilarReason;
 }
@@ -103,10 +106,14 @@ export interface TaskDetail {
 export interface ProjectCounts {
   /** Every task, subtasks included. */
   total: number;
-  /** todo + doing + waiting. */
+  /** todo + doing + waiting, parked ones included. */
   open: number;
+  /** Open, not parked in Someday, due before today. */
   overdue: number;
+  /** Open, not parked in Someday, due today. */
   dueToday: number;
+  /** Open tasks parked in Someday. */
+  someday: number;
   done: number;
 }
 
@@ -124,7 +131,7 @@ export interface ProjectView extends Project {
   /** Attachments on the project itself (Confluence, Jira epic, Slack...). */
   links: Attachment[];
   counts: ProjectCounts;
-  /** The earliest open dated task, or null. */
+  /** The earliest open task due today or later (not in Someday), or null. */
   nextDue: NextDue | null;
   /**
    * The stage running today (its span, own dates or derived from its
@@ -146,6 +153,25 @@ export interface ProjectView extends Project {
 
 export interface PersonView extends Person {
   openTaskCount: number;
+  /** Open 1:1 talking points ("Talk about"). */
+  openPointCount: number;
+}
+
+/** A 1:1 talking point with the task it links to (when it still exists). */
+export interface TalkingPointView extends TalkingPoint {
+  task: TaskRef | null;
+}
+
+/** GET /api/people/:id/talking-points */
+export interface TalkingPointList {
+  personId: ID;
+  /** Open points, in the order they will be raised. */
+  open: TalkingPointView[];
+  /**
+   * Checked points, newest first: by default those checked within the last
+   * 30 days (Warsaw dates); every one with `?discussed=all`.
+   */
+  discussed: TalkingPointView[];
 }
 
 export interface PersonDetail {

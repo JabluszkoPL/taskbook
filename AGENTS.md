@@ -66,7 +66,8 @@ apps/desktop        Electron: startHost in the main process, window, menu-bar
   (api.ts) or a host SSE `change` (`lib/live.ts`). `lib/appData.tsx` holds
   bootstrap data (projects, people, templates, settings, today).
 - The task panel is `?task=<id>` in the URL (`lib/panel.ts`); SSE
-  `open_task` sets it. `/mini` (routes/MiniPage.tsx) is the menu-bar
+  `open_task` sets it, and SSE `open_view` (a path such as `/someday`)
+  navigates to a view. `/mini` (routes/MiniPage.tsx) is the menu-bar
   popover's page, outside AppShell: it opens tasks in the main window via
   `POST /api/tasks/:id/open`. Desktop hooks live in `lib/hostBridge.ts`
   (`window.taskbook`, the `taskbook:quick-add` / `taskbook:search` /

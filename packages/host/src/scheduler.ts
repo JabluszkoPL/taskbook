@@ -11,6 +11,11 @@
  *    of an open task done (store jiraDone.ts); the tick only delivers it,
  *    like anything stored and not yet delivered. The host also ticks as
  *    soon as such a change commits.
+ *  - `someday_review`: on the first Monday of each month at the digest time,
+ *    how many tasks wait in Someday (none: nothing is sent). One a month.
+ *
+ * Tasks parked in Someday never notify and are not counted in digests (the
+ * store's `openTasks` leaves them out).
  *
  * Each notification is a stored row with a unique dedupe key (kind, task,
  * fire time), inserted before it is delivered, so neither two ticks nor a
@@ -38,8 +43,11 @@
  */
 import {
   focusDurationText,
+  isSomedayReviewDay,
   isWeekend,
   localDateTimeToInstant,
+  notificationPath,
+  somedayReviewTitle,
   warsawParts,
   warsawToInstant,
   type Notification,
@@ -58,6 +66,8 @@ export interface SchedulerOptions {
   onFired?(n: Notification): void;
   /** Open a task in the window (a notification was clicked). */
   openTask?(taskId: string): void;
+  /** Open a view of the web app, like `/someday` (a notification was clicked). */
+  openView?(path: string): void;
   log?(line: string): void;
 }
 
@@ -161,6 +171,20 @@ export class NotificationScheduler {
         }
       }
     }
+
+    if (settings.somedayReview && isSomedayReviewDay(today)) {
+      const at = warsawToInstant(today, settings.digestTime);
+      const parked = inWindow(at) ? store.somedayCount() : 0;
+      if (parked > 0) {
+        out.push({
+          kind: "someday_review",
+          taskId: null,
+          title: somedayReviewTitle(parked),
+          body: "Schedule what is ready, delete what is not.",
+          fireAt: at.toISOString(),
+        });
+      }
+    }
     return out;
   }
 
@@ -188,7 +212,9 @@ export class NotificationScheduler {
   private finishFocus(): NewNotification | null {
     const { store } = this.options;
     const done = store.finishDueFocus();
-    if (!done || done.late) return null;
+    // Off in Settings: the session still ends (and the window still asks).
+    if (!done || done.late || !store.settings().notifications.focusEnd)
+      return null;
     const project = store
       .listProjects({ includeArchived: true })
       .find((p) => p.id === done.task.projectId);
@@ -260,11 +286,13 @@ export class NotificationScheduler {
   }
 
   private async deliver(n: Notification): Promise<void> {
-    const { store, notifier, onFired, openTask, log } = this.options;
+    const { store, notifier, onFired, openTask, openView, log } = this.options;
     try {
       await notifier.notify(n, {
         open: () => {
+          const path = notificationPath(n);
           if (n.taskId) openTask?.(n.taskId);
+          else if (path) openView?.(path);
         },
       });
     } catch (err) {

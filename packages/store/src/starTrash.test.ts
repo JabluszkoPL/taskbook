@@ -252,3 +252,115 @@ describe("focus sessions and the trash", () => {
     expect(() => store.startFocus(id)).toThrow();
   });
 });
+
+describe("Someday with the star, batches, readiness, health and the trash", () => {
+  it("parks and stars from one quick-add line, and per batch line", () => {
+    const one = store.quickAdd({ line: "Buy milk someday !" }).task!;
+    expect(one).toMatchObject({
+      title: "Buy milk",
+      someday: true,
+      starred: true,
+    });
+    const res = store.quickAddBatch({
+      lines: ["- Learn the piano someday", "- Call vendor ! tomorrow"],
+    });
+    expect(res.tasks!.map((t) => [t.title, t.someday, t.starred])).toEqual([
+      ["Learn the piano", true, false],
+      ["Call vendor", false, true],
+    ]);
+  });
+
+  it("leaves parked tasks out of readiness and health", () => {
+    const p = store.createProject({ name: "Alpha", stages: ["Pre"] });
+    const [pre] = p.stages;
+    store.updateStage(pre.id, { endDate: "2026-12-12" });
+    const late = store.createTask({
+      title: "late",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-10",
+    });
+    expect(store.getProject(p.id).health?.level).toBe("off_track");
+    store.updateTask(late.id, { someday: true });
+    const view = store.getProject(p.id);
+    expect(view.readiness[0]).toMatchObject({ open: 0, warnings: [] });
+    expect(view.health).toMatchObject({ level: "on_track", reasons: [] });
+  });
+
+  it("counts no trashed task in Someday", () => {
+    const a = store.createTask({ title: "Parked", someday: true });
+    store.createTask({ title: "Also parked", someday: true });
+    expect(store.somedayCount()).toBe(2);
+    store.deleteTask(a.id);
+    expect(store.somedayCount()).toBe(1);
+  });
+
+  it("names a parked task as a duplicate, marked so", () => {
+    const parked = store.createTask({
+      title: "Renew the domain",
+      someday: true,
+    });
+    const [item] = store.similarTasks({
+      items: [{ title: "Renew the domain" }],
+    }).items;
+    expect(item!.similar).toEqual([
+      expect.objectContaining({ id: parked.id, someday: true }),
+    ]);
+  });
+
+  it("undoes parking and scheduling, single and bulk", () => {
+    const a = store.createTask({ title: "a" }).id;
+    const b = store.createTask({ title: "b" }).id;
+    store.undo([token(() => store.updateTask(a, { someday: true }))]);
+    expect(store.taskView(a).someday).toBe(false);
+    const t = token(() => store.bulk({ ids: [a, b], action: "someday" }));
+    expect(store.taskView(b).someday).toBe(true);
+    store.undo([t]);
+    expect([store.taskView(a).someday, store.taskView(b).someday]).toEqual([
+      false,
+      false,
+    ]);
+    store.updateTask(a, { someday: true });
+    const due = store.taskView(a).dueDate;
+    store.undo([
+      token(() =>
+        store.bulk({ ids: [a], action: "schedule", dueDate: "2026-12-20" }),
+      ),
+    ]);
+    expect(store.taskView(a)).toMatchObject({ someday: true, dueDate: due });
+  });
+});
+
+describe("checklists, talking points and the trash", () => {
+  it("refuses to apply a checklist to a trashed task", () => {
+    const c = store.createChecklist({
+      name: "Release",
+      items: [{ title: "Tag" }],
+    });
+    const task = store.createTask({ title: "Ship" });
+    store.deleteTask(task.id);
+    expect(() => store.applyChecklist(c.id, task.id)).toThrow();
+  });
+
+  it("shows a point's trashed task as no link, and links it again on restore", () => {
+    const jess = store.createPerson({ name: "Jess" });
+    const task = store.createTask({ title: "Budget for Q1" });
+    store.addTalkingPoint(jess.id, { taskId: task.id });
+    store.deleteTask(task.id);
+    expect(store.talkingPoints(jess.id).open[0]).toMatchObject({
+      taskId: null,
+      task: null,
+    });
+    store.restoreTask(task.id);
+    expect(store.talkingPoints(jess.id).open[0]).toMatchObject({
+      taskId: task.id,
+      task: { id: task.id },
+    });
+    store.deleteTask(task.id);
+    store.deleteTaskForever(task.id);
+    expect(store.talkingPoints(jess.id).open[0]).toMatchObject({
+      text: "Budget for Q1",
+      taskId: null,
+    });
+  });
+});

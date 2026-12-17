@@ -534,3 +534,27 @@ describe("stars, health and the trash in snapshots", () => {
     });
   });
 });
+
+describe("Someday in snapshots", () => {
+  it("leaves parked tasks out of what is due, planned or triaged", () => {
+    const { alpha } = seed();
+    store.createTask({
+      title: "Parked late",
+      projectId: alpha.id,
+      dueDate: "2026-12-01",
+      someday: true,
+    });
+    store.createTask({ title: "Parked idea", someday: true });
+    const day = JSON.stringify(prompt("daily_brief").snap);
+    const week = JSON.stringify(prompt("plan_my_week").snap);
+    const status = JSON.stringify(
+      prompt("status_update", { project: "alpha" }).snap,
+    );
+    const inbox = JSON.stringify(prompt("triage_inbox").snap);
+    for (const snap of [day, week, status]) {
+      expect(snap).not.toContain("Parked late");
+    }
+    expect(inbox).not.toContain("Parked idea");
+    expect(inbox).toContain("Random idea");
+  });
+});

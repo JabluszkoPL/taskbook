@@ -100,6 +100,7 @@ import {
   planOpenTask,
   popoverBounds,
   POPOVER_WORKSPACES,
+  planOpenView,
   portHolderFromHealth,
   registerProtocolClient,
   relaunchOpenArgs,
@@ -377,6 +378,20 @@ function onOpenTask(taskId: string): void {
   }
 }
 
+/** Called by the host: a notification about a view (Someday) was clicked. */
+function onOpenView(path: string): void {
+  const plan = planOpenView(phase(), appBase || host?.url || "", path);
+  if (plan.kind === "event") {
+    // The page hears the host's open_view event.
+    showWindow();
+  } else if (plan.create) {
+    createWindow(plan.url);
+    if (process.platform === "darwin") app.focus({ steal: true });
+  } else {
+    void showWindow().loadURL(plan.url);
+  }
+}
+
 /**
  * Something for the page to do (quick add, the palette, a view): ask a page
  * that is up first, with a cancelable window event it handles by calling
@@ -539,7 +554,7 @@ const notifier: Notifier = {
       } catch (err) {
         log(`mark read failed: ${(err as Error).message}`);
       }
-      if (target.kind === "task") actions.open();
+      if (target.kind === "task" || target.kind === "view") actions.open();
       else showWindow();
     });
     note.on("close", forget);
@@ -1298,6 +1313,7 @@ async function startHostRetrying(): Promise<RunningHost> {
         version: VERSION,
         notifier,
         onOpenTask,
+        onOpenView,
         jiraFetch,
         log: (line) => console.log(`[host] ${line}`),
       });

@@ -172,15 +172,27 @@ export function deletePerson(tx: Tx, id: ID): void {
     });
   }
   tx.db.run("UPDATE tasks SET waiting_on = NULL WHERE waiting_on = ?", [id]);
+  // Their 1:1 talking points go with them (ON DELETE CASCADE).
+  const points = Number(
+    tx.db.get<{ n: number }>(
+      "SELECT COUNT(*) AS n FROM talking_points WHERE person_id = ?",
+      [id],
+    )?.n ?? 0,
+  );
   tx.db.run("DELETE FROM people WHERE id = ?", [id]);
   tx.record({
     kind: "person_deleted",
     entity: "person",
     entityId: id,
-    summary: `Person ${person.name} (@${person.handle}) deleted`,
+    summary:
+      `Person ${person.name} (@${person.handle}) deleted` +
+      (points
+        ? `, and their ${points} talking point${points === 1 ? "" : "s"}`
+        : ""),
     before: person,
   });
   tx.touch("people");
+  if (points) tx.touch("talkingPoints");
   tx.touch("tasks", {
     taskIds: [...tasks, ...waiting].map((t) => t.id),
   });

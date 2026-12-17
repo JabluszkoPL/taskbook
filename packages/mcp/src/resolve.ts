@@ -11,7 +11,9 @@ import {
   idStartsWith,
   normName,
   normalizeHandle,
+  type Checklist,
   type ID,
+  type TalkingPoint,
 } from "@taskbook/core";
 import type {
   ProjectView,
@@ -80,6 +82,10 @@ export function findTemplate(store: Store, ref: string): TemplateSummary {
   return pick(store.listTemplates(), ref, "template", (t) => t.name);
 }
 
+export function findChecklist(store: Store, ref: string): Checklist {
+  return pick(store.listChecklists(), ref, "checklist", (c) => c.name);
+}
+
 /** A person by id, handle (`jess` / `@jess`) or exact name. */
 export function findPerson(store: Store, ref: string): ProjectPerson {
   const people = store.listPeople();
@@ -99,6 +105,38 @@ export function findPerson(store: Store, ref: string): ProjectPerson {
 }
 
 type ProjectPerson = ReturnType<Store["listPeople"]>[number];
+
+/**
+ * A talking point by id, or by its exact text among one person's points
+ * (open ones first; then every discussed one).
+ */
+export function findTalkingPoint(
+  store: Store,
+  ref: string,
+  personRef?: string,
+): TalkingPoint {
+  if (!personRef) {
+    try {
+      return store.getTalkingPoint(ref);
+    } catch {
+      throw new ToolError(
+        `No talking point with id "${ref}". Pass its id from list_talking_points, or the person and its exact text.`,
+      );
+    }
+  }
+  const person = findPerson(store, personRef);
+  const list = store.talkingPoints(person.id, true);
+  const key = normName(ref);
+  const openHit = list.open.some((p) => normName(p.text) === key);
+  return pick(
+    openHit ? list.open : [...list.open, ...list.discussed],
+    ref,
+    "talking point",
+    (p) => p.text,
+    undefined,
+    ` with ${person.name}`,
+  );
+}
 
 /**
  * A task by id, short id (a unique id prefix like the panel's `#3f9c2a71`)

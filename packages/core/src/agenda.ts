@@ -1,19 +1,23 @@
 /**
  * Task filtering, sorting and the agenda (overdue / today / next days /
  * waiting). Pure, over plain tasks; the store loads them, the web app and MCP
- * tools present them.
+ * tools present them. Tasks parked in Someday are never due (someday.ts).
  */
 import { addDays } from "./dates";
+import { isSomeday } from "./someday";
 import type { ID, IsoDate, Task, TaskStatus } from "./types";
 import { isClosed } from "./types";
 
-/** Open and due before today. */
+/** Open, not parked in Someday, and due before today. */
 export function isOverdue(
-  task: Pick<Task, "status" | "dueDate">,
+  task: Pick<Task, "status" | "dueDate"> & { someday?: boolean },
   today: IsoDate,
 ): boolean {
   return (
-    !isClosed(task.status) && task.dueDate !== null && task.dueDate < today
+    !isClosed(task.status) &&
+    !isSomeday(task) &&
+    task.dueDate !== null &&
+    task.dueDate < today
   );
 }
 
@@ -52,6 +56,11 @@ export interface TaskFilter {
    * matchesFilter).
    */
   jiraDone?: boolean;
+  /**
+   * true = only tasks parked in Someday, false = only tasks that are not.
+   * Absent = both.
+   */
+  someday?: boolean;
 }
 
 export function matchesFilter(
@@ -75,6 +84,8 @@ export function matchesFilter(
   )
     return false;
   if (filter.starred !== undefined && Boolean(task.starred) !== filter.starred)
+    return false;
+  if (filter.someday !== undefined && isSomeday(task) !== filter.someday)
     return false;
   if (filter.projectId !== undefined && task.projectId !== filter.projectId)
     return false;
@@ -195,15 +206,16 @@ export interface Agenda<T> {
   waiting: T[];
 }
 
+/** The agenda leaves out closed tasks and tasks parked in Someday. */
 export function buildAgenda<T extends Task>(
   tasks: readonly T[],
   today: IsoDate,
   days = 7,
 ): Agenda<T> {
   const last = addDays(today, days);
-  const open = (tasks.filter((t) => !isClosed(t.status)) as T[]).sort(
-    compareByDue,
-  );
+  const open = (
+    tasks.filter((t) => !isClosed(t.status) && !isSomeday(t)) as T[]
+  ).sort(compareByDue);
   const byDay = new Map<IsoDate, T[]>();
   for (const t of open) {
     if (t.dueDate && t.dueDate > today && t.dueDate <= last) {

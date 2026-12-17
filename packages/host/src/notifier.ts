@@ -7,7 +7,10 @@
 import type { Notification } from "@taskbook/core";
 
 export interface NotifierActions {
-  /** Open the notification's task in the window (no-op without a task). */
+  /**
+   * Open what the notification is about: its task, or its view (the
+   * Someday review opens Someday); a no-op for the digests.
+   */
   open(): void;
 }
 

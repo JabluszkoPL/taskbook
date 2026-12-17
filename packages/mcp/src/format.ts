@@ -7,6 +7,7 @@ import type {
   PersonView,
   ProjectView,
   SimilarTask,
+  TalkingPointView,
   TaskView,
 } from "@taskbook/contracts";
 import {
@@ -86,6 +87,7 @@ export function taskSummary(t: TaskView, l: Lookup) {
       ? { waitingOn: `@${l.person(t.waitingOn)?.handle ?? t.waitingOn}` }
       : {}),
     ...(t.waitingSince ? { waitingSince: t.waitingSince } : {}),
+    ...(t.someday ? { someday: true } : {}),
     ...(t.parentId ? { parentId: t.parentId } : {}),
     ...(t.subtaskCount
       ? { subtasks: `${t.subtaskDoneCount}/${t.subtaskCount} done` }
@@ -111,6 +113,7 @@ export function similarSummary(t: SimilarTask, l: Lookup) {
     project: l.project(t.projectId)?.name ?? t.projectId,
     due: t.dueTime ? `${t.dueDate} ${t.dueTime}` : t.dueDate,
     ...(t.repeats ? { repeats: true } : {}),
+    ...(t.someday ? { someday: true } : {}),
     because:
       t.reason === "jira"
         ? "same Jira ticket"
@@ -195,6 +198,7 @@ export function projectSummary(p: ProjectView) {
     open: p.counts.open,
     overdue: p.counts.overdue,
     dueToday: p.counts.dueToday,
+    ...(p.counts.someday ? { someday: p.counts.someday } : {}),
     done: p.counts.done,
     nextDue: p.nextDue
       ? {
@@ -274,6 +278,17 @@ export function personSummary(p: PersonView) {
     ...(p.email ? { email: p.email } : {}),
     ...(p.note ? { note: p.note } : {}),
     openTasks: p.openTaskCount,
+    ...(p.openPointCount ? { openTalkingPoints: p.openPointCount } : {}),
+  };
+}
+
+/** A 1:1 talking point for a model. */
+export function talkingPointSummary(p: TalkingPointView) {
+  return {
+    id: p.id,
+    text: p.text,
+    ...(p.task ? { task: taskRef(p.task) } : {}),
+    ...(p.done ? { discussedAt: p.doneAt } : {}),
   };
 }
 

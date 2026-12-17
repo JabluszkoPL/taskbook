@@ -25,8 +25,13 @@ import {
   TASK_STATUSES,
   waitingDays,
   type ID,
+  type Person,
 } from "@taskbook/core";
 import { api } from "../../lib/api";
+import {
+  onApplyChecklistRequest,
+  takeApplyChecklistRequest,
+} from "../../lib/checklists";
 import { useCopyText } from "../../lib/clipboard";
 import { projectLabel, useAppData } from "../../lib/appData";
 import { isEditable } from "../../lib/dom";
@@ -41,6 +46,10 @@ import { useTaskPanel } from "../../lib/panel";
 import { useTaskActions, wasDeletedHere } from "../../lib/taskActions";
 import { useQuery } from "../../lib/useQuery";
 import { FocusField } from "../focus/FocusField";
+import {
+  ChecklistPicker,
+  SaveChecklistModal,
+} from "../checklists/ChecklistModals";
 import { HistoryList } from "../history/HistoryList";
 import { Button } from "../ui/Button";
 import {
@@ -59,13 +68,18 @@ import {
   DueBadge,
   JiraDoneSuggestion,
   previousDate,
+  SomedayBadge,
   StarButton,
   TaskCheck,
 } from "./bits";
 import { DatePickModal } from "./DatePickModal";
 import { MentionTextarea } from "./MentionTextarea";
 import { PeopleField } from "./PeopleField";
-import { postponeChoices } from "./PostponeMenu";
+import {
+  postponeChoices,
+  scheduleChoices,
+  scheduleLabel,
+} from "./PostponeMenu";
 import { QuickAdd } from "./QuickAdd";
 import { RecurrenceField } from "./RecurrenceField";
 
@@ -261,7 +275,12 @@ function TaskDetailView({
   const { openTask } = useTaskPanel();
   const id = useId();
   const closed = isClosed(task.status);
+  // Parked in Someday: its date stays, but it is not due until scheduled.
+  const parked = !closed && task.someday;
   const [picking, setPicking] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [savingChecklist, setSavingChecklist] = useState(false);
   const [showAllHistory, setShowAllHistory] = useState(false);
   const title = useDraft(task.title);
   const notes = useDraft(task.notes);
@@ -270,6 +289,7 @@ function TaskDetailView({
   const copyText = useCopyText();
   const [comment, setComment] = useState("");
   const titleRef = useRef<HTMLTextAreaElement>(null);
+  const talkAbout = useTalkAbout();
 
   useLayoutEffect(() => {
     const el = titleRef.current;
@@ -280,6 +300,23 @@ function TaskDetailView({
 
   const update = (req: UpdateTaskRequest) =>
     act.run(api.updateTask(task.id, req));
+
+  // "Apply checklist to task" from the command palette: asked before this
+  // detail loaded (a pending request) or while it shows.
+  const isSubtask = !!parent;
+  useEffect(() => {
+    const answer = () => {
+      if (!takeApplyChecklistRequest(task.id)) return;
+      if (isSubtask)
+        toast(
+          "A subtask cannot have subtasks: open its parent to add a checklist.",
+        );
+      else setChecklistOpen(true);
+    };
+    answer();
+    return onApplyChecklistRequest(answer);
+  }, [task.id, isSubtask, toast]);
+  const canSaveChecklist = subtasks.some((s) => s.status !== "cancelled");
 
   // Links in the title (pasted or typed) become attachments.
   const addLinks = (urls: string[]) => {
@@ -536,9 +573,39 @@ function TaskDetailView({
                 onReject={(m) => toast(m, { isError: true })}
                 onCommit={(v) => void update({ dueTime: v || null })}
               />
-              <DueBadge date={task.dueDate} time={null} closed={closed} />
+              {parked ? (
+                <SomedayBadge date={task.dueDate} />
+              ) : (
+                <DueBadge date={task.dueDate} time={null} closed={closed} />
+              )}
             </div>
-            {!closed && (
+            {parked && (
+              <div className="postpone-row" role="group" aria-label="Schedule">
+                <span className="someday-note muted">
+                  In Someday: not due until scheduled.
+                </span>
+                {scheduleChoices(app.today).map((c) => (
+                  <Button
+                    key={c.label}
+                    small
+                    variant="ghost"
+                    aria-label={scheduleLabel(c)}
+                    onClick={() => void act.schedule(task.id, c.date)}
+                  >
+                    {c.label}
+                  </Button>
+                ))}
+                <Button
+                  small
+                  variant="ghost"
+                  icon="calendar"
+                  onClick={() => setScheduling(true)}
+                >
+                  Schedule…
+                </Button>
+              </div>
+            )}
+            {!closed && !parked && (
               <div className="postpone-row" role="group" aria-label="Postpone">
                 {postponeChoices(app.today).map((c) => (
                   <Button
@@ -557,6 +624,15 @@ function TaskDetailView({
                   onClick={() => setPicking(true)}
                 >
                   Pick date
+                </Button>
+                <Button
+                  small
+                  variant="ghost"
+                  icon="cloud"
+                  title="Park it: keep it, but not due until scheduled"
+                  onClick={() => void act.moveToSomeday(task.id)}
+                >
+                  Someday
                 </Button>
               </div>
             )}
@@ -643,6 +719,7 @@ function TaskDetailView({
                 )
               }
               onRemove={(p) => void act.run(api.removePerson(task.id, p.id))}
+              onTalkAbout={(p) => void talkAbout(task, p)}
             />
           </Prop>
 
@@ -783,6 +860,38 @@ function TaskDetailView({
               draft={subtaskDraft}
               onDraftChange={onSubtaskDraftChange}
             />
+            <div className="subtask-tools">
+              <Button
+                small
+                variant="ghost"
+                icon="list"
+                onClick={() => setChecklistOpen(true)}
+              >
+                Add checklist…
+              </Button>
+              {canSaveChecklist && (
+                <Button
+                  small
+                  variant="ghost"
+                  icon="download"
+                  onClick={() => setSavingChecklist(true)}
+                >
+                  Save subtasks as checklist
+                </Button>
+              )}
+            </div>
+            <ChecklistPicker
+              open={checklistOpen}
+              taskId={task.id}
+              taskTitle={task.title}
+              onClose={() => setChecklistOpen(false)}
+            />
+            <SaveChecklistModal
+              open={savingChecklist}
+              taskId={task.id}
+              taskTitle={task.title}
+              onClose={() => setSavingChecklist(false)}
+            />
           </section>
         )}
 
@@ -868,8 +977,26 @@ function TaskDetailView({
         onClose={() => setPicking(false)}
         onPick={(to) => void act.postpone(task.id, { to })}
       />
+      <DatePickModal
+        open={scheduling}
+        title="Schedule for"
+        initial={app.today}
+        confirmLabel="Schedule"
+        onClose={() => setScheduling(false)}
+        onPick={(date) => void act.schedule(task.id, date)}
+      />
     </>
   );
+}
+
+/** Add a task to the 1:1 list with a person (a talking point linked to it). */
+function useTalkAbout() {
+  const act = useTaskActions();
+  return (task: Pick<TaskView, "id">, person: Pick<Person, "id" | "name">) =>
+    act.run(
+      api.addTalkingPoint(person.id, { taskId: task.id }),
+      `Added to the 1:1 with ${person.name}`,
+    );
 }
 
 /**
@@ -880,6 +1007,7 @@ function TaskDetailView({
 function WaitingOnField({ task, id }: { task: TaskView; id: string }) {
   const app = useAppData();
   const act = useTaskActions();
+  const talkAbout = useTalkAbout();
   const current = task.waitingOn ? app.person(task.waitingOn) : undefined;
   const days =
     task.status === "waiting"
@@ -910,6 +1038,7 @@ function WaitingOnField({ task, id }: { task: TaskView; id: string }) {
           if (personId) await setWaitingOn(personId);
         }}
         onRemove={() => void setWaitingOn(null)}
+        onTalkAbout={(p) => void talkAbout(task, p)}
       />
       {days !== null && (
         <span className="waiting-since">
