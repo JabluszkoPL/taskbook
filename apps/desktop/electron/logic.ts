@@ -647,3 +647,86 @@ export function registerProtocolClient(input: {
     input.packaged && !input.env.TASKBOOK_DATA_DIR && !input.env.TASKBOOK_PORT
   );
 }
+
+/* ------------------------------- Mini Today ------------------------------- */
+
+/**
+ * The menu-bar popover (Mini Today, the web app's `/mini`): its size, where
+ * it opens, what a click on the menu-bar icon does, and its URL.
+ */
+export const MINI_SIZE = { width: 360, height: 480 };
+/** Space kept between the popover and the work area's edges. */
+export const MINI_MARGIN = 8;
+/** Space between the menu-bar icon and the popover. */
+export const MINI_GAP = 4;
+/**
+ * A click on the icon right after the popover hid (the click itself took the
+ * focus away, so its blur came first) closes it rather than reopening it.
+ */
+export const MINI_REOPEN_MS = 300;
+
+/**
+ * Where the popover goes: centred under the menu-bar icon (above it when the
+ * icon sits in the lower half, as a taskbar at the bottom), kept inside the
+ * display's work area with MINI_MARGIN to spare, and no taller than the work
+ * area allows. With no usable icon bounds (some systems report zeros) it
+ * opens at the pointer.
+ */
+export function popoverBounds(input: {
+  tray: Rect;
+  workArea: Rect;
+  cursor?: { x: number; y: number };
+  size?: { width: number; height: number };
+}): Rect {
+  const { workArea: wa } = input;
+  const size = input.size ?? MINI_SIZE;
+  const usable = input.tray.width > 0 && input.tray.height > 0;
+  const anchor: Rect = usable
+    ? input.tray
+    : {
+        ...(input.cursor ?? { x: input.tray.x, y: input.tray.y }),
+        width: 0,
+        height: 0,
+      };
+  const width = Math.max(0, Math.min(size.width, wa.width - 2 * MINI_MARGIN));
+  const height = Math.max(
+    0,
+    Math.min(size.height, wa.height - 2 * MINI_MARGIN),
+  );
+  const clamp = (v: number, lo: number, hi: number) =>
+    Math.round(Math.min(Math.max(v, lo), Math.max(lo, hi)));
+  const x = clamp(
+    anchor.x + anchor.width / 2 - width / 2,
+    wa.x + MINI_MARGIN,
+    wa.x + wa.width - MINI_MARGIN - width,
+  );
+  const below = anchor.y + anchor.height / 2 < wa.y + wa.height / 2;
+  const wanted = below
+    ? Math.max(anchor.y + anchor.height, wa.y) + MINI_GAP
+    : Math.min(anchor.y, wa.y + wa.height) - MINI_GAP - height;
+  const y = clamp(
+    wanted,
+    wa.y + (below ? 0 : MINI_MARGIN),
+    wa.y + wa.height - (below ? MINI_MARGIN : 0) - height,
+  );
+  return { x, y, width, height };
+}
+
+/** What a left click on the menu-bar icon does to the popover. */
+export function trayClickAction(input: {
+  /** Whether the popover is on screen now. */
+  visible: boolean;
+  /** When it last hid (ms), or null. */
+  hiddenAt: number | null;
+  now: number;
+}): "show" | "hide" | "none" {
+  if (input.visible) return "hide";
+  if (input.hiddenAt !== null && input.now - input.hiddenAt < MINI_REOPEN_MS)
+    return "none";
+  return "show";
+}
+
+/** The page the popover loads: the web app's `/mini`. */
+export function miniUrl(base: string): string {
+  return new URL("/mini", base).toString();
+}

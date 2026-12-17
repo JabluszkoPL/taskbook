@@ -38,8 +38,9 @@ packages/host       Node http server: REST API, SSE live events, /mcp,
                     (`pnpm dev:host`, data in ./.dev-data) and inside Electron.
 apps/web            React 18 + Vite UI. Talks to host over REST + SSE only.
 apps/desktop        Electron: starts host in the main process on
-                    127.0.0.1:5291, window loads it, menu-bar (tray) icon,
-                    keeps running when the window closes, native
+                    127.0.0.1:5291, window loads it, menu-bar (tray) icon
+                    with the Mini Today popover, keeps running when the
+                    window closes, native
                     notifications, open-at-login toggle, `taskbook://`
                     links. `pnpm build:mac`
                     -> unsigned .dmg like Planner.
@@ -255,6 +256,25 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   (longer is refused, not cut); unknown routes are ignored with a log line.
   Links work while running, in the menu bar, and as the launch itself. In a
   browser the same is `/?quickadd=1&text=<line>` and `/?search=<query>`.
+- **Mini Today** (Mac app): a click on the menu-bar icon opens a small
+  popover under it (about 360 x 480, frameless, rounded, kept on screen,
+  never in the Dock or the app switcher) that loads the web app's `/mini`;
+  it hides when it loses focus, on Esc and on a second click of the icon.
+  The icon's menu (the day's summary, Open Taskbook, Quick Add, the update
+  line, Quit) is a right-click or Ctrl-click away, and the popover's "..."
+  button pops the same menu. The popover shows the date and the day's
+  count (tasks due today, and overdue), quick add (the full parser and its
+  preview; Esc on a line clears it first), and the next tasks: overdue,
+  then today, then tomorrow only while that makes fewer than 5, at most 8 in
+  all, under small group headings. Each row has a checkbox (completes it
+  with the check's sparkle and keeps the row, checked, for 1.5 s; no
+  full-window celebration or achievement banner shows there, though the
+  completion counts as usual), its time (or, when overdue, its due date),
+  and its project. Clicking a row (or Enter; X toggles done, arrows move)
+  opens the main window at that task (`?task=`); "Open Taskbook" at the
+  foot brings up the main window. Live over SSE like the app, light or dark
+  with the app's appearance. In a browser `/mini` works too: a row opens the
+  task in the same tab, and there is no "..." button.
 - **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
   the palette) shrinks it to icons only (project emoji / dots, the Today
   count as a corner badge, labels as tooltips); the choice is remembered on

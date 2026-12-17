@@ -30,7 +30,11 @@ xattr -dr com.apple.quarantine /Applications/Taskbook.app
   snapshots in `backups/` next to it.
 - **Closing the window does not quit.** Taskbook stays in the menu bar (the
   notebook icon, with today's count next to it) so reminders still fire.
-  The menu has Open Taskbook, Quick Add and Quit. Clicking the Dock icon
+  Clicking the icon opens **Mini Today**: the day's tasks (overdue, today,
+  and tomorrow when the day is light), checkboxes to finish them, and quick
+  add; click a task to open it in the window, Esc or a click elsewhere
+  closes it. Right-click the icon (or use the popover's "..." button) for
+  the menu: Open Taskbook, Quick Add and Quit. Clicking the Dock icon
   brings the window back. **Cmd+Q** or **Quit Taskbook** really quits.
 - The app also answers at <http://127.0.0.1:5291> while it runs: the same app
   in a browser, and the MCP endpoint at `/mcp` (set it up in Settings -> MCP).

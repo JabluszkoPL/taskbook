@@ -17,6 +17,12 @@ export const CHANNELS = {
   updateRestart: "taskbook:update-restart",
   /** Renderer -> main: open the release's download in the browser instead. */
   updateOpenInBrowser: "taskbook:update-open-in-browser",
+  /** Renderer -> main: hide the menu-bar popover (Mini Today; Esc). */
+  miniHide: "taskbook:mini-hide",
+  /** Renderer -> main: show the menu-bar item's menu (Mini Today's "..."). */
+  miniMenu: "taskbook:mini-menu",
+  /** Renderer -> main: close the popover and show the main window. */
+  miniOpenApp: "taskbook:mini-open-app",
 } as const;
 
 /*

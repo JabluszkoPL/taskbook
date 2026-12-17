@@ -17,6 +17,23 @@ export interface TaskbookHost {
   setOpenAtLogin?(on: boolean): Promise<boolean> | boolean | void;
   /** The in-app update (desktop builds from 0.1.3). */
   update?: HostUpdate;
+  /** The menu-bar popover (Mini Today, `/mini`); main ignores other windows. */
+  mini?: HostMini;
+}
+
+export interface HostMini {
+  /** Close the popover (Esc). */
+  hide(): Promise<void> | void;
+  /** Pop the menu-bar item's menu at the pointer (the "..." button). */
+  showMenu(): Promise<void> | void;
+  /** Close the popover and bring up the main window. */
+  openApp?(): Promise<void> | void;
+}
+
+/** The bridge's popover half, when this desktop build has it. */
+export function hostMini(): HostMini | null {
+  const mini = hostBridge()?.mini;
+  return mini && typeof mini.hide === "function" ? mini : null;
 }
 
 /**

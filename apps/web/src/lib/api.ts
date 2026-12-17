@@ -248,6 +248,8 @@ export const api = {
     return completing(() => post<TaskView>(`/api/tasks/${enc(id)}/complete`));
   },
   reopenTask: (id: ID) => post<TaskView>(`/api/tasks/${enc(id)}/reopen`),
+  /** Show the task in the app's window (the Mac app brings it up). */
+  showTask: (id: ID) => post<void>(`/api/tasks/${enc(id)}/open`, {}, []),
   postpone: (id: ID, req: PostponeRequest) =>
     post<TaskView>(`/api/tasks/${enc(id)}/postpone`, req),
   /** A waiting task: comment "Nudged" and move the follow-up date on. */

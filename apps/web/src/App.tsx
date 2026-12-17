@@ -9,6 +9,7 @@ import { SelectionProvider } from "./lib/selection";
 import { AchievementsPage } from "./routes/AchievementsPage";
 import { AllTasksPage } from "./routes/AllTasksPage";
 import { HistoryPage } from "./routes/HistoryPage";
+import { MiniPage } from "./routes/MiniPage";
 import { PeoplePage, PersonPage } from "./routes/PeoplePage";
 import { ProjectPage } from "./routes/ProjectPage";
 import { ProjectsPage } from "./routes/ProjectsPage";
@@ -21,6 +22,8 @@ import { UpcomingPage } from "./routes/UpcomingPage";
 export function AppRoutes() {
   return (
     <Routes>
+      {/* The Mac app's menu-bar popover: no sidebar, no shell. */}
+      <Route path="mini" element={<MiniPage />} />
       <Route element={<AppShell />}>
         <Route index element={<TodayPage />} />
         <Route path="today" element={<Navigate to="/" replace />} />

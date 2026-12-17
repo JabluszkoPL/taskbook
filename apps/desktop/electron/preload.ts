@@ -2,12 +2,19 @@
  * The context bridge. The page runs with contextIsolation and the sandbox on;
  * this is all it gets from the desktop app:
  *
- *   window.taskbook = { isDesktop: true, version, setOpenAtLogin(b), update }
+ *   window.taskbook = {
+ *     isDesktop: true, version, setOpenAtLogin(b), update, mini
+ *   }
  *
  * `update` drives the sidebar's update button: view() and onChange(cb) give
  * the state (updates.ts UpdateView), check() asks GitHub now (resolves to an
  * UpdateCheckResult, for Settings > About), start() downloads, restart()
  * installs and relaunches, openInBrowser() hands the download to the browser.
+ *
+ * `mini` is for the menu-bar popover (Mini Today, `/mini`): hide() closes it
+ * (Esc), showMenu() pops the menu-bar item's menu at the pointer (its
+ * "..." button) and openApp() brings up the main window. Main ignores them
+ * from any other window.
  *
  * Everything else (data, settings, notifications, the open_task event) goes
  * through the host's REST API and SSE, exactly as in a browser. The web app
@@ -43,5 +50,10 @@ contextBridge.exposeInMainWorld("taskbook", {
     restart: (): Promise<void> => ipcRenderer.invoke(CHANNELS.updateRestart),
     openInBrowser: (): Promise<void> =>
       ipcRenderer.invoke(CHANNELS.updateOpenInBrowser),
+  },
+  mini: {
+    hide: (): Promise<void> => ipcRenderer.invoke(CHANNELS.miniHide),
+    showMenu: (): Promise<void> => ipcRenderer.invoke(CHANNELS.miniMenu),
+    openApp: (): Promise<void> => ipcRenderer.invoke(CHANNELS.miniOpenApp),
   },
 });

@@ -1,0 +1,182 @@
+/*
+ * Mini Today (routes/MiniPage.tsx): the Mac app's menu-bar popover, about
+ * 360 x 480. One column that fills the window: header, quick add, the list
+ * (scrolls), and a footer link to the full app.
+ */
+.mini {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+}
+.mini-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-2);
+}
+.mini-heading {
+  flex: 1;
+  min-width: 0;
+}
+.mini-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+.mini-sub {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2);
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.mini-count {
+  color: var(--text);
+  font-weight: 600;
+}
+.mini-overdue {
+  color: var(--danger);
+}
+.mini-add {
+  margin: 0;
+  padding: 0 var(--space-4) var(--space-2);
+}
+.mini-add .quick-add-row {
+  box-shadow: none;
+}
+.mini-add .quick-preview {
+  padding-top: 6px;
+}
+.mini-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--space-2) var(--space-2);
+}
+.mini-section + .mini-section {
+  margin-top: var(--space-2);
+}
+.mini-group {
+  margin: var(--space-2) var(--space-2) 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.mini-section-overdue .mini-group {
+  color: var(--danger);
+}
+.mini-section-today .mini-group {
+  color: var(--accent-dark);
+}
+.mini-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.mini-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 7px var(--space-2);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.mini-row:hover {
+  background: var(--hover-soft);
+}
+.mini-row:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.mini-row-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mini-row.closed .mini-row-title {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--muted);
+  animation: title-strike 500ms ease-out;
+}
+.mini-row-meta {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 45%;
+}
+.mini-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.mini-project-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 90px;
+}
+.mini-mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.mini-mark-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mark);
+}
+.mini-mark-icon {
+  color: var(--mark);
+}
+.mini-mark-emoji {
+  font-size: 11px;
+}
+.mini-empty {
+  margin: var(--space-4) var(--space-2);
+  font-size: 13px;
+}
+.mini-foot {
+  border-top: 1px solid var(--row-border);
+  padding: 6px var(--space-4);
+}
+.mini-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--accent-dark);
+  cursor: pointer;
+}
+.mini-open:hover {
+  text-decoration: underline;
+}
+/* A toast fits the popover's width. */
+body:has(.mini) .toast-host {
+  bottom: 44px;
+  max-width: calc(100vw - 24px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .mini-row.closed .mini-row-title {
+    animation: none;
+  }
+}

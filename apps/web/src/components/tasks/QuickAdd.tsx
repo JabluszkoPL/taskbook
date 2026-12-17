@@ -1,4 +1,11 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import type { TaskView } from "@taskbook/contracts";
 import {
   parseQuickAdd,
@@ -38,6 +45,10 @@ interface QuickAddProps {
   initialLine?: string;
   /** Called with the created task (e.g. to close a dialog). */
   onAdded?: (task: TaskView) => void;
+  /** What the toast's Open does; default: this page's task panel. */
+  onOpen?: (id: ID) => void;
+  /** Focus the field from outside (Mini Today, when its window shows). */
+  inputRef?: RefObject<HTMLInputElement>;
   /** Escape in an empty field. */
   onCancel?: () => void;
   className?: string;
@@ -63,6 +74,8 @@ export function QuickAdd({
   autoFocus = false,
   initialLine = "",
   onAdded,
+  onOpen,
+  inputRef: outerRef,
   onCancel,
   className,
   label = "Quick add a task",
@@ -73,13 +86,14 @@ export function QuickAdd({
   const previewId = useId();
   const [line, setLine] = useState(initialLine);
   const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const ownRef = useRef<HTMLInputElement>(null);
+  const inputRef = outerRef ?? ownRef;
   // A prefilled line gets the caret at its end, ready for more or Enter.
   useEffect(() => {
     const input = inputRef.current;
     if (!initialLine || !input) return;
     input.setSelectionRange(input.value.length, input.value.length);
-  }, [initialLine]);
+  }, [initialLine, inputRef]);
   const subtask = parentId !== null;
 
   const parsed = useMemo(() => {
@@ -128,7 +142,10 @@ export function QuickAdd({
       setLine("");
       if (task) {
         toast(`Added "${task.title}"`, {
-          action: { label: "Open", onClick: () => openTask(task.id) },
+          action: {
+            label: "Open",
+            onClick: () => (onOpen ?? openTask)(task.id),
+          },
         });
         onAdded?.(task);
       }
