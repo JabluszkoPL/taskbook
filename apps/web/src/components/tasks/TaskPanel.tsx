@@ -96,13 +96,20 @@ export function TaskPanel({
   }, []);
 
   // Deleted here (row menu, bulk bar, the panel's own button) or elsewhere
-  // (MCP, another window): the task is gone, so is the panel.
+  // (MCP, another window): the task went to the trash, so the panel goes.
+  // Undo restores it (a task deleted forever just says it cannot).
   const gone = q.errorStatus === 404;
   useEffect(() => {
     if (!gone) return;
-    if (!wasDeletedHere(taskId)) toast("Task was deleted");
+    if (!wasDeletedHere(taskId))
+      toast("Task was moved to the trash", {
+        action: {
+          label: "Undo",
+          onClick: () => void act.run(api.restoreTask(taskId), "Restored"),
+        },
+      });
     onClose();
-  }, [gone, taskId, toast, onClose]);
+  }, [gone, taskId, toast, onClose, act]);
 
   const onPaste = (e: ClipboardEvent<HTMLElement>) => {
     if (isEditable(e.target)) return;
@@ -426,9 +433,10 @@ function TaskDetailView({
               id={`${id}-status`}
               value={task.status}
               onChange={(e) =>
-                void update({
-                  status: e.target.value as (typeof TASK_STATUSES)[number],
-                })
+                void act.setStatus(
+                  task.id,
+                  e.target.value as (typeof TASK_STATUSES)[number],
+                )
               }
             >
               {TASK_STATUSES.map((s) => (
@@ -459,7 +467,7 @@ function TaskDetailView({
                   v ? checkDate(v) : "Every task needs a due date."
                 }
                 onReject={(m) => toast(m, { isError: true })}
-                onCommit={(v) => void update({ dueDate: v })}
+                onCommit={(v) => void act.setDue(task.id, v)}
               />
               <DraftInput
                 type="time"

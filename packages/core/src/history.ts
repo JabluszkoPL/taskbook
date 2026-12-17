@@ -382,3 +382,55 @@ export function undoPlan(e: HistoryEvent): UndoPlan | null {
     expect: e.after,
   };
 }
+
+/**
+ * How to undo one whole change: every history event one request wrote (a
+ * completion with the next occurrence it made, a bulk move, a delete with
+ * its subtasks). Field changes fold into one plan per entity, in the order
+ * the entities first changed: the oldest `before` of each field, the newest
+ * `after`. Events that cannot be undone are left as they are (a creation,
+ * "unblocked", a reorder, a comment).
+ */
+export interface ChangeUndo {
+  plans: UndoPlan[];
+  /** Tasks the change moved to the trash, with when: they come back. */
+  restore: { id: ID; deletedAt: unknown }[];
+  /**
+   * Tasks the change marked done. Undone, a repeating one also loses the
+   * next occurrence the completion made, unless that was touched since.
+   */
+  completed: ID[];
+}
+
+/** The undo for a change's events (oldest first), or null when none. */
+export function changeUndo(events: readonly HistoryEvent[]): ChangeUndo | null {
+  const plans = new Map<string, UndoPlan>();
+  const restore: ChangeUndo["restore"] = [];
+  const completed: ID[] = [];
+  for (const e of [...events].sort((a, b) => a.seq - b.seq)) {
+    if (e.actor === "system" || !e.entityId) continue;
+    if (e.entity === "task" && e.kind === "task_trashed") {
+      const deletedAt = isRecord(e.after) ? e.after.deletedAt : null;
+      restore.push({ id: e.entityId, deletedAt });
+      continue;
+    }
+    const plan = undoPlan(e);
+    if (!plan) continue;
+    if (e.kind === "task_completed") completed.push(plan.id);
+    const key = `${plan.entity}:${plan.id}`;
+    const seen = plans.get(key);
+    if (!seen) {
+      plans.set(key, {
+        ...plan,
+        patch: { ...plan.patch },
+        expect: { ...plan.expect },
+      });
+      continue;
+    }
+    for (const [k, v] of Object.entries(plan.patch))
+      if (!(k in seen.patch)) seen.patch[k] = v;
+    Object.assign(seen.expect, plan.expect);
+  }
+  if (!plans.size && !restore.length) return null;
+  return { plans: [...plans.values()], restore, completed };
+}

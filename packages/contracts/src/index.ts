@@ -14,3 +14,8 @@ export const DEV_WEB_PORT = 5290;
 export const API_PREFIX = "/api";
 export const EVENTS_PATH = "/api/events";
 export const MCP_PATH = "/mcp";
+/**
+ * Response header on a write the page can take back: an opaque token for
+ * `POST /api/undo` (docs/API.md "Undo").
+ */
+export const UNDO_HEADER = "taskbook-undo";

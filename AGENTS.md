@@ -69,5 +69,9 @@ apps/desktop        Electron: startHost in the main process, window, menu-bar
 - Look: tokens, `ui/` kit and layout come from Planner; style against the
   CSS variables in `styles/tokens.css`, no raw colours in feature CSS.
 - Every drag has a keyboard alternative (row menus, date fields).
+- Undo (toast + Cmd+Z, `lib/undo.ts`): a task change the user may want back
+  goes through `act.undoable(send, say)` (`lib/taskActions.ts`); its host
+  route is wrapped in `undoable(...)` (`Taskbook-Undo` header, `POST
+  /api/undo`), and its history event must be undoable (core `undoPlan`).
 - Tests use a fake host (`src/test/server.ts`) and render the whole app at a
   route (`src/test/render.tsx`); the clock is fixed to 2026-12-14.

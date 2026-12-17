@@ -50,6 +50,14 @@ import { applySettingsPatch, readSettings, writeSettings } from "./settings";
 
 type Row = Record<string, SqlValue>;
 
+/** A backup's `deletedAt` as an ISO instant, or `fallback` when it is not one. */
+function trashedAt(value: unknown, fallback: string): string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value))
+    return fallback;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? fallback : new Date(ms).toISOString();
+}
+
 export function exportBackup(
   db: SqliteDriver,
   appVersion: string,
@@ -64,9 +72,14 @@ export function exportBackup(
       stageFromRow,
     ),
     // Parents before subtasks, so a restore never inserts a dangling parent_id.
+    // Tasks in the trash carry when they went there.
     tasks: all(
       "SELECT * FROM tasks ORDER BY parent_id IS NOT NULL, created_at, id",
-    ).map(taskFromRow),
+    ).map((r) =>
+      r.deleted_at === null || r.deleted_at === undefined
+        ? taskFromRow(r)
+        : { ...taskFromRow(r), deletedAt: String(r.deleted_at) },
+    ),
     people: all("SELECT * FROM people ORDER BY created_at, id").map(
       personFromRow,
     ),
@@ -177,7 +190,20 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
           waitingSince: waiting ? (t.waitingSince ?? t.updatedAt) : null,
         };
       });
-    for (const t of tasks) db.run(TASK_INSERT, taskParams(t));
+    for (const t of tasks) {
+      db.run(TASK_INSERT, taskParams(t));
+      // In the trash: an instant that does not read as one counts from now,
+      // so the task still goes for good 30 days on.
+      if (
+        t.deletedAt !== undefined &&
+        t.deletedAt !== null &&
+        t.deletedAt !== ""
+      )
+        db.run("UPDATE tasks SET deleted_at = ? WHERE id = ?", [
+          trashedAt(t.deletedAt, tx.nowIso),
+          t.id,
+        ]);
+    }
     d.taskPeople.forEach((tp, i) => {
       db.run(
         "INSERT INTO task_people (task_id, person_id, position) VALUES (?, ?, ?)",

@@ -65,20 +65,26 @@ type Row = Record<string, SqlValue>;
 
 const OPEN = "('todo','doing','waiting')";
 
+/**
+ * Live tasks only: a task in the trash (`deleted_at` set) is left out of
+ * every list, count and lookup except the trash's own (see ./trash).
+ */
+export const LIVE = "deleted_at IS NULL";
+
 /* -------------------------------- projects -------------------------------- */
 
 /**
  * Jira attachments, on tasks and projects, oldest first. By default only
  * those on open tasks (todo, doing, waiting) and on projects that are not
- * archived; `key` narrows to one ticket.
+ * archived; `key` narrows to one ticket. Never those on tasks in the trash.
  */
 export function jiraLinks(
   db: SqliteDriver,
   options: { key?: string; includeClosed?: boolean } = {},
 ): Attachment[] {
   const open = options.includeClosed
-    ? "1"
-    : `(t.status IN ${OPEN} OR (a.project_id IS NOT NULL AND p.status <> 'archived'))`;
+    ? "(t.id IS NULL OR t.deleted_at IS NULL)"
+    : `((t.status IN ${OPEN} AND t.deleted_at IS NULL) OR (a.project_id IS NOT NULL AND p.status <> 'archived'))`;
   return db
     .all<Row>(
       `SELECT a.* FROM attachments a
@@ -149,7 +155,7 @@ export function stageTaskRanges(
   if (projectIds.length === 0) return out;
   for (const r of db.all<Row>(
     `SELECT stage_id, MIN(due_date) AS min, MAX(due_date) AS max FROM tasks
-      WHERE stage_id IS NOT NULL AND due_date IS NOT NULL AND status <> 'cancelled'
+      WHERE stage_id IS NOT NULL AND due_date IS NOT NULL AND status <> 'cancelled' AND ${LIVE}
         AND project_id IN (SELECT value FROM json_each(?))
       GROUP BY stage_id`,
     [JSON.stringify(projectIds)],
@@ -226,7 +232,7 @@ export function projectViews(
             SUM(status IN ${OPEN} AND due_date < ?) AS overdue,
             SUM(status IN ${OPEN} AND due_date = ?) AS due_today,
             SUM(status = 'done') AS done
-       FROM tasks WHERE project_id IN (SELECT value FROM json_each(?))
+       FROM tasks WHERE project_id IN (SELECT value FROM json_each(?)) AND ${LIVE}
       GROUP BY project_id`,
     [today, today, ids],
   )) {
@@ -235,7 +241,7 @@ export function projectViews(
   const next = new Map<string, Row>();
   for (const r of db.all<Row>(
     `SELECT id, project_id, title, due_date, due_time FROM tasks
-      WHERE status IN ${OPEN} AND due_date >= ? AND project_id IN (SELECT value FROM json_each(?))
+      WHERE status IN ${OPEN} AND ${LIVE} AND due_date >= ? AND project_id IN (SELECT value FROM json_each(?))
       ORDER BY due_date, COALESCE(due_time, '99:99'), sort_order`,
     [today, ids],
   )) {
@@ -292,9 +298,33 @@ export function projectViews(
 
 /* --------------------------------- tasks ---------------------------------- */
 
+/** A live task (not in the trash), or null. */
 export function getTask(db: SqliteDriver, id: ID): Task | null {
-  const r = db.get<Row>("SELECT * FROM tasks WHERE id = ?", [id]);
+  const r = db.get<Row>(`SELECT * FROM tasks WHERE id = ? AND ${LIVE}`, [id]);
   return r ? taskFromRow(r) : null;
+}
+
+/**
+ * A task whether live or in the trash, with when it was trashed (null while
+ * live). For the trash itself and for naming a trashed task in a message.
+ */
+export function getTaskAny(
+  db: SqliteDriver,
+  id: ID,
+): { task: Task; deletedAt: string | null } | null {
+  const r = db.get<Row>("SELECT * FROM tasks WHERE id = ?", [id]);
+  if (!r) return null;
+  return {
+    task: taskFromRow(r),
+    deletedAt: r.deleted_at === null ? null : String(r.deleted_at),
+  };
+}
+
+/** A task's title for a message; a trashed one says so. */
+export function taskTitleAny(db: SqliteDriver, id: ID): string {
+  const t = getTaskAny(db, id);
+  if (!t) return id;
+  return t.deletedAt ? `${t.task.title} (in the trash)` : t.task.title;
 }
 
 export function requireTask(db: SqliteDriver, id: ID): Task {
@@ -304,13 +334,13 @@ export function requireTask(db: SqliteDriver, id: ID): Task {
 }
 
 export function allTasks(db: SqliteDriver): Task[] {
-  return db.all<Row>("SELECT * FROM tasks").map(taskFromRow);
+  return db.all<Row>(`SELECT * FROM tasks WHERE ${LIVE}`).map(taskFromRow);
 }
 
 export function subtasksOf(db: SqliteDriver, parentId: ID): Task[] {
   return db
     .all<Row>(
-      "SELECT * FROM tasks WHERE parent_id = ? ORDER BY sort_order, created_at",
+      `SELECT * FROM tasks WHERE parent_id = ? AND ${LIVE} ORDER BY sort_order, created_at`,
       [parentId],
     )
     .map(taskFromRow);
@@ -363,7 +393,7 @@ export function blockersOf(db: SqliteDriver, taskId: ID): TaskRef[] {
   return db
     .all<Row>(
       `SELECT t.id, t.title, t.status FROM task_blockers b JOIN tasks t ON t.id = b.blocked_by_id
-        WHERE b.task_id = ? ORDER BY b.created_at, b.rowid`,
+        WHERE b.task_id = ? AND t.deleted_at IS NULL ORDER BY b.created_at, b.rowid`,
       [taskId],
     )
     .map(refFromRow);
@@ -374,7 +404,7 @@ export function blockingOf(db: SqliteDriver, taskId: ID): TaskRef[] {
   return db
     .all<Row>(
       `SELECT t.id, t.title, t.status FROM task_blockers b JOIN tasks t ON t.id = b.task_id
-        WHERE b.blocked_by_id = ? ORDER BY b.created_at, b.rowid`,
+        WHERE b.blocked_by_id = ? AND t.deleted_at IS NULL ORDER BY b.created_at, b.rowid`,
       [taskId],
     )
     .map(refFromRow);
@@ -398,7 +428,7 @@ export function blockedTaskIds(db: SqliteDriver): Set<ID> {
     db
       .all<Row>(
         `SELECT DISTINCT b.task_id FROM task_blockers b JOIN tasks t ON t.id = b.blocked_by_id
-          WHERE t.status IN ${OPEN}`,
+          WHERE t.status IN ${OPEN} AND t.deleted_at IS NULL`,
       )
       .map((r) => String(r.task_id)),
   );
@@ -426,7 +456,7 @@ export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
   }
   const subs = new Map<string, { total: number; done: number }>();
   for (const r of db.all<Row>(
-    "SELECT parent_id, COUNT(*) AS total, SUM(status = 'done') AS done FROM tasks WHERE parent_id IN (SELECT value FROM json_each(?)) GROUP BY parent_id",
+    `SELECT parent_id, COUNT(*) AS total, SUM(status = 'done') AS done FROM tasks WHERE parent_id IN (SELECT value FROM json_each(?)) AND ${LIVE} GROUP BY parent_id`,
     [ids],
   )) {
     subs.set(String(r.parent_id), {
@@ -443,7 +473,7 @@ export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
   }
   const previous = new Map<string, PreviousOccurrence>();
   for (const r of db.all<Row>(
-    "SELECT id, next_occurrence_id, due_date, completed_at FROM tasks WHERE status = 'done' AND next_occurrence_id IN (SELECT value FROM json_each(?))",
+    `SELECT id, next_occurrence_id, due_date, completed_at FROM tasks WHERE status = 'done' AND ${LIVE} AND next_occurrence_id IN (SELECT value FROM json_each(?))`,
     [ids],
   )) {
     previous.set(String(r.next_occurrence_id), {
@@ -455,7 +485,7 @@ export function taskViews(db: SqliteDriver, tasks: Task[]): TaskView[] {
   const blockers = new Map<string, TaskRef[]>();
   for (const r of db.all<Row>(
     `SELECT b.task_id AS for_id, t.id, t.title, t.status FROM task_blockers b JOIN tasks t ON t.id = b.blocked_by_id
-      WHERE b.task_id IN (SELECT value FROM json_each(?)) AND t.status IN ${OPEN}
+      WHERE b.task_id IN (SELECT value FROM json_each(?)) AND t.status IN ${OPEN} AND t.deleted_at IS NULL
       ORDER BY b.created_at, b.rowid`,
     [ids],
   )) {
@@ -531,7 +561,7 @@ export function taskDetail(
 
 export function agenda(db: SqliteDriver, today: IsoDate, days = 7): AgendaView {
   const tasks = db
-    .all<Row>(`SELECT * FROM tasks WHERE status IN ${OPEN}`)
+    .all<Row>(`SELECT * FROM tasks WHERE status IN ${OPEN} AND ${LIVE}`)
     .map(taskFromRow);
   const a = buildAgenda(taskViews(db, tasks), today, days);
   return { ...a, days };
@@ -568,7 +598,7 @@ export function peopleViews(db: SqliteDriver, people: Person[]): PersonView[] {
   const counts = new Map<string, number>();
   for (const r of db.all<Row>(
     `SELECT tp.person_id, COUNT(*) AS n FROM task_people tp JOIN tasks t ON t.id = tp.task_id
-      WHERE t.status IN ${OPEN} GROUP BY tp.person_id`,
+      WHERE t.status IN ${OPEN} AND t.deleted_at IS NULL GROUP BY tp.person_id`,
   )) {
     counts.set(String(r.person_id), Number(r.n));
   }

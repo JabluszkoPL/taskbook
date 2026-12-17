@@ -19,7 +19,9 @@
  *
  * Each tick first moves repeating tasks past missed dates to their latest
  * one (the store's `catchUpRecurring`), so after time away only that
- * occurrence notifies.
+ * occurrence notifies. It also deletes for good what has been in the trash
+ * for 30 days (the store's `purgeTrash`; a failure there is logged and the
+ * tick goes on).
  *
  * Settings: each kind can be turned off; "quiet weekends" silences due
  * notifications on Saturday and Sunday (explicit reminders still fire).
@@ -164,6 +166,15 @@ export class NotificationScheduler {
     const fresh: Notification[] = [];
     try {
       store.pruneHistory();
+      // Every tick (one indexed query when there is nothing to do), so a
+      // task goes on the minute its 30 days are up.
+      try {
+        const purged = store.purgeTrash();
+        if (purged)
+          log?.(`scheduler: deleted ${purged} task(s) from the trash for good`);
+      } catch (err) {
+        log?.(`scheduler: trash purge failed: ${(err as Error).message}`);
+      }
       const caughtUp = store.catchUpRecurring();
       if (caughtUp.length)
         log?.(`scheduler: caught up ${caughtUp.length} repeating task(s)`);

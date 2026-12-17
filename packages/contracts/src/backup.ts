@@ -12,6 +12,7 @@ import type {
   Comment,
   HistoryEvent,
   ID,
+  Instant,
   Notification,
   Person,
   Project,
@@ -29,10 +30,16 @@ export interface TaskPersonLink {
   personId: ID;
 }
 
+/**
+ * A task as a backup holds it: `deletedAt` is set when it is in the trash
+ * (left out for live tasks and by older builds).
+ */
+export type BackupTask = Task & { deletedAt?: Instant | null };
+
 export interface BackupData {
   projects: Project[];
   stages: Stage[];
-  tasks: Task[];
+  tasks: BackupTask[];
   people: Person[];
   taskPeople: TaskPersonLink[];
   attachments: Attachment[];

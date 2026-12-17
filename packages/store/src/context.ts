@@ -65,6 +65,12 @@ export interface Tx {
   newId(): string;
   /** Append a history event (same transaction). */
   record(event: RecordInput): void;
+  /**
+   * A `task_completed` this change recorded for `id` puts back an earlier
+   * completion (an undone reopen): it earns no badge and is not announced
+   * as a completion.
+   */
+  notCompleted(id: ID): void;
   /** Note what changed, for the live-update broadcast after commit. */
   touch(
     entity: ChangeEntity,
@@ -136,6 +142,9 @@ export function createTx(
         const by = (e.after as { blockerId?: unknown } | null)?.blockerId;
         changes.unblocked.set(e.taskId, typeof by === "string" ? by : null);
       }
+    },
+    notCompleted(id) {
+      changes.completedTaskIds.delete(id);
     },
     touch(entity, ids) {
       changes.entities.add(entity);

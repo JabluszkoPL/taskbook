@@ -1,7 +1,9 @@
 /**
  * Task actions shared by rows, cards, the panel, the bulk bar and keyboard
  * shortcuts: each calls the API and reports failure in a toast, so callers
- * stay one line.
+ * stay one line. Changes the user may regret (complete, reopen, status,
+ * delete, move, due date, postpone, bulk) go through `undoable`: a toast
+ * with Undo, and Cmd+Z (lib/undo.ts).
  */
 import { useMemo } from "react";
 import type { TaskView } from "@taskbook/contracts";
@@ -13,26 +15,18 @@ import {
   type PostponeBy,
   type TaskStatus,
 } from "@taskbook/core";
-import { useConfirm } from "../components/ui/ConfirmDialog";
 import { useCopyText } from "./clipboard";
 import { useToast } from "../components/ui/Toast";
-import { api, errorMessage } from "./api";
+import { api, errorMessage, withUndo } from "./api";
 import { celebrate } from "./celebrate";
 import { useAppData } from "./appData";
-import { shortDate } from "./format";
+import { STATUS_LABEL, shortDate } from "./format";
 import { lingering } from "./lingering";
-
-export function postponeLabel(by: PostponeBy, today?: IsoDate): string {
-  if ("days" in by) return by.days === 1 ? "+1 day" : `+${by.days} days`;
-  if ("weeks" in by) return by.weeks === 1 ? "+1 week" : `+${by.weeks} weeks`;
-  if ("nextMonday" in by) return "Next Monday";
-  if (by.to === today) return "Today";
-  return shortDate(by.to, today);
-}
+import { useUndo, type UndoOptions } from "./undo";
 
 /**
  * Tasks this page deleted in the last few seconds, so the open panel can
- * close quietly instead of announcing "Task was deleted" a second time.
+ * close quietly instead of announcing "Task was moved to the trash" again.
  */
 const deletedHere = new Map<ID, number>();
 
@@ -73,21 +67,48 @@ export function assistantDoneMessage(
   }`;
 }
 
+/** "Done: <title>", and for a repeating task when the next one is due. */
+export function completedMessage(task: TaskView, today: IsoDate): string {
+  const next = doneMessage(task, today);
+  return `Done: ${task.title}${next ? `. ${next.replace(/^Done\. /, "")}` : ""}`;
+}
+
 export function useTaskActions() {
   const toast = useToast();
-  const confirm = useConfirm();
   const copyText = useCopyText();
-  const { today, settings } = useAppData();
+  const undo = useUndo();
+  const { today, settings, projects } = useAppData();
   const { mode, seconds, hideSeconds } = settings.doneTasks;
   return useMemo(() => {
+    const fail = (err: unknown) => {
+      toast(errorMessage(err), { isError: true });
+      return null;
+    };
     const run = async <T>(p: Promise<T>, ok?: string): Promise<T | null> => {
       try {
         const out = await p;
         if (ok) toast(ok);
         return out;
       } catch (err) {
-        toast(errorMessage(err), { isError: true });
-        return null;
+        return fail(err);
+      }
+    };
+    /**
+     * Run a change that can be undone (lib/undo.ts): the toast says
+     * `say(result)` and offers Undo, and Cmd+Z takes it back. `send` must
+     * start its requests at once (any `api` call does).
+     */
+    const undoable = async <T>(
+      send: () => Promise<T>,
+      say: (value: T) => string,
+      opts?: (value: T) => UndoOptions,
+    ): Promise<T | null> => {
+      try {
+        const { value, tokens } = await withUndo(send);
+        undo.offer(say(value), tokens, opts?.(value));
+        return value;
+      } catch (err) {
+        return fail(err);
       }
     };
     /** A task just marked done here stays in its lists for a while. */
@@ -96,39 +117,73 @@ export function useTaskActions() {
         lingering.add(task, { mode, seconds, hideSeconds }, today);
       return task;
     };
+    /**
+     * A completion undone: its lingering row stays put, open again (as
+     * `status`, when known) until the list's data has it back.
+     */
+    const reopenRow = (id: ID, status: TaskStatus) => () => {
+      const e = lingering.get(id);
+      lingering.reopen(id, e && { ...e.task, status, completedAt: null });
+    };
+    const complete = async (
+      send: () => Promise<TaskView>,
+      before: TaskStatus = "todo",
+    ) =>
+      linger(
+        await undoable(
+          send,
+          (t) => completedMessage(t, today),
+          (t) => ({ after: reopenRow(t.id, before) }),
+        ),
+      );
     /** Reopened here: a lingering row stays put, now as an open task. */
-    const reopen = async (id: ID, p: Promise<TaskView>) => {
+    const reopen = async (
+      id: ID,
+      send: () => Promise<TaskView>,
+      say: (t: TaskView) => string,
+    ) => {
       lingering.reopen(id);
-      const task = await run(p);
+      const task = await undoable(send, say, () => ({
+        after: () => lingering.forget(id),
+      }));
       if (task) lingering.reopen(id, task);
       else lingering.forget(id);
       return task;
     };
+    /** Where a task now is, for "Moved to ...". */
+    const placeOf = (t: TaskView) => {
+      const project = projects.find((p) => p.id === t.projectId);
+      const stage = project?.stages.find((s) => s.id === t.stageId);
+      if (!project) return "another project";
+      return stage ? `${project.name} / ${stage.name}` : project.name;
+    };
     return {
       run,
+      undoable,
       toggleDone: async (task: Pick<TaskView, "id" | "status">) => {
         if (isClosed(task.status))
-          return reopen(task.id, api.reopenTask(task.id));
-        const done = linger(await run(api.completeTask(task.id)));
-        const message = done && doneMessage(done, today);
-        if (message) toast(message);
-        return done;
+          return reopen(
+            task.id,
+            () => api.reopenTask(task.id),
+            (t) => `Reopened: ${t.title}`,
+          );
+        return complete(() => api.completeTask(task.id), task.status);
       },
-      complete: async (id: ID) => {
-        const done = linger(await run(api.completeTask(id)));
-        if (done) toast(doneMessage(done, today) ?? "Marked done");
-        return done;
-      },
+      complete: (id: ID) => complete(() => api.completeTask(id)),
       setStatus: async (id: ID, status: TaskStatus) => {
         if (status === "done")
-          return linger(await run(api.updateTask(id, { status })));
+          return complete(() => api.updateTask(id, { status }));
+        const say = (t: TaskView) => `${STATUS_LABEL[status]}: ${t.title}`;
         if (!isClosed(status))
-          return reopen(id, api.updateTask(id, { status }));
+          return reopen(id, () => api.updateTask(id, { status }), say);
         lingering.forget(id);
-        return run(api.updateTask(id, { status }));
+        return undoable(() => api.updateTask(id, { status }), say);
       },
       postpone: (id: ID, by: PostponeBy) =>
-        run(api.postpone(id, by), `Postponed: ${postponeLabel(by, today)}`),
+        undoable(
+          () => api.postpone(id, by),
+          (t) => `Postponed to ${shortDate(t.dueDate, today)}: ${t.title}`,
+        ),
       /**
        * Nudge a waiting task: copy its draft (if it has one) to send, then
        * the host comments "Nudged" and moves the follow-up on two working
@@ -142,27 +197,41 @@ export function useTaskActions() {
         return done;
       },
       setDue: (id: ID, dueDate: IsoDate) =>
-        run(api.updateTask(id, { dueDate })),
+        undoable(
+          () => api.updateTask(id, { dueDate }),
+          (t) => `Due ${shortDate(t.dueDate, today)}: ${t.title}`,
+          () => ({ quiet: true }),
+        ),
+      /**
+       * Move to another project or stage (undoable), or to `index` among
+       * its siblings (a reorder: nothing said, not undone).
+       */
       move: (
         id: ID,
         to: { projectId?: ID; stageId?: ID | null; index?: number },
-      ) => run(api.moveTask(id, to)),
-      remove: async (task: Pick<TaskView, "id" | "title" | "subtaskCount">) => {
-        const ok = await confirm({
-          title: "Delete task?",
-          message:
-            `"${task.title}" will be deleted` +
-            (task.subtaskCount
-              ? `, with its ${task.subtaskCount} subtask${task.subtaskCount === 1 ? "" : "s"}`
-              : "") +
-            ". Its history stays.",
-          confirmLabel: "Delete",
-          danger: true,
-        });
-        if (!ok) return false;
+      ) =>
+        undoable(
+          () => api.moveTask(id, to),
+          (t) => `Moved to ${placeOf(t)}: ${t.title}`,
+          () => ({ quiet: true }),
+        ),
+      /**
+       * Delete: move the task (and its subtasks) to the trash. No question
+       * asked, since it can come back: Undo (or Cmd+Z) restores it, and so
+       * does the Trash view for 30 days.
+       */
+      remove: async (task: Pick<TaskView, "id" | "title">) => {
         markDeletedHere([task.id]);
         lingering.forget(task.id);
-        return (await run(api.deleteTask(task.id), "Task deleted")) !== null;
+        const done = await undoable(
+          async () => {
+            await api.deleteTask(task.id);
+            return true;
+          },
+          () => `Moved to trash: ${task.title}`,
+          () => ({ undone: `Restored: ${task.title}` }),
+        );
+        return done === true;
       },
       /**
        * An AI assistant marked these done over MCP (the host's `change`
@@ -179,5 +248,5 @@ export function useTaskActions() {
         toast(assistantDoneMessage(done, today));
       },
     };
-  }, [toast, confirm, copyText, today, mode, seconds, hideSeconds]);
+  }, [toast, copyText, undo, today, projects, mode, seconds, hideSeconds]);
 }

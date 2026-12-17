@@ -5,6 +5,7 @@
  *  - the MCP endpoint at `/mcp` (Bearer token, writes toggle),
  *  - the built web app from `staticDir`, when there is one,
  *  - the notification scheduler (notifier injected) and daily snapshots,
+ *  - the trash purge (at start and daily, from the scheduler),
  *  - the Jira status refresh, when Settings > Jira is set up (./jira.ts).
  *
  * {@link startHost} is what both entry points call: `pnpm dev:host`
@@ -286,6 +287,14 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
     } catch (err) {
       log(`snapshot failed: ${(err as Error).message}`);
     }
+  }
+  // What has been in the trash for 30 days goes for good, after the
+  // snapshot so that still holds it (the scheduler does it again each day).
+  try {
+    const purged = store.purgeTrash();
+    if (purged) log(`deleted ${purged} task(s) from the trash for good`);
+  } catch (err) {
+    log(`trash purge failed: ${(err as Error).message}`);
   }
   const daily =
     options.snapshots !== false

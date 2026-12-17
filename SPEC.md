@@ -101,8 +101,10 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   history event, with the actor who closed the blocker. A repeating task's
   next occurrence does not inherit its blockers; a link to a repeating
   blocker stays on the occurrence it was made with, so completing that
-  occurrence resolves it. Deleting either task drops the link (logged on the
-  blocked task). Backups keep the links.
+  occurrence resolves it. A task in the trash blocks nothing, but its links
+  stay, so restoring it brings them back; they still count for the loop
+  check (named "(in the trash)") and can be removed. Deleting either task
+  forever drops the link (logged on the blocked task). Backups keep the links.
 - **Person**: display name, handle (`@jess`, unique, from the name), optional
   Slack handle, email, note. Created automatically from a new `@mention`;
   mentions in a task's title or notes link the person to the task. No real
@@ -133,8 +135,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
   status changed, blocker added / removed, unblocked, comment,
-  deleted, template applied, project created / changed, stage renamed or its
-  start / end date set, changed or cleared). Each event: entity,
+  moved to trash, restored, deleted forever, template applied, project
+  created / changed, stage renamed or its start / end date set, changed or cleared). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
   catches up a repeating task), time, before/after summary.
   Shown per task, per project and globally.
@@ -194,7 +196,7 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   next deadline and the current stage), Timeline (below), Project page, People (person page = what waits on them
   and their open tasks),
   Templates, History (global activity feed, filter by project / date),
-  Achievements, Notifications, Settings.
+  Trash (below), Achievements, Notifications, Settings.
 - **Project page**: header (emoji, name, status, links and Slack attachments
   as chips, description), tabs **List** (grouped by stage, drag to reorder and
   to move between stages, collapse stages, done items hidden behind "Show
@@ -228,7 +230,53 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   Completing a task in the window that unblocks others shows a toast
   "Unblocked: <title>" with Open (every window, for an MCP completion).
 - **Bulk**: multi-select rows (shift/cmd click) -> postpone, move, set status,
-  delete.
+  delete (to the trash; a selected subtask whose parent is selected goes with
+  it).
+- **Trash**: deleting a task (row menu, task panel, bulk, MCP
+  `delete_task`) moves it to the trash with its subtasks (`deletedAt`), with
+  no question asked: a toast "Moved to trash: <title>" has Undo (and Cmd+Z
+  restores it, see Undo). A task in the trash is
+  left out everywhere else: lists and views, counts, search and Cmd+K,
+  notifications and digests, achievements, stage spans, project cards,
+  People pages, and it blocks nothing (its links are kept). A repeating task
+  moved to the trash makes no next occurrence. The **Trash** view (`/trash`,
+  sidebar below History, and Cmd+K) lists trashed tasks newest first with
+  their project, when they were trashed and when they go for good, with
+  Restore (its subtasks in the trash come back too; a restored subtask joins
+  its parent wherever it is now, or comes back as a task of its own when that
+  parent has meanwhile become a subtask) and Delete forever, and Empty trash
+  (both ask to confirm). Subtasks in the trash under a trashed parent show as
+  "With N subtasks" on it; one trashed alone under a live parent shows as
+  "Subtask of ...". The host deletes for good what has been in the trash for
+  30 days, at start and on every scheduler tick (history "deleted forever", actor `system`). History: "moved to
+  trash", "restored", "deleted forever". Backups carry trashed tasks with
+  `deletedAt`.
+- **Undo**: completing or reopening a task, changing its status, deleting it
+  (to the trash), moving it to another project or stage, changing its due
+  date or postponing it, and every bulk action, made in this window, show a
+  toast that says what happened ("Done: <title>", "Moved 3 tasks to Alpha /
+  Beta", "Postponed to 15 Dec: <title>") with **Undo** for 6 s. Only the
+  newest such toast shows (it takes the older one's place); other toasts
+  (Unblocked, Done by your AI assistant) stack with it. Undo, or `Cmd+Z`
+  (`Ctrl+Z`) while focus is not in a text field, takes the change back;
+  the window keeps its last 20 such changes and `Cmd+Z` takes back the
+  newest one left, toast or not ("Nothing to undo" when none). A toast says
+  what was undone ("Undone: ...", "Restored: <title>"). The host undoes a
+  whole change at once (a bulk action is one undo): fields go back to what
+  they were, tasks moved to the trash come back with their subtasks. It
+  refuses, and says so, when a task has changed since (any later edit of
+  the same field, even one that set it back), was moved to the trash again
+  or deleted for good. An undone completion still counts toward the day's
+  celebration count and achievements, as reopening does; an undone reopen
+  puts back the task's old completion time and does not count again. Undoing
+  the completion of a repeating task reopens it and also removes the next
+  occurrence that completion created, but only when nothing has touched
+  that occurrence (or its subtasks) since: no edit, comment, postpone,
+  completion, blocker link or trash. A touched occurrence stays, and the task is just
+  reopened (completing it again then makes no second occurrence). A change
+  that changed nothing (postponing to the date it has) offers no Undo; a
+  reorder within a list neither says anything nor can be undone. The undo
+  is itself a change, logged in history.
 - **Done tasks in lists**: a task marked done in a list stays in place,
   checked. By default (Settings -> General -> Done tasks: "Hide after a
   countdown") it shows a subtle highlight that shrinks right to left as a
@@ -242,6 +290,7 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,
   view; run actions.
 - **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
+  `Cmd+Z` undo the last change (see Undo),
   `Esc` close panel, `[` collapse / expand the sidebar.
 - **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
   the palette) shrinks it to icons only (project emoji / dots, the Today
@@ -366,14 +415,16 @@ of last month), `list_tasks`
 text, blocked, include_done, limit), `get_task` (with comments, attachments,
 blocked by, blocking, history),
 `list_people`, `list_templates`, `get_template`, `get_history` (scope task /
-project / all, since, limit), `list_notifications`, `list_jira_links` (each
+project / all, since, limit), `list_notifications`, `list_trash` (deleted
+tasks, newest first, with when they go for good), `list_jira_links` (each
 Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
 line), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
 `complete_task`, `reopen_task`, `postpone_task` (days or
-to date), `move_task` (project / stage / order), `delete_task`,
+to date), `move_task` (project / stage / order), `delete_task` (to the
+trash), `restore_task` (from the trash),
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
 `add_blocker` / `remove_blocker` (task, blocked_by),
 `set_jira_status` (a ticket's status on every link to it, or on one task /

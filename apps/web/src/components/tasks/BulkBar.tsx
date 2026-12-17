@@ -1,12 +1,12 @@
 import { useState } from "react";
+import type { BulkRequest, BulkResponse } from "@taskbook/contracts";
 import type { PostponeBy, TaskStatus } from "@taskbook/core";
 import { api } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
-import { STATUS_LABEL } from "../../lib/format";
+import { STATUS_LABEL, plural } from "../../lib/format";
 import { useSelection } from "../../lib/selection";
 import { markDeletedHere, useTaskActions } from "../../lib/taskActions";
 import { Button } from "../ui/Button";
-import { useConfirm } from "../ui/ConfirmDialog";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { DatePickModal } from "./DatePickModal";
 import { postponeChoices } from "./PostponeMenu";
@@ -14,33 +14,46 @@ import { postponeChoices } from "./PostponeMenu";
 /**
  * Shown while rows are selected (Cmd/Shift-click): postpone, move, set
  * status or delete them all in one transaction (`POST /api/tasks/bulk`).
+ * Each says so in a toast with Undo (and Cmd+Z) that takes the lot back;
+ * delete moves them to the trash.
  */
 export function BulkBar() {
   const selection = useSelection();
   const app = useAppData();
   const act = useTaskActions();
-  const confirm = useConfirm();
   const [picking, setPicking] = useState(false);
   const ids = selection.ids;
   if (!ids.length) return null;
 
   const done = () => selection.clear();
-  const postpone = async (by: PostponeBy) => {
-    if (
-      await act.run(
-        api.bulk({ ids, action: "postpone", by }),
-        `Postponed ${ids.length}`,
-      )
-    )
-      done();
+  const many = (res: BulkResponse) => plural(res.ids.length, "task");
+  const bulk = async (
+    req: BulkRequest,
+    say: (res: BulkResponse) => string,
+    undone?: (res: BulkResponse) => string,
+  ) => {
+    if (req.action === "delete") markDeletedHere(req.ids);
+    const res = await act.undoable(
+      () => api.bulk(req),
+      say,
+      (r) => (undone ? { undone: undone(r) } : {}),
+    );
+    if (res) done();
   };
-  const status = async (s: TaskStatus) => {
-    if (await act.run(api.bulk({ ids, action: "status", status: s }))) done();
-  };
-
-  const moveAll = async (projectId: string, stageId: string | null) => {
-    if (await act.run(api.bulk({ ids, action: "move", projectId, stageId })))
-      done();
+  const postpone = (by: PostponeBy) =>
+    bulk({ ids, action: "postpone", by }, (r) => `Postponed ${many(r)}`);
+  const status = (s: TaskStatus) =>
+    bulk({ ids, action: "status", status: s }, (r) =>
+      s === "done" ? `Done: ${many(r)}` : `${STATUS_LABEL[s]}: ${many(r)}`,
+    );
+  const moveAll = (projectId: string, stageId: string | null) => {
+    const project = app.projects.find((p) => p.id === projectId);
+    const stage = project?.stages.find((x) => x.id === stageId);
+    const place = stage ? `${project!.name} / ${stage.name}` : project?.name;
+    return bulk(
+      { ids, action: "move", projectId, stageId },
+      (r) => `Moved ${many(r)} to ${place ?? "another project"}`,
+    );
   };
   const moveItems = app.projects
     .filter((p) => p.status !== "archived")
@@ -94,20 +107,13 @@ export function BulkBar() {
         small
         variant="danger"
         icon="trash"
-        onClick={async () => {
-          const ok = await confirm({
-            title: `Delete ${ids.length} task${ids.length === 1 ? "" : "s"}?`,
-            message: "They are deleted with their subtasks. History stays.",
-            confirmLabel: "Delete",
-            danger: true,
-          });
-          if (ok) markDeletedHere(ids);
-          if (
-            ok &&
-            (await act.run(api.bulk({ ids, action: "delete" }), "Deleted"))
+        onClick={() =>
+          void bulk(
+            { ids, action: "delete" },
+            (r) => `Moved ${many(r)} to trash`,
+            (r) => `Restored ${many(r)}`,
           )
-            done();
-        }}
+        }
       >
         Delete
       </Button>

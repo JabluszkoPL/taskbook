@@ -112,7 +112,7 @@ describe("repeating tasks on Today", () => {
       }),
     );
     expect(
-      await screen.findByText("Done. Next one 21 Dec"),
+      await screen.findByText("Done: Update the wiki page. Next one 21 Dec"),
     ).toBeInTheDocument();
   });
 });

@@ -110,10 +110,10 @@ saving one leaves them out, creating a project from one leaves them empty.
 | GET    | `/api/tasks?...`                     |                                   | `TaskView[]`         | query `TaskListQuery`: `project`, `stage` (id or `none`), `parent` (id or `none` = top level), `status` (comma list), `person`, `waitingOn` (a person id), `dueBefore`, `dueAfter`, `overdue`, `hasDue`, `text`, `includeDone` (default false), `blocked` (`true` = only tasks with an open blocker, `false` = only without), `sort` (`due` default, `manual`, `created`, `updated`, `title`), `limit`                                                                                  |
 | POST   | `/api/tasks`                         | `CreateTaskRequest`               | `TaskView` (201)     | default project Inbox, default `dueDate` today (absent or null). `waitingOn` (a person id) makes it `waiting` on them. `handles` create unknown people; `@mentions` in title/notes link (and create) people                                                                                                                                                                                                                                                                             |
 | POST   | `/api/tasks/quick-add`               | `QuickAddRequest`                 | `QuickAddResponse`   | parses the line on the server; `dryRun: true` returns only `parsed` (200) for a preview, else 201 with `task`. The list's `projectId`/`stageId` apply when the line names none. The web app can also preview locally with `parseQuickAdd` from core                                                                                                                                                                                                                                     |
-| POST   | `/api/tasks/bulk`                    | `BulkRequest`                     | `BulkResponse {ids}` | `postpone` / `move` / `status` / `delete`, one transaction                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| POST   | `/api/tasks/bulk`                    | `BulkRequest`                     | `BulkResponse {ids}` | `postpone` / `move` / `status` / `delete` (to the trash; a subtask whose parent is selected goes with it and is left out of `ids`), one transaction                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | GET    | `/api/tasks/:id`                     |                                   | `TaskDetail`         | task, project, stage, parent, subtasks, people, comments (oldest first), history (newest first), `blockedBy` (every blocker, open or closed) and `blocking` (every task this one blocks), each a `TaskRef {id, title, status}`, oldest link first                                                                                                                                                                                                                                       |
 | PATCH  | `/api/tasks/:id`                     | `UpdateTaskRequest`               | `TaskView`           | title, notes, draft (`""` clears it), status, waitingOn (a person id, or null), projectId (clears stage unless `stageId` given), stageId, parentId, dueDate (can be moved, never removed: `null` is a `400`), dueTime, reminderAt, recurrence. Completing a repeating task creates the next occurrence; `TaskView.previous` is the done occurrence before it. The scheduler moves an open repeating task past missed dates to the latest (history `occurrences_missed`, actor `system`) |
-| DELETE | `/api/tasks/:id`                     |                                   | 204                  | subtasks too; history stays                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| DELETE | `/api/tasks/:id`                     |                                   | 204                  | moves it to the trash with its subtasks (`task_trashed`); see Trash                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | GET    | `/api/tasks/:id/history`             | query as `/api/history`           | `HistoryPage`        |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | POST   | `/api/tasks/:id/complete`            |                                   | `TaskView`           | status `done`                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | POST   | `/api/tasks/:id/reopen`              |                                   | `TaskView`           | back to `todo`                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -159,8 +159,29 @@ cancelled, every open task it was the last open blocker of gets a
 `task_unblocked` event (with the actor of that change). Reopening the
 blocker blocks them again, silently. A repeating task's next occurrence
 starts without links; a link to a repeating blocker stays on the occurrence
-it was made with, so completing that one resolves it. Deleting a task drops
-its links (`blocker_removed` on each task it blocked).
+it was made with, so completing that one resolves it. A task in the trash
+blocks nothing, but its links are kept, so restoring it brings them back;
+they still count for the loop check (the message names it "(in the trash)")
+and `DELETE /api/tasks/:id/blockers/:blockerId` removes one. Deleting a task
+forever drops its links (`blocker_removed` on each task it
+blocked).
+
+## Trash
+
+Deleting a task (`DELETE /api/tasks/:id`, bulk `delete`, MCP `delete_task`)
+moves it to the trash with its subtasks instead of deleting it. A task in the
+trash is left out of everything else: lists, the agenda, counts, search,
+stage spans, people's counts, notifications and digests, badges; `GET
+/api/tasks/:id` and every write to it answer `404`. After 30 days the host
+deletes it for good (at start and on every scheduler tick, history
+`task_deleted` with actor `system`).
+
+| Method | Path                     | Body | Returns                     | Notes                                                                                                                                                                                                                                                                                                                 |
+| ------ | ------------------------ | ---- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/trash`             |      | `TrashList`                 | `items: TrashItem[]` newest first (`task`, `deletedAt`, `daysLeft`, `subtaskCount` = its subtasks in the trash, which come back with it, `parentTitle` for a subtask trashed on its own), `retentionDays` (30). Subtasks in the trash under a trashed parent are folded into it                                                                      |
+| POST   | `/api/trash/:id/restore` |      | `TaskView`                  | brings it back where it was, with its subtasks in the trash (`task_restored`). A restored subtask joins its parent's project and stage, or comes back top-level there when the parent has become a subtask. `400` for a live task or a subtask whose parent is in the trash too; `404` for an unknown id                                                                              |
+| DELETE | `/api/trash/:id`         |      | `EmptyTrashResponse`        | deletes it forever with everything under it (`task_deleted` each, `blocker_removed` on the tasks it blocked); `deleted` = tasks removed. `400` for a live task                                                                                                                                                                  |
+| DELETE | `/api/trash`             |      | `EmptyTrashResponse`        | empties the trash                                                                                                                                                                                                                                                                                                     |
 
 ## People
 
@@ -205,6 +226,32 @@ parent; project, stage and person fields), recorded as a new change. `400`
 when the kind cannot be undone (core's `undoPlan` returns null), `409` when
 the entity changed since or is gone. Undoing a completion of a repeating
 task reopens it; the next occurrence it created stays.
+
+## Undo
+
+The page's undo (toast Undo and Cmd+Z, SPEC "Undo") takes back a whole
+write, not one event. These writes answer with a **`Taskbook-Undo`**
+header (`UNDO_HEADER` in contracts) when what they changed can be undone:
+`PATCH /api/tasks/:id`, `DELETE /api/tasks/:id`, `POST /api/tasks/bulk` and
+`POST /api/tasks/:id/complete`, `/reopen`, `/postpone`, `/move`. The value
+is an opaque token naming the history events the write made (a write that
+changed nothing, or only things that cannot be undone, such as a reorder,
+gets none).
+
+`POST /api/undo` with `UndoRequest { tokens }` -> 204. Takes back the writes
+behind the tokens, newest (last) first, in one transaction recorded as a new
+change: changed fields go back (core `changeUndo`, the same per-field rules
+as history undo, folded per task), tasks the write moved to the trash come
+back with their subtasks, and a repeating task whose completion is undone
+also loses the next occurrence that completion created, unless something
+touched that occurrence (or its subtasks, a blocker link included) since;
+then only the task reopens. An undone reopen closes the task with its old
+`completedAt`, logged as `status_changed` (not a new completion). Tokens are
+undone newest first by their history, whatever order they come in. `409`
+(nothing undone) when a field has had any undoable change since (even back
+to the same value), a task was trashed again or deleted for good, or the
+token's history is gone (pruned, even partly, or replaced by a backup
+restore); `400` for something that is not a token.
 
 ## Achievements
 
@@ -284,6 +331,8 @@ backup from before stage dates restores with none (a pair with the end before
 the start is dropped).
 `taskBlockers` (the blocked-by links) may be missing from an older backup;
 links to a task the backup lacks, self-links, repeats and loops are dropped.
+A task in the trash is in `tasks` with `deletedAt` (`BackupTask`); live
+tasks, and every task in an older backup, have none.
 
 ## Data dir
 

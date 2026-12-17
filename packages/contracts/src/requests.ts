@@ -200,8 +200,21 @@ export type BulkRequest =
   | { ids: ID[]; action: "delete" };
 
 export interface BulkResponse {
-  /** Ids that were changed (or deleted). */
+  /** Ids that were changed (or moved to the trash). */
   ids: ID[];
+}
+
+/**
+ * `POST /api/undo`: take back the writes behind these tokens (from the
+ * `Taskbook-Undo` response header), newest first, as one change.
+ */
+export interface UndoRequest {
+  tokens: string[];
+}
+
+/** DELETE /api/trash and DELETE /api/trash/:id: tasks deleted for good. */
+export interface EmptyTrashResponse {
+  deleted: number;
 }
 
 /** Query string of GET /api/tasks. Lists are comma-separated. */

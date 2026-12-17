@@ -132,6 +132,32 @@ export interface TemplateSummary {
 
 export type AgendaView = Agenda<TaskView> & { days: number };
 
+/**
+ * A task in the trash (GET /api/trash). Subtasks in the trash under a
+ * trashed parent are not listed on their own: they come back with it.
+ */
+export interface TrashItem {
+  task: Task;
+  /** When it was moved to the trash. */
+  deletedAt: Instant;
+  /** Whole days before it is deleted for good (0 = at the next purge). */
+  daysLeft: number;
+  /**
+   * Its subtasks in the trash (trashed with it or before), which come back
+   * and are deleted forever with it.
+   */
+  subtaskCount: number;
+  /** The parent's title, for a subtask trashed on its own; else null. */
+  parentTitle: string | null;
+}
+
+/** The trash, newest first. */
+export interface TrashList {
+  items: TrashItem[];
+  /** How long a task stays in the trash (days). */
+  retentionDays: number;
+}
+
 export interface SearchResults {
   tasks: TaskView[];
   projects: ProjectView[];

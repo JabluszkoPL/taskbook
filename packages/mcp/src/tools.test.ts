@@ -50,6 +50,8 @@ describe("catalogue", () => {
         "postpone_task",
         "move_task",
         "delete_task",
+        "restore_task",
+        "list_trash",
         "add_people",
         "remove_people",
         "add_attachment",
@@ -387,8 +389,63 @@ describe("write tools", () => {
     expect(
       run("move_task", { task: created.id, no_stage: true }).moved.stage,
     ).toBeUndefined();
-    expect(run("delete_task", { task: created.id }).deleted.title).toBe("x");
+    expect(run("delete_task", { task: created.id }).trashed.title).toBe("x");
     expect(store.listTasks()).toEqual([]);
+  });
+
+  it("delete_task trashes; list_trash and restore_task bring it back", () => {
+    const { created } = run("create_task", { title: "Weekly sync" });
+    store.createTask({ title: "sub", parentId: created.id });
+    const res = run("delete_task", { task: "Weekly sync" });
+    expect(res.trashed).toMatchObject({ title: "Weekly sync", subtasks: 1 });
+    expect(res.note).toMatch(/restore_task/);
+    expect(store.listTasks()).toEqual([]);
+    const trash = run("list_trash", {});
+    expect(trash).toMatchObject({ retentionDays: 30, total: 1 });
+    expect(trash.tasks[0]).toMatchObject({
+      id: created.id,
+      title: "Weekly sync",
+      project: "Inbox",
+      trashedAt: "2026-12-14T09:00:00.000Z",
+      deletedForGoodInDays: 30,
+      subtasks: 1,
+    });
+    expect(fails("restore_task", { task: "nothing" })).toMatch(
+      /No task in the trash/,
+    );
+    expect(run("restore_task", { task: "weekly sync" }).restored).toMatchObject(
+      { id: created.id, subtasks: "0/1 done" },
+    );
+    expect(run("list_trash", {}).tasks).toEqual([]);
+    expect(
+      store.history({ taskId: created.id, limit: 1 }).events[0],
+    ).toMatchObject({ kind: "task_restored", actor: "mcp" });
+  });
+
+  it("restore_task says why a subtask or a live task cannot come back", () => {
+    const parent = store.createTask({ title: "Parent" });
+    const sub = store.createTask({ title: "Sub", parentId: parent.id });
+    store.deleteTask(parent.id);
+    expect(fails("restore_task", { task: sub.id })).toMatch(
+      /subtask of "Parent", which is in the trash too/,
+    );
+    const live = store.createTask({ title: "Live" });
+    expect(fails("restore_task", { task: live.id })).toMatch(
+      /not in the trash/,
+    );
+  });
+
+  it("restore_task refuses an ambiguous short id", () => {
+    store.deleteTask(store.createTask({ title: "one" }).id);
+    store.deleteTask(store.createTask({ title: "two" }).id);
+    const [x, y] = store.trash().items.map((i) => i.task.id);
+    let n = 0;
+    while (x![n] === y![n]) n++;
+    // Test ids share a prefix and a counter: "ab120001", "ab120002".
+    expect(n).toBeGreaterThanOrEqual(6);
+    expect(fails("restore_task", { task: x!.slice(0, n) })).toMatch(
+      /2 task ids in the trash start with/,
+    );
   });
 
   it("people, attachments, comments", () => {

@@ -39,6 +39,7 @@ import type {
   TimelineStage,
   TimelineView,
   TemplateSummary,
+  TrashList,
   UpdatePersonRequest,
   UpdateProjectRequest,
   UpdateStageRequest,
@@ -50,6 +51,7 @@ import type {
 } from "@taskbook/contracts";
 import {
   HISTORY_RETENTION,
+  TRASH_DAYS,
   undoPlan,
   parseGoogleDocMarkdown,
   parseQuickAdd,
@@ -127,7 +129,6 @@ import {
   catchUpRecurring,
   completeTask,
   createTask,
-  deleteTask,
   fillMissingDueDates,
   moveTask,
   nudgeTask,
@@ -138,6 +139,15 @@ import {
   setAttachmentStatus,
   updateTask,
 } from "./tasks";
+import {
+  deleteForever,
+  emptyTrash,
+  purgeTrash,
+  restoreTask,
+  trashList,
+  trashTask,
+} from "./trash";
+import { historySeq, undoChanges, undoToken } from "./undo";
 import {
   applyTemplate,
   createProjectFromTemplate,
@@ -243,6 +253,25 @@ export class Store {
       else if (plan.entity === "stage") updateStage(tx, plan.id, patch);
       else updatePerson(tx, plan.id, patch);
     });
+  }
+
+  /**
+   * Run writes the page may want to take back (`write` must not await):
+   * returns its result and a token for {@link undo}, or null when nothing
+   * it changed can be undone (see undo.ts).
+   */
+  undoable<T>(write: () => T): { result: T; token: string | null } {
+    const from = historySeq(this.db);
+    const result = write();
+    return { result, token: undoToken(this.db, from) };
+  }
+
+  /**
+   * Undo the changes behind tokens from {@link undoable}, newest first, as
+   * one new change. Refused (nothing undone) when one has changed since.
+   */
+  undo(tokens: readonly string[], actor: Actor = "user"): void {
+    this.mutate(actor, (tx) => undoChanges(tx, tokens));
   }
 
   /** Every task has a due date: give undated ones today (see tasks.ts). */
@@ -516,7 +545,7 @@ export class Store {
       { dueChangedAt: string; reminderChangedAt: string }
     >();
     for (const r of this.db.all<Record<string, string | null>>(
-      "SELECT id, created_at, due_changed_at, reminder_changed_at FROM tasks WHERE status IN ('todo','doing','waiting')",
+      "SELECT id, created_at, due_changed_at, reminder_changed_at FROM tasks WHERE status IN ('todo','doing','waiting') AND deleted_at IS NULL",
     )) {
       out.set(String(r.id), {
         dueChangedAt: r.due_changed_at ?? String(r.created_at),
@@ -696,8 +725,43 @@ export class Store {
     return this.taskView(id);
   }
 
+  /** Delete a task: move it to the trash with its subtasks (./trash). */
   deleteTask(id: ID, actor: Actor = "user"): void {
-    this.mutate(actor, (tx) => deleteTask(tx, id));
+    this.mutate(actor, (tx) => trashTask(tx, id));
+  }
+
+  /* -------------------------------- trash ------------------------------- */
+
+  /** The trash, newest first. */
+  trash(): TrashList {
+    return {
+      items: trashList(this.db, this.clock()),
+      retentionDays: TRASH_DAYS,
+    };
+  }
+
+  /** Bring a task back from the trash (with its subtasks). */
+  restoreTask(id: ID, actor: Actor = "user"): TaskView {
+    const t = this.mutate(actor, (tx) => restoreTask(tx, id));
+    return this.taskView(t.id);
+  }
+
+  /** Delete a task in the trash for good. Returns how many tasks went. */
+  deleteTaskForever(id: ID, actor: Actor = "user"): number {
+    return this.mutate(actor, (tx) => deleteForever(tx, id));
+  }
+
+  /** Delete everything in the trash for good. Returns how many tasks went. */
+  emptyTrash(actor: Actor = "user"): number {
+    return this.mutate(actor, (tx) => emptyTrash(tx));
+  }
+
+  /**
+   * Delete for good what was trashed more than TRASH_DAYS days ago (actor
+   * `system`; the host runs it at start and daily). Returns how many went.
+   */
+  purgeTrash(): number {
+    return this.mutate("system", (tx) => purgeTrash(tx));
   }
 
   addPeople(id: ID, req: AddPeopleRequest, actor: Actor = "user"): TaskView {

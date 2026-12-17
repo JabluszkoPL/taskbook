@@ -19,6 +19,7 @@ import {
   celebrate,
   useCelebration,
 } from "../lib/celebrate";
+import { undoKeyLabel } from "../lib/dom";
 import { hostBridge, setOpenAtLogin } from "../lib/hostBridge";
 import {
   browserNotificationPermission,
@@ -323,6 +324,10 @@ function ShortcutList() {
     ["Space, ⌘-click, ⇧-click", "Select tasks for bulk actions"],
     ["F2 or double-click", "Rename a task in place"],
     ["Esc", "Clear the selection, then close the panel"],
+    [
+      undoKeyLabel(),
+      "Undo the last change (done, status, move, date, delete, bulk)",
+    ],
     ["[", "Collapse or expand the sidebar"],
   ];
   return (

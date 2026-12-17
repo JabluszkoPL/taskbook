@@ -256,6 +256,32 @@ describe("every mutation writes history in the same transaction", () => {
     [
       "deleteTask",
       (s) => s.deleteTask(s.createTask({ title: "x" }).id),
+      "task_trashed",
+    ],
+    [
+      "restoreTask",
+      (s) => {
+        const id = s.createTask({ title: "x" }).id;
+        s.deleteTask(id);
+        return s.restoreTask(id);
+      },
+      "task_restored",
+    ],
+    [
+      "deleteTaskForever",
+      (s) => {
+        const id = s.createTask({ title: "x" }).id;
+        s.deleteTask(id);
+        return s.deleteTaskForever(id);
+      },
+      "task_deleted",
+    ],
+    [
+      "emptyTrash",
+      (s) => {
+        s.deleteTask(s.createTask({ title: "x" }).id);
+        return s.emptyTrash();
+      },
       "task_deleted",
     ],
     [
@@ -603,14 +629,14 @@ describe("tasks", () => {
     void b;
   });
 
-  it("deletes a task with its subtasks, logging each", () => {
+  it("deletes a task to the trash with its subtasks, logging each", () => {
     const a = store.createTask({ title: "a" });
     store.createTask({ title: "b", parentId: a.id });
     store.deleteTask(a.id);
     expect(store.listTasks({ includeDone: true })).toEqual([]);
     expect(lastEvents(2).map((e) => e.kind)).toEqual([
-      "task_deleted",
-      "task_deleted",
+      "task_trashed",
+      "task_trashed",
     ]);
   });
 

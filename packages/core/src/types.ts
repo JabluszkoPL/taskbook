@@ -259,6 +259,8 @@ export type HistoryKind =
   | "task_unblocked"
   | "comment_added"
   | "task_deleted"
+  | "task_trashed"
+  | "task_restored"
   | "template_applied"
   | "template_saved"
   | "template_changed"

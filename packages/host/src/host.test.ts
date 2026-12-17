@@ -228,7 +228,7 @@ describe("REST API", () => {
       "GET",
       `/api/projects/${project.data.id}/history`,
     );
-    expect(history.data.events[0].kind).toBe("task_deleted");
+    expect(history.data.events[0].kind).toBe("task_trashed");
   });
 
   it("dates stages and serves the timeline", async () => {
