@@ -624,6 +624,33 @@ describe("live events (SSE)", () => {
   });
 });
 
+describe("priority star", () => {
+  it("stars over REST, filters, sorts and bulk-stars", async () => {
+    await start();
+    const a = (await api<TaskView>("POST", "/api/tasks", { title: "A" })).data;
+    const b = (
+      await api<TaskView>("POST", "/api/tasks", { title: "B", starred: true })
+    ).data;
+    expect(b.starred).toBe(true);
+    const starred = await api<TaskView[]>("GET", "/api/tasks?starred=true");
+    expect(starred.data.map((t) => t.id)).toEqual([b.id]);
+    const first = await api<TaskView[]>("GET", "/api/tasks?sort=starred");
+    expect(first.data.map((t) => t.id)).toEqual([b.id, a.id]);
+    const patched = await api<TaskView>("PATCH", `/api/tasks/${a.id}`, {
+      starred: true,
+    });
+    expect(patched.data.starred).toBe(true);
+    const bulk = await api<{ ids: string[] }>("POST", "/api/tasks/bulk", {
+      ids: [a.id, b.id],
+      action: "star",
+      starred: false,
+    });
+    expect(bulk.data.ids).toEqual([a.id, b.id]);
+    const none = await api<TaskView[]>("GET", "/api/tasks?starred=true");
+    expect(none.data).toEqual([]);
+  });
+});
+
 describe("blocked-by links", () => {
   it("adds, lists, filters and removes blockers over REST", async () => {
     await start();

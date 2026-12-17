@@ -26,19 +26,27 @@ import {
   isIsoDate,
   matchesFilter,
   normName,
+  projectHealth,
+  projectReadiness,
   sortTasks,
   spanOverlaps,
   stageSpan,
   warsawToInstant,
   type Attachment,
   type DateRange,
+  type HealthTaskSince,
   type ID,
   idPrefix,
   idStartsWith,
   type IsoDate,
   type Person,
   type Project,
+  type ProjectHealth,
+  type ReadinessTask,
+  type ReadinessTaskRef,
   type Stage,
+  type StageReadiness,
+  type StageSpan,
   type BlockerEdge,
   type BlockerLink,
   type Task,
@@ -122,6 +130,26 @@ export function inboxProject(db: SqliteDriver): Project {
   return projectFromRow(r);
 }
 
+/**
+ * Every project (Inbox first, then sort order) with its stages in order,
+ * and nothing derived: two queries, for callers that only resolve or name
+ * projects and stages.
+ */
+export function projectsWithStages(
+  db: SqliteDriver,
+): (Project & { stages: Stage[] })[] {
+  const stages = new Map<ID, Stage[]>();
+  for (const r of db.all<Row>(
+    "SELECT * FROM stages ORDER BY sort_order, created_at",
+  )) {
+    const st = stageFromRow(r);
+    const list = stages.get(st.projectId);
+    if (list) list.push(st);
+    else stages.set(st.projectId, [st]);
+  }
+  return allProjects(db).map((p) => ({ ...p, stages: stages.get(p.id) ?? [] }));
+}
+
 export function stagesOf(db: SqliteDriver, projectId: ID): Stage[] {
   return db
     .all<Row>(
@@ -165,12 +193,203 @@ export function stageTaskRanges(
   return out;
 }
 
+/**
+ * What core's readiness needs, for the given projects, without turning done
+ * tasks into objects: the open top-level tasks in a stage, per project, and
+ * the number of done top-level tasks per stage (subtasks and cancelled tasks
+ * never count).
+ */
+export interface ReadinessInputs {
+  open: Map<ID, ReadinessTask[]>;
+  done: Map<ID, number>;
+}
+
+export function readinessInputs(
+  db: SqliteDriver,
+  projectIds: ID[],
+): ReadinessInputs {
+  const open = new Map<ID, ReadinessTask[]>();
+  const done = new Map<ID, number>();
+  if (projectIds.length === 0) return { open, done };
+  const ids = JSON.stringify(projectIds);
+  for (const r of db.all<Row>(
+    `SELECT id, project_id, stage_id, title, status, due_date FROM tasks
+      WHERE stage_id IS NOT NULL AND parent_id IS NULL AND status IN ${OPEN}
+        AND project_id IN (SELECT value FROM json_each(?))`,
+    [ids],
+  )) {
+    const pid = String(r.project_id);
+    const list = open.get(pid) ?? [];
+    list.push({
+      id: String(r.id),
+      stageId: String(r.stage_id),
+      parentId: null,
+      title: String(r.title),
+      status: String(r.status) as TaskStatus,
+      dueDate: String(r.due_date),
+    });
+    open.set(pid, list);
+  }
+  for (const r of db.all<Row>(
+    `SELECT stage_id, COUNT(*) AS n FROM tasks
+      WHERE stage_id IS NOT NULL AND parent_id IS NULL AND status = 'done'
+        AND project_id IN (SELECT value FROM json_each(?))
+      GROUP BY stage_id`,
+    [ids],
+  )) {
+    done.set(String(r.stage_id), Number(r.n));
+  }
+  return { open, done };
+}
+
+/**
+ * What core's project health needs beyond readiness, for the given
+ * projects: open overdue tasks, open tasks blocked by an open task (with
+ * when the oldest such link was made), waiting tasks (with since when), and
+ * the time of the last change (the newest history event not made by the
+ * system, so a recurring roll-over or a Jira status refresh does not count).
+ * A few indexed queries, so bootstrap stays cheap.
+ */
+export interface HealthData {
+  overdue: Map<ID, ReadinessTaskRef[]>;
+  blocked: Map<ID, HealthTaskSince[]>;
+  waiting: Map<ID, HealthTaskSince[]>;
+  lastChangeAt: Map<ID, string>;
+}
+
+export function healthData(
+  db: SqliteDriver,
+  projectIds: ID[],
+  today: IsoDate,
+): HealthData {
+  const data: HealthData = {
+    overdue: new Map(),
+    blocked: new Map(),
+    waiting: new Map(),
+    lastChangeAt: new Map(),
+  };
+  if (projectIds.length === 0) return data;
+  const ids = JSON.stringify(projectIds);
+  const add = <T>(map: Map<ID, T[]>, key: ID, item: T) => {
+    const list = map.get(key);
+    if (list) list.push(item);
+    else map.set(key, [item]);
+  };
+  for (const r of db.all<Row>(
+    `SELECT id, project_id, title, status, due_date, waiting_since FROM tasks
+      WHERE status IN ${OPEN} AND (due_date < ? OR status = 'waiting')
+        AND project_id IN (SELECT value FROM json_each(?))`,
+    [today, ids],
+  )) {
+    const pid = String(r.project_id);
+    const ref = {
+      id: String(r.id),
+      title: String(r.title),
+      dueDate: String(r.due_date),
+    };
+    if (ref.dueDate < today) add(data.overdue, pid, ref);
+    if (r.status === "waiting")
+      add(data.waiting, pid, {
+        ...ref,
+        since: r.waiting_since === null ? null : String(r.waiting_since),
+      });
+  }
+  for (const r of db.all<Row>(
+    `SELECT t.id, t.project_id, t.title, t.due_date, MIN(b.created_at) AS since
+       FROM task_blockers b
+       JOIN tasks t ON t.id = b.task_id
+       JOIN tasks o ON o.id = b.blocked_by_id
+      WHERE t.status IN ${OPEN} AND o.status IN ${OPEN}
+        AND t.project_id IN (SELECT value FROM json_each(?))
+      GROUP BY t.id`,
+    [ids],
+  )) {
+    add(data.blocked, String(r.project_id), {
+      id: String(r.id),
+      title: String(r.title),
+      dueDate: String(r.due_date),
+      since: String(r.since),
+    });
+  }
+  for (const r of db.all<Row>(
+    `SELECT value AS id,
+            (SELECT at FROM history
+              WHERE project_id = value AND actor <> 'system'
+              ORDER BY seq DESC LIMIT 1) AS at
+       FROM json_each(?)`,
+    [ids],
+  )) {
+    if (r.at !== null) data.lastChangeAt.set(String(r.id), String(r.at));
+  }
+  return data;
+}
+
+/**
+ * An active project's health (core health.ts); null for paused and
+ * archived projects and the Inbox. A project without history counts from
+ * its creation.
+ */
+function healthOf(
+  p: Project,
+  stages: Pick<Stage, "id" | "name" | "endDate">[],
+  readiness: StageReadiness[],
+  data: HealthData,
+  today: IsoDate,
+): ProjectHealth | null {
+  if (p.isInbox || p.status !== "active") return null;
+  return projectHealth(
+    {
+      stages,
+      readiness,
+      overdue: data.overdue.get(p.id) ?? [],
+      blocked: data.blocked.get(p.id) ?? [],
+      waiting: data.waiting.get(p.id) ?? [],
+      lastChangeAt: data.lastChangeAt.get(p.id) ?? p.createdAt,
+    },
+    today,
+  );
+}
+
+/** The projects health is worked out for: active ones, not the Inbox. */
+const healthIds = (projects: Project[]) =>
+  projects.filter((p) => !p.isInbox && p.status === "active").map((p) => p.id);
+
+/** Each stage's readiness, in stage order, from spans already worked out. */
+function readinessOf(
+  projectId: ID,
+  stages: { id: ID; startDate: IsoDate | null; endDate: IsoDate | null }[],
+  spans: { id: ID; span: TimelineStage["span"] }[],
+  inputs: ReadinessInputs,
+  today: IsoDate,
+): StageReadiness[] {
+  return projectReadiness(stages, inputs.open.get(projectId) ?? [], today, {
+    spans: new Map(spans.map((s) => [s.id, s.span])),
+    doneCounts: inputs.done,
+  });
+}
+
 /** Each stage with its span (see core timeline.ts), in stage order. */
-export function stagesWithSpans(
+export function spannedStages(
   stages: Stage[],
   ranges: Map<ID, DateRange>,
-): TimelineStage[] {
+): (Stage & { span: StageSpan | null })[] {
   return stages.map((s) => ({ ...s, span: stageSpan(s, ranges.get(s.id)) }));
+}
+
+/**
+ * One project's stages with their span and readiness (core readiness.ts),
+ * in stage order. `inputs` covers the project.
+ */
+export function stagesWithSpans(
+  projectId: ID,
+  stages: Stage[],
+  ranges: Map<ID, DateRange>,
+  inputs: ReadinessInputs,
+  today: IsoDate,
+): TimelineStage[] {
+  const spanned = spannedStages(stages, ranges);
+  const readiness = readinessOf(projectId, stages, spanned, inputs, today);
+  return spanned.map((s, i) => ({ ...s, readiness: readiness[i]! }));
 }
 
 /**
@@ -187,6 +406,8 @@ export function timeline(
   );
   const ids = projects.map((p) => p.id);
   const ranges = stageTaskRanges(db, ids);
+  const inputs = readinessInputs(db, ids);
+  const health = healthData(db, healthIds(projects), today);
   const stages = new Map<ID, Stage[]>();
   for (const r of db.all<Row>(
     "SELECT * FROM stages WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
@@ -201,13 +422,26 @@ export function timeline(
     from: query.from ?? null,
     to: query.to ?? null,
     projects: projects.map((p) => {
-      const all = stagesWithSpans(stages.get(p.id) ?? [], ranges);
+      const all = stagesWithSpans(
+        p.id,
+        stages.get(p.id) ?? [],
+        ranges,
+        inputs,
+        today,
+      );
       return {
         id: p.id,
         name: p.name,
         emoji: p.emoji,
         color: p.color,
         status: p.status,
+        health: healthOf(
+          p,
+          all,
+          all.map((s) => s.readiness),
+          health,
+          today,
+        ),
         currentStageId: currentStageId(all, today),
         stages: ranged
           ? all.filter((s) => spanOverlaps(s.span, query.from, query.to))
@@ -260,6 +494,12 @@ export function projectViews(
     db,
     projects.map((p) => p.id),
   );
+  // Archived projects get no readiness: nothing there is due any more.
+  const inputs = readinessInputs(
+    db,
+    projects.filter((p) => p.status !== "archived").map((p) => p.id),
+  );
+  const health = healthData(db, healthIds(projects), today);
   const links = new Map<string, ReturnType<typeof attachmentFromRow>[]>();
   for (const r of db.all<Row>(
     "SELECT * FROM attachments WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
@@ -272,6 +512,14 @@ export function projectViews(
     const c = counts.get(p.id);
     const nd = next.get(p.id);
     const own = stages.get(p.id) ?? [];
+    const spanned = own.map((s) => ({
+      id: s.id,
+      span: stageSpan(s, ranges.get(s.id)),
+    }));
+    const readiness =
+      p.status === "archived"
+        ? []
+        : readinessOf(p.id, own, spanned, inputs, today);
     return {
       ...p,
       stages: own,
@@ -291,7 +539,9 @@ export function projectViews(
             dueTime: nd.due_time === null ? null : String(nd.due_time),
           }
         : null,
-      currentStageId: currentStageId(stagesWithSpans(own, ranges), today),
+      currentStageId: currentStageId(spanned, today),
+      readiness,
+      health: healthOf(p, own, readiness, health, today),
     };
   });
 }

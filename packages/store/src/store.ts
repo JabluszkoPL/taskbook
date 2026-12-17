@@ -36,7 +36,6 @@ import type {
   SettingsPatch,
   TaskDetail,
   TaskView,
-  TimelineStage,
   TimelineView,
   TemplateSummary,
   TrashList,
@@ -67,6 +66,7 @@ import {
   type Project,
   type Settings,
   type Stage,
+  type StageSpan,
   type Task,
   type TaskFilter,
   type TaskSort,
@@ -435,6 +435,22 @@ export class Store {
     return reads.projectViews(this.db, projects, this.today());
   }
 
+  /**
+   * Every project's name by id (archived ones too), without counts,
+   * readiness or health: for callers that only name projects.
+   */
+  projectNames(): Map<ID, string> {
+    return new Map(reads.allProjects(this.db).map((p) => [p.id, p.name]));
+  }
+
+  /**
+   * Every project (archived ones too) with its stages, without counts,
+   * readiness or health: for resolving names and naming stages.
+   */
+  projectsWithStages(): (Project & { stages: Stage[] })[] {
+    return reads.projectsWithStages(this.db);
+  }
+
   getProject(id: ID): ProjectView {
     return reads.projectViews(
       this.db,
@@ -451,10 +467,13 @@ export class Store {
     return reads.timeline(this.db, this.today(), query);
   }
 
-  /** A project's stages with their spans, in stage order (any status). */
-  stageSpans(projectId: ID): TimelineStage[] {
+  /**
+   * A project's stages with their spans, in stage order (any status). Their
+   * readiness is on the project view.
+   */
+  stageSpans(projectId: ID): (Stage & { span: StageSpan | null })[] {
     reads.requireProject(this.db, projectId);
-    return reads.stagesWithSpans(
+    return reads.spannedStages(
       reads.stagesOf(this.db, projectId),
       reads.stageTaskRanges(this.db, [projectId]),
     );
@@ -670,6 +689,7 @@ export class Store {
         dueTime: extra.dueTime !== undefined ? extra.dueTime : parsed.dueTime,
         recurrence:
           extra.recurrence !== undefined ? extra.recurrence : parsed.recurrence,
+        starred: extra.starred !== undefined ? extra.starred : parsed.starred,
         handles: [
           ...parsed.people.map((p) => p.handle),
           ...(extra.handles ?? []),

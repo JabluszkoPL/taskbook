@@ -17,6 +17,7 @@ import {
   AttachmentChip,
   BlockedChip,
   DraftChip,
+  StarButton,
   DueBadge,
   PeopleAvatars,
   RepeatChip,
@@ -27,6 +28,11 @@ import { QuickAdd } from "../tasks/QuickAdd";
 import { Button } from "../ui/Button";
 import { Menu, type MenuItem } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
+import {
+  ReadinessBar,
+  ReadinessWarnings,
+  readinessByStage,
+} from "./StageReadiness";
 
 type Mode = "stage" | "status";
 
@@ -63,6 +69,7 @@ export function ProjectBoard({
     null,
   );
 
+  const readiness = readinessByStage(project);
   const columns: Column[] =
     mode === "stage"
       ? [
@@ -181,7 +188,19 @@ export function ProjectBoard({
             <header className="board-col-head">
               <h2>{col.title}</h2>
               <span className="stage-count">{col.tasks.length}</span>
+              {mode === "stage" && col.stageId && (
+                <ReadinessBar
+                  readiness={readiness.get(col.stageId)}
+                  name={col.title}
+                />
+              )}
             </header>
+            {mode === "stage" && col.stageId && (
+              <ReadinessWarnings
+                readiness={readiness.get(col.stageId)}
+                name={col.title}
+              />
+            )}
             <ul className="board-cards">
               {col.tasks.map((t, i) => (
                 <BoardCard
@@ -242,6 +261,7 @@ function BoardCard({
         "board-card" +
         (closed ? " closed" : "") +
         (dropBefore ? " drop-before" : "") +
+        (task.starred ? " starred" : "") +
         (selection.has(task.id) ? " selected" : "")
       }
       tabIndex={0}
@@ -249,7 +269,8 @@ function BoardCard({
       data-task-row=""
       data-task-id={task.id}
       data-status={task.status}
-      aria-label={task.title}
+      data-starred={task.starred ? "true" : undefined}
+      aria-label={(task.starred ? "Starred: " : "") + task.title}
       onDragStart={(e) => startTaskDrag(e, task.id)}
       onDragEnd={() => {
         endTaskDrag();
@@ -283,6 +304,7 @@ function BoardCard({
           onToggle={() => void act.toggleDone(task)}
         />
         <span className="board-card-title">{task.title}</span>
+        <StarButton task={task} onToggle={() => void act.toggleStar(task)} />
         <span onClick={(e) => e.stopPropagation()}>
           <Menu label={`Move "${task.title}"`} items={menu} />
         </span>

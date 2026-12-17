@@ -8,23 +8,29 @@ import {
   attachmentHref,
   attachmentLabel,
   describeRecurrence,
+  healthLabel,
+  quietText,
+  stageWarningText,
   type Attachment,
+  type ProjectHealth,
   type HistoryEvent,
+  type Project,
+  type Stage,
   type TaskRef,
+  type StageReadiness,
   type StageSpan,
   type Template,
 } from "@taskbook/core";
 import type { Store } from "@taskbook/store";
 
 export interface Lookup {
-  project(id: string): ProjectView | undefined;
+  /** A project with its stages (no counts, readiness or health). */
+  project(id: string): (Project & { stages: Stage[] }) | undefined;
   person(id: string): PersonView | undefined;
 }
 
 export function lookup(store: Store): Lookup {
-  const projects = new Map(
-    store.listProjects({ includeArchived: true }).map((p) => [p.id, p]),
-  );
+  const projects = new Map(store.projectsWithStages().map((p) => [p.id, p]));
   const people = new Map(store.listPeople().map((p) => [p.id, p]));
   return {
     project: (id) => projects.get(id),
@@ -59,6 +65,7 @@ export function taskSummary(t: TaskView, l: Lookup) {
     id: t.id,
     title: t.title,
     status: t.status,
+    ...(t.starred ? { starred: true } : {}),
     due: t.dueDate
       ? t.dueTime
         ? `${t.dueDate} ${t.dueTime}`
@@ -114,6 +121,32 @@ export function spanSummary(span: StageSpan | null) {
   };
 }
 
+/**
+ * A stage's readiness for a model: top-level tasks done / open, the percent
+ * done (null with nothing to count) and its warnings, each with the open
+ * tasks behind it.
+ */
+export function readinessSummary(r: StageReadiness) {
+  return {
+    percent: r.percent,
+    done: r.done,
+    open: r.open,
+    ...(r.warnings.length
+      ? {
+          warnings: r.warnings.map((w) => ({
+            kind: w.kind,
+            text: stageWarningText(w),
+            tasks: w.tasks.map((t) => ({
+              id: t.id,
+              title: t.title,
+              due: t.dueDate,
+            })),
+          })),
+        }
+      : {}),
+  };
+}
+
 export function projectSummary(p: ProjectView) {
   const current = p.stages.find((s) => s.id === p.currentStageId);
   const dated = p.stages.filter((s) => s.startDate || s.endDate);
@@ -134,6 +167,8 @@ export function projectSummary(p: ProjectView) {
         }
       : {}),
     ...(current ? { currentStage: current.name } : {}),
+    ...(p.health ? { health: healthSummaryJson(p.health) } : {}),
+    ...stageReadinessLines(p),
     open: p.counts.open,
     overdue: p.counts.overdue,
     dueToday: p.counts.dueToday,
@@ -147,6 +182,53 @@ export function projectSummary(p: ProjectView) {
       : null,
     ...(p.links.length ? { links: p.links.map(link) } : {}),
   };
+}
+
+/**
+ * A project's health for a model: the level ("On track", "At risk", "Off
+ * track"), the reasons as lines and the quiet note. With `withTasks`, each
+ * reason also lists its tasks.
+ */
+export function healthSummaryJson(h: ProjectHealth, withTasks = false) {
+  return {
+    level: healthLabel(h.level),
+    ...(h.reasons.length
+      ? {
+          reasons: withTasks
+            ? h.reasons.map((r) => ({
+                text: r.text,
+                severity: healthLabel(r.level),
+                tasks: r.tasks.map((t) => ({
+                  id: t.id,
+                  title: t.title,
+                  due: t.dueDate,
+                })),
+              }))
+            : h.reasons.map((r) => r.text),
+        }
+      : {}),
+    ...(h.quietDays !== null ? { quiet: quietText(h.quietDays) } : {}),
+  };
+}
+
+/**
+ * Per stage with tasks to count: its percent done and warning lines, as
+ * `stageReadiness` (left out when no stage has any).
+ */
+function stageReadinessLines(p: ProjectView) {
+  const names = new Map(p.stages.map((s) => [s.id, s.name]));
+  const lines = p.readiness
+    .filter((r) => r.total > 0)
+    .map((r) => ({
+      stage: names.get(r.stageId) ?? r.stageId,
+      percent: r.percent,
+      done: r.done,
+      open: r.open,
+      ...(r.warnings.length
+        ? { warnings: r.warnings.map(stageWarningText) }
+        : {}),
+    }));
+  return lines.length ? { stageReadiness: lines } : {};
 }
 
 export function historyLine(e: HistoryEvent) {
@@ -183,6 +265,7 @@ export function templateDetail(t: Template) {
       ...(s.note ? { note: s.note } : {}),
       tasks: s.tasks.map((b) => ({
         title: b.title,
+        ...(b.starred ? { starred: true } : {}),
         ...(b.offsetDays !== undefined && b.offsetDays !== null
           ? { offsetDays: b.offsetDays }
           : {}),

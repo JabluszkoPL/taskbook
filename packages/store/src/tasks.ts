@@ -123,6 +123,12 @@ function cleanDraft(value: unknown): string {
   return value;
 }
 
+function checkStarred(value: unknown): boolean {
+  if (typeof value !== "boolean")
+    throw badRequest("starred must be true or false.");
+  return value;
+}
+
 function checkStatus(value: unknown): TaskStatus {
   if (!TASK_STATUSES.includes(value as TaskStatus)) {
     throw badRequest(`status must be one of: ${TASK_STATUSES.join(", ")}.`);
@@ -374,6 +380,7 @@ export function createTask(
   const title = cleanTitle(req.title);
   const notes = req.notes === undefined ? "" : cleanNotes(req.notes);
   const draft = req.draft === undefined ? "" : cleanDraft(req.draft);
+  const starred = req.starred === undefined ? false : checkStarred(req.starred);
 
   let parent: Task | null = null;
   if (req.parentId) {
@@ -448,6 +455,7 @@ export function createTask(
     title,
     notes,
     draft,
+    starred,
     status,
     waitingOn: waiting.waitingOn,
     waitingSince: waiting.waitingSince,
@@ -532,6 +540,7 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
   if (patch.title !== undefined) after.title = cleanTitle(patch.title);
   if (patch.notes !== undefined) after.notes = cleanNotes(patch.notes);
   if (patch.draft !== undefined) after.draft = cleanDraft(patch.draft);
+  if (patch.starred !== undefined) after.starred = checkStarred(patch.starred);
 
   if (patch.parentId !== undefined && patch.parentId !== before.parentId) {
     if (patch.parentId === null) {
@@ -693,6 +702,7 @@ function spawnNextOccurrence(tx: Tx, task: Task): Task | null {
       title: task.title,
       notes: task.notes,
       draft: task.draft,
+      starred: task.starred,
       projectId: task.parentId ? undefined : task.projectId,
       stageId: task.parentId ? undefined : task.stageId,
       parentId: task.parentId,
@@ -728,6 +738,7 @@ function spawnNextOccurrence(tx: Tx, task: Task): Task | null {
         title: sub.title,
         notes: sub.notes,
         draft: sub.draft,
+        starred: sub.starred,
         parentId: copy.id,
         dueDate: sub.dueDate ? addDays(sub.dueDate, shift) : null,
         dueTime: sub.dueDate ? sub.dueTime : null,
@@ -1146,6 +1157,15 @@ export function bulk(tx: Tx, req: BulkRequest): ID[] {
     case "status":
       for (const id of ids) updateTask(tx, id, { status: req.status });
       return ids;
+    case "star": {
+      const starred = checkStarred(req.starred);
+      // Only the tasks whose star changes.
+      const changed = ids.filter(
+        (id) => requireTask(tx.db, id).starred !== starred,
+      );
+      for (const id of changed) updateTask(tx, id, { starred });
+      return changed;
+    }
     case "delete": {
       // To the trash, as a single delete. A subtask whose parent is
       // selected goes with it, so each id returned restores on its own.
@@ -1159,7 +1179,9 @@ export function bulk(tx: Tx, req: BulkRequest): ID[] {
       return deleted;
     }
     default:
-      throw badRequest("action must be postpone, move, status or delete.");
+      throw badRequest(
+        "action must be postpone, move, status, star or delete.",
+      );
   }
 }
 

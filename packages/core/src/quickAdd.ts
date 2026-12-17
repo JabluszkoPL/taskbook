@@ -30,6 +30,8 @@
  *                     today (from tomorrow when a time alone has passed).
  *  - `@mentions` are never read as dates, times or repeats
  *  - URLs          -> attachments (kind detected), removed from the title
+ *  - `!`           -> starred, when it stands alone (`Fix crash ! tomorrow`);
+ *                     a `!` inside a word or a URL stays
  *
  * The first date, time and repeat win; later ones stay in the title.
  * Pure: the caller passes today's date and the known projects, stages and
@@ -73,7 +75,14 @@ export interface QuickAddContext {
 }
 
 export type QuickAddTokenKind =
-  "project" | "stage" | "date" | "time" | "repeat" | "person" | "attachment";
+  | "project"
+  | "stage"
+  | "date"
+  | "time"
+  | "repeat"
+  | "person"
+  | "attachment"
+  | "star";
 
 export interface QuickAddToken {
   kind: QuickAddTokenKind;
@@ -104,6 +113,8 @@ export interface QuickAddResult {
   recurrence: Recurrence | null;
   people: QuickAddPerson[];
   attachments: AttachmentData[];
+  /** A standalone `!` was typed. */
+  starred: boolean;
   tokens: QuickAddToken[];
 }
 
@@ -183,6 +194,21 @@ function maskMentions(text: string): string {
   return text.replace(/@[\p{L}\p{N}._-]*/gu, (m) => "\u0000".repeat(m.length));
 }
 
+/** A `!` on its own, between spaces: the priority star. */
+const STAR_TOKEN = /(?<=\s)!(?=\s)/u;
+
+/** `text` with every URL blanked out, same length, no spaces. */
+function maskUrls(text: string): string {
+  let out = text;
+  for (const u of findUrls(text)) {
+    out =
+      out.slice(0, u.start) +
+      "\u0000".repeat(u.end - u.start) +
+      out.slice(u.end);
+  }
+  return out;
+}
+
 const PROJECT_TOKEN = new RegExp(`(?<=^|\\s)#([${L}][${L}._-]*)`, "gu");
 const STAGE_TOKEN = new RegExp(`(?<=^|\\s)/([${L}][${L}._-]*)`, "gu");
 
@@ -214,6 +240,17 @@ export function parseQuickAdd(
   const tokens: QuickAddToken[] = [];
   const attachments: AttachmentData[] = [];
 
+  // The star: a `!` standing alone. Looked for with every URL blanked out
+  // (same length, no spaces), so a `!` glued to a URL, which the URL pass
+  // drops as punctuation, never becomes one. Replaced by a space: the
+  // length stays, so the URLs found next keep their places.
+  let starred = false;
+  const star = STAR_TOKEN.exec(maskUrls(text));
+  if (star) {
+    starred = true;
+    text = cut(text, star.index, star.index + 1);
+  }
+
   // URLs first: they contain `/`, `#`, digits and dots that look like tokens.
   for (const found of findUrls(text).reverse()) {
     const att = detectAttachment(found.url);
@@ -224,6 +261,7 @@ export function parseQuickAdd(
   for (const a of attachments) {
     tokens.push({ kind: "attachment", text: a.url, label: a.kind });
   }
+  if (starred) tokens.push({ kind: "star", text: "!", label: "Starred" });
 
   // Project.
   let projectId: ID | null = null;
@@ -358,6 +396,7 @@ export function parseQuickAdd(
     recurrence,
     people,
     attachments,
+    starred,
     tokens,
   };
 }

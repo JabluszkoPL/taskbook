@@ -17,9 +17,11 @@ import type {
   IsoDate,
   Person,
   Project,
+  ProjectHealth,
   ProjectStatus,
   Settings,
   Stage,
+  StageReadiness,
   StageSpan,
   Task,
   TaskRef,
@@ -105,6 +107,17 @@ export interface ProjectView extends Project {
    * tasks, contains today; see core timeline.ts), or null.
    */
   currentStageId: ID | null;
+  /**
+   * Each stage's readiness (done / open top-level tasks, percent, and
+   * warnings about its end; see core readiness.ts), in stage order.
+   */
+  readiness: StageReadiness[];
+  /**
+   * On track / at risk / off track with the reasons and their tasks, and a
+   * quiet note (see core health.ts). Null for paused and archived projects
+   * and the Inbox.
+   */
+  health: ProjectHealth | null;
 }
 
 export interface PersonView extends Person {
@@ -223,6 +236,8 @@ export interface CompletionRecord {
 /** A stage on the timeline: the stage and when it runs (null = no bar). */
 export interface TimelineStage extends Stage {
   span: StageSpan | null;
+  /** How far along it is and its warnings (see core readiness.ts). */
+  readiness: StageReadiness;
 }
 
 /** One project's row group on the timeline. */
@@ -232,6 +247,8 @@ export interface TimelineProject {
   emoji: string;
   color: string;
   status: ProjectStatus;
+  /** As on ProjectView: null for paused projects. */
+  health: ProjectHealth | null;
   /** The stage running today, or null. */
   currentStageId: ID | null;
   /** In stage order. */

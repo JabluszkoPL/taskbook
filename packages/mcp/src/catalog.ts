@@ -81,6 +81,8 @@ const PROJECT = str("The project's id or exact name (case-insensitive).");
 const STAGE = str("A stage of that project: id or exact name.");
 const DRAFT =
   "Text prepared ahead for the user to copy and paste elsewhere (a message, a reply, a comment): shown on the task's row with a copy button. Write it ready to send. @mentions in it link nobody.";
+const STARRED =
+  "The priority star: starred tasks come first within each day of the agenda and each stage of a project's list. Use it for what the user should do first.";
 const STATUS: JsonSchema = {
   type: "string",
   enum: ["todo", "doing", "waiting", "done", "cancelled"],
@@ -168,7 +170,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_agenda",
     "Get the agenda",
-    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks (with waitingOn, the person, and waitingSince; their due date is the follow-up date). Each task: id, title, status, due, project, stage, people, links.",
+    "Today's agenda: overdue open tasks (status unknown until confirmed), tasks due today, tasks due in the next N days grouped by day, and waiting tasks (with waitingOn, the person, and waitingSince; their due date is the follow-up date). Starred tasks come first within overdue, today and each day. Each task: id, title, status, due, project, stage, people, links, starred: true when starred.",
     obj({
       days: int("How many days after today to include (default 7).", 0, 60),
     }),
@@ -177,7 +179,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_projects",
     "List projects",
-    "Projects with id, status, stages (with their set dates, if any), the current stage (the one running today), counts (open, overdue, due today, done), the next deadline and links. Archived projects only with include_archived.",
+    'Projects with id, status, stages (with their set dates, if any), the current stage (the one running today), health (active projects: On track / At risk / Off track with the reasons, and a quiet note after 14 days without changes), stageReadiness (per stage with tasks: percent of top-level tasks done and warnings such as "Ends in 2 days, 3 open"), counts (open, overdue, due today, done), the next deadline and links. Archived projects only with include_archived.',
     obj({
       include_archived: bool("Include archived projects (default false)."),
     }),
@@ -186,7 +188,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_project",
     "Get a project",
-    "One project: description, links, the current stage, stages in order with their set dates, their span (own dates, or derived from their tasks' due dates) and open tasks, open tasks without a stage, and recent history.",
+    "One project: description, links, health (active projects: On track / At risk / Off track, each reason with its tasks, and a quiet note), the current stage, stages in order with their set dates, their span (own dates, or derived from their tasks' due dates), readiness (top-level tasks done / open, percent done, and warnings - ending soon, ended, slipping - each with its open tasks) and open tasks, open tasks without a stage, and recent history.",
     obj(
       {
         project: PROJECT,
@@ -199,7 +201,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_timeline",
     "Get the timeline",
-    'Stages of active projects (paused too with include_paused) that run in a date range, as spans: start, end, and from "dates" (the stage\'s own dates), "tasks" (derived from its tasks\' due dates) or both; plus each project\'s current stage. Default range: three months from the start of last month.',
+    'Stages of active projects (paused too with include_paused) that run in a date range, as spans: start, end, and from "dates" (the stage\'s own dates), "tasks" (derived from its tasks\' due dates) or both, and readiness (percent of top-level tasks done, warnings); plus each project\'s current stage and health. Default range: three months from the start of last month.',
     obj({
       from: date("Range start (default: first day of last month)"),
       to: date("Range end, inclusive (default: three months after from)"),
@@ -210,7 +212,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_tasks",
     "List tasks",
-    "Tasks matching filters, by due date (undated last). Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; blocked tasks with their openBlockers).",
+    "Tasks matching filters, by due date (undated last), or starred first with sort: starred. Open tasks only unless include_done or status says otherwise. Returns total and the tasks (id, title, status, due, project, stage, people, links; starred: true when starred; blocked tasks with their openBlockers).",
     obj({
       project: PROJECT,
       stage: STAGE,
@@ -227,6 +229,13 @@ const ENTRIES: ToolEntry[] = [
       blocked: bool(
         "true = only tasks blocked by an open task, false = only tasks that are not.",
       ),
+      starred: bool("true = only starred tasks, false = only unstarred ones."),
+      sort: {
+        type: "string",
+        enum: ["due", "starred"],
+        description:
+          "due (default): by due date. starred: starred first, then by due date.",
+      },
       limit: int("Most tasks to return (default 50).", 1, 500),
     }),
     (ctx, args) => read.listTasks(ctx, args),
@@ -266,7 +275,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_template",
     "Get a template",
-    "One template: its stages and task blueprints with day offsets from the anchor date, weekend rule, time, people and subtasks.",
+    "One template: its stages and task blueprints with day offsets from the anchor date, weekend rule, time, people, star and subtasks.",
     obj({ template: str("The template's id or exact name.") }, ["template"]),
     (ctx, args) => read.getTemplate(ctx, args),
   ),
@@ -329,6 +338,9 @@ const ENTRIES: ToolEntry[] = [
         "Notes (plain text / light markdown). @mentions link people.",
       ),
       draft: text(DRAFT),
+      starred: bool(
+        `${STARRED} Default false; a standalone ! in line stars it too.`,
+      ),
       status: STATUS,
       due: date("Due date; default today (every task has one)"),
       time: time("Due time"),
@@ -350,7 +362,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "update_task",
     "Update a task",
-    "Change a task's title, notes, draft, status, who it waits on, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
+    "Change a task's title, notes, draft, star, status, who it waits on, due date and time, reminder or repeat rule; clear lists fields to remove (the due date can be moved, never removed). Use move_task to change project or stage. Returns the updated task.",
     obj(
       {
         task: TASK,
@@ -358,6 +370,7 @@ const ENTRIES: ToolEntry[] = [
         title: str("New title."),
         notes: text("New notes (replaces the old ones)."),
         draft: text(`${DRAFT} Replaces the old one.`),
+        starred: bool(`${STARRED} true stars it, false removes the star.`),
         status: STATUS,
         waiting_on: {
           type: "string",
@@ -770,5 +783,6 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.
 - A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
-- Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today).
+- Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today). Each stage's readiness is the share of its top-level tasks done (cancelled ones left out); its warnings say when a stage ends within 3 days or has ended with tasks still open, or has open tasks due after its own end date (slipping).
+- Active projects have a health: Off track when a stage with its own end date has ended with tasks open or 3+ tasks are overdue; At risk when a task is overdue, a stage is slipping, a task has been blocked for over 3 days or waiting for over 7; else On track. "Quiet" means no change in 14 days or more. Each reason lists its tasks in get_project.
 - create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields.`;

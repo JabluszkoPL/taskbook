@@ -10,6 +10,7 @@ const base: Task = {
   title: "Write brief",
   notes: "",
   draft: "",
+  starred: false,
   status: "todo",
   waitingOn: null,
   waitingSince: null,

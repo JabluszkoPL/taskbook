@@ -5,6 +5,7 @@ import {
   TIMELINE_MONTHS,
   addDays,
   addMonths,
+  healthLabel,
   spanOverlaps,
   timelineRange,
   type ID,
@@ -17,6 +18,8 @@ import {
   lookup,
   personSummary,
   projectSummary,
+  healthSummaryJson,
+  readinessSummary,
   taskRef,
   spanSummary,
   taskSummary,
@@ -69,19 +72,29 @@ export function getProject(
   const byStage = (stageId: ID | null) =>
     open.filter((t) => t.stageId === stageId).map((t) => taskSummary(t, l));
   const spans = new Map(ctx.store.stageSpans(p.id).map((s) => [s.id, s.span]));
-  const { stageDates: _dates, ...summary } = projectSummary(p);
+  const readiness = new Map(p.readiness.map((r) => [r.stageId, r]));
+  const {
+    stageDates: _dates,
+    stageReadiness: _readiness,
+    ...summary
+  } = projectSummary(p);
   return {
     ...summary,
+    ...(p.health ? { health: healthSummaryJson(p.health, true) } : {}),
     description: p.description,
-    stages: p.stages.map((s) => ({
-      id: s.id,
-      name: s.name,
-      ...(s.note ? { note: s.note } : {}),
-      startDate: s.startDate,
-      endDate: s.endDate,
-      span: spanSummary(spans.get(s.id) ?? null),
-      openTasks: byStage(s.id),
-    })),
+    stages: p.stages.map((s) => {
+      const r = readiness.get(s.id);
+      return {
+        id: s.id,
+        name: s.name,
+        ...(s.note ? { note: s.note } : {}),
+        startDate: s.startDate,
+        endDate: s.endDate,
+        span: spanSummary(spans.get(s.id) ?? null),
+        readiness: r ? readinessSummary(r) : null,
+        openTasks: byStage(s.id),
+      };
+    }),
     openTasksWithoutStage: byStage(null),
     recentHistory: ctx.store
       .history({ projectId: p.id, limit: args.history_limit ?? 15 })
@@ -125,11 +138,13 @@ export function getTimeline(
       id: p.id,
       name: p.name,
       status: p.status,
+      ...(p.health ? { health: healthLabel(p.health.level) } : {}),
       ...(current ? { currentStage: current.name } : {}),
       stages: stages.map((s) => ({
         id: s.id,
         name: s.name,
         ...spanSummary(s.span)!,
+        readiness: readinessSummary(s.readiness),
       })),
     });
   }
@@ -155,6 +170,8 @@ export interface ListTasksArgs {
   text?: string;
   include_done?: boolean;
   blocked?: boolean;
+  starred?: boolean;
+  sort?: "due" | "starred";
   limit?: number;
 }
 
@@ -182,9 +199,10 @@ export function listTasks(ctx: ToolContext, args: ListTasksArgs) {
       ...(args.overdue !== undefined ? { overdue: args.overdue } : {}),
       ...(args.text ? { text: args.text } : {}),
       ...(args.blocked !== undefined ? { blocked: args.blocked } : {}),
+      ...(args.starred !== undefined ? { starred: args.starred } : {}),
       includeDone: args.include_done ?? false,
     },
-    "due",
+    args.sort === "starred" ? "starred" : "due",
   );
   const l = lookup(ctx.store);
   return {
@@ -241,9 +259,7 @@ export function listJiraLinks(
       .listTasks({ includeDone: args.include_done ?? false })
       .map((t) => [t.id, t]),
   );
-  const projects = new Map(
-    ctx.store.listProjects({ includeArchived: true }).map((p) => [p.id, p]),
-  );
+  const projects = ctx.store.projectNames();
   const tickets = new Map<
     string,
     {
@@ -267,7 +283,7 @@ export function listJiraLinks(
         }
       : {
           attachment: a.id,
-          project: projects.get(a.projectId ?? "")?.name ?? a.projectId,
+          project: projects.get(a.projectId ?? "") ?? a.projectId,
         };
     let t = tickets.get(a.key);
     if (!t) {

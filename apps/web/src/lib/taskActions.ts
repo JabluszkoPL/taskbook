@@ -2,7 +2,7 @@
  * Task actions shared by rows, cards, the panel, the bulk bar and keyboard
  * shortcuts: each calls the API and reports failure in a toast, so callers
  * stay one line. Changes the user may regret (complete, reopen, status,
- * delete, move, due date, postpone, bulk) go through `undoable`: a toast
+ * delete, move, due date, postpone, star, bulk) go through `undoable`: a toast
  * with Undo, and Cmd+Z (lib/undo.ts).
  */
 import { useMemo } from "react";
@@ -71,6 +71,24 @@ export function assistantDoneMessage(
 export function completedMessage(task: TaskView, today: IsoDate): string {
   const next = doneMessage(task, today);
   return `Done: ${task.title}${next ? `. ${next.replace(/^Done\. /, "")}` : ""}`;
+}
+
+/**
+ * Star or unstar one task. Kept as one small function so the toggle can be
+ * registered as an undoable action in one place.
+ */
+export function toggleStar(
+  task: Pick<TaskView, "id" | "starred">,
+): Promise<TaskView> {
+  return api.updateTask(task.id, { starred: !task.starred });
+}
+
+/**
+ * What `*` or the bulk bar does to several tasks: star them all, unless
+ * every one already has a star, then unstar them all.
+ */
+export function starAllNext(starred: readonly boolean[]): boolean {
+  return !starred.every(Boolean);
 }
 
 export function useTaskActions() {
@@ -196,6 +214,26 @@ export function useTaskActions() {
         if (done) toast(`Nudged. Follow up ${shortDate(done.dueDate, today)}`);
         return done;
       },
+      /** Star or unstar one task; Undo (or Cmd+Z) puts it back. */
+      toggleStar: (task: Pick<TaskView, "id" | "starred">) =>
+        undoable(
+          () => toggleStar(task),
+          (t) => `${t.starred ? "Starred" : "Unstarred"}: ${t.title}`,
+        ),
+      /**
+       * Star (or unstar) several tasks in one transaction; Undo (or Cmd+Z)
+       * takes the lot back.
+       */
+      setStars: (ids: readonly ID[], starred: boolean) =>
+        undoable(
+          () => api.bulk({ ids: [...ids], action: "star", starred }),
+          (res) => {
+            const n = res.ids.length;
+            if (n === 0)
+              return starred ? "Already starred" : "None were starred";
+            return `${starred ? "Starred" : "Unstarred"} ${n} task${n === 1 ? "" : "s"}`;
+          },
+        ),
       setDue: (id: ID, dueDate: IsoDate) =>
         undoable(
           () => api.updateTask(id, { dueDate }),

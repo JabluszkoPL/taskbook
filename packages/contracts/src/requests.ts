@@ -96,6 +96,8 @@ export interface CreateTaskRequest {
   notes?: string;
   /** Text prepared to copy later; see Task.draft. */
   draft?: string;
+  /** The priority star; default false. */
+  starred?: boolean;
   /** Default: Inbox (or the parent's project for a subtask). */
   projectId?: ID;
   stageId?: ID | null;
@@ -127,6 +129,8 @@ export interface UpdateTaskRequest {
   notes?: string;
   /** "" clears it. */
   draft?: string;
+  /** The priority star. */
+  starred?: boolean;
   /** Leaving `waiting` clears waitingOn. */
   status?: TaskStatus;
   /**
@@ -197,6 +201,8 @@ export type BulkRequest =
   | { ids: ID[]; action: "postpone"; by: PostponeBy; weekendAware?: boolean }
   | { ids: ID[]; action: "move"; projectId: ID; stageId?: ID | null }
   | { ids: ID[]; action: "status"; status: TaskStatus }
+  /** Star or unstar them all; the response lists the ones that changed. */
+  | { ids: ID[]; action: "star"; starred: boolean }
   | { ids: ID[]; action: "delete" };
 
 export interface BulkResponse {
@@ -237,6 +243,8 @@ export interface TaskListQuery {
   parent?: ID | "none";
   /** `true` = only tasks with an open blocker, `false` = only without. */
   blocked?: "true" | "false";
+  /** `true` = only starred tasks, `false` = only tasks without a star. */
+  starred?: "true" | "false";
   sort?: TaskSort;
   limit?: string;
 }

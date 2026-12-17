@@ -33,6 +33,7 @@ export interface PlannedTask {
   title: string;
   notes: string;
   draft: string;
+  starred: boolean;
   dueDate: IsoDate | null;
   dueTime: ClockTime | null;
   /** Handles, without `@`. */
@@ -75,6 +76,7 @@ function planTask(
     title: bp.title.trim(),
     notes: bp.notes ?? "",
     draft: bp.draft ?? "",
+    starred: bp.starred === true,
     dueDate,
     dueTime: dueDate && bp.time && isClockTime(bp.time) ? bp.time : null,
     people: [
@@ -106,6 +108,8 @@ export interface SourceTask {
   notes: string;
   /** Absent = none (older callers). */
   draft?: string;
+  /** Absent = not starred (older callers). */
+  starred?: boolean;
   dueDate: IsoDate | null;
   dueTime: ClockTime | null;
   people: string[];
@@ -127,6 +131,7 @@ function blueprintOf(
   const bp: TaskBlueprint = { title: task.title };
   if (task.notes) bp.notes = task.notes;
   if (task.draft) bp.draft = task.draft;
+  if (task.starred) bp.starred = true;
   if (task.dueDate) {
     bp.offsetDays = diffDays(anchor, task.dueDate);
     bp.weekend = "keep";
@@ -186,6 +191,8 @@ function checkBlueprint(
     return `${path}.notes must be text.`;
   if (b.draft !== undefined && typeof b.draft !== "string")
     return `${path}.draft must be text.`;
+  if (b.starred !== undefined && typeof b.starred !== "boolean")
+    return `${path}.starred must be true or false.`;
   if (
     b.offsetDays !== undefined &&
     b.offsetDays !== null &&

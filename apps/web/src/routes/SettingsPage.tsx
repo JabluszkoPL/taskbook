@@ -320,6 +320,7 @@ function ShortcutList() {
     ["⌘K or /", "Search and commands"],
     ["Enter", "Open the focused task"],
     ["X", "Mark the focused (or open) task done / not done"],
+    ["*", "Star or unstar the selected, focused (or open) task"],
     ["↑ ↓", "Move between tasks"],
     ["Space, ⌘-click, ⇧-click", "Select tasks for bulk actions"],
     ["F2 or double-click", "Rename a task in place"],

@@ -192,6 +192,7 @@ textarea.project-desc:focus {
 }
 .stage-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
   padding: 2px 4px 6px;
@@ -229,6 +230,90 @@ textarea.project-desc:focus {
 }
 .stage-note {
   font-size: 12px;
+}
+
+/* --- stage readiness: a slim bar + percent, and warning badges --- */
+.readiness {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.readiness-track {
+  position: relative;
+  width: 64px;
+  height: 4px;
+  border-radius: var(--radius-pill);
+  background: var(--hover-soft);
+  overflow: hidden;
+}
+.readiness-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: inherit;
+  background: var(--accent-mid);
+}
+.readiness-fill.full {
+  background: var(--ok);
+}
+.readiness-pct {
+  min-width: 3ch;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.readiness-warnings {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+.readiness-warn {
+  gap: 4px;
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+.readiness-warn:hover {
+  filter: brightness(0.97);
+}
+.readiness-warn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.board-col > .readiness-warnings {
+  margin: 0 4px var(--space-2);
+}
+/* The compact alert (timeline rows): a toned icon button. */
+.readiness-alert {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-pill);
+  cursor: pointer;
+}
+.readiness-alert.warning {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.readiness-alert.danger {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+.readiness-alert:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+.stage-readiness-slot {
+  display: inline-flex;
+  justify-content: flex-end;
+  flex: none;
+  width: 104px;
 }
 
 /* --- board --- */
@@ -678,4 +763,43 @@ input.stage-title-input:hover {
 }
 .blueprint-details textarea {
   width: 100%;
+}
+
+/* Project health: a toned dot and label, a menu of reasons when there are
+   any, and a muted "Quiet" note. */
+.health {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-width: 0;
+}
+.health-btn {
+  border: none;
+  cursor: pointer;
+  font-family: inherit;
+}
+.health-btn:hover {
+  filter: brightness(0.97);
+}
+.health-btn:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+/* Long task titles end in an ellipsis instead of scrolling sideways. */
+.health-menu .menu-item > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.health-quiet {
+  font-size: 12px;
+  color: var(--muted);
+}
+.health-sm .badge {
+  padding: 0 7px;
+  font-size: 11px;
+}
+.health-sm .health-quiet {
+  font-size: 11px;
 }

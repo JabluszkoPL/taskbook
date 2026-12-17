@@ -18,6 +18,13 @@ export interface MenuItem {
   disabled?: boolean;
   /** Draws a separator above this item. */
   separator?: boolean;
+  /**
+   * A small heading above this item, starting a group (not focusable). The
+   * group's items are described by it (aria-describedby), so a screen
+   * reader says why they are listed; a separator without a heading ends
+   * the group.
+   */
+  heading?: string;
 }
 
 interface MenuProps {
@@ -29,6 +36,10 @@ interface MenuProps {
   className?: string;
   /** A heading inside the popup. */
   title?: string;
+  /** The popup's least width in pixels (default 190). */
+  width?: number;
+  /** An extra class on the popup. */
+  menuClassName?: string;
 }
 
 /**
@@ -36,16 +47,32 @@ interface MenuProps {
  * Arrow keys move, Enter/Space run, Escape closes and returns focus. The list
  * is portalled to <body> so scroll containers can't clip it.
  */
-export function Menu({ label, trigger, items, className, title }: MenuProps) {
+export function Menu({
+  label,
+  trigger,
+  items,
+  className,
+  title,
+  width = 190,
+  menuClassName,
+}: MenuProps) {
   const id = useId();
   const btnRef = useRef<HTMLButtonElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const box = usePopupBox(btnRef, open, 190);
+  const box = usePopupBox(btnRef, open, width);
   const enabled = items
     .map((it, i) => (it.disabled ? -1 : i))
     .filter((i) => i >= 0);
+  // Each item's group heading id, if it is in a headed group.
+  const headingId = (i: number) => `${id}-heading-${i}`;
+  let group: string | undefined;
+  const describedBy = items.map((it, i) => {
+    if (it.heading) group = headingId(i);
+    else if (it.separator) group = undefined;
+    return group;
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -118,7 +145,7 @@ export function Menu({ label, trigger, items, className, title }: MenuProps) {
             role="menu"
             aria-label={label}
             tabIndex={-1}
-            className="menu"
+            className={"menu" + (menuClassName ? " " + menuClassName : "")}
             style={box}
             onKeyDown={onKeyDown}
             onClick={(e) => e.stopPropagation()}
@@ -129,10 +156,20 @@ export function Menu({ label, trigger, items, className, title }: MenuProps) {
                 {item.separator && (
                   <div className="menu-sep" role="separator" />
                 )}
+                {item.heading && (
+                  <div
+                    id={headingId(i)}
+                    className="menu-heading"
+                    role="presentation"
+                  >
+                    {item.heading}
+                  </div>
+                )}
                 <button
                   type="button"
                   role="menuitem"
                   tabIndex={-1}
+                  aria-describedby={describedBy[i]}
                   disabled={item.disabled}
                   className={
                     "menu-item" +

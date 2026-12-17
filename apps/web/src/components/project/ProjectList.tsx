@@ -1,6 +1,6 @@
 import { useState, type DragEvent } from "react";
 import type { ProjectView, TaskView } from "@taskbook/contracts";
-import { isClosed, type ID, type Stage } from "@taskbook/core";
+import { compareStarred, isClosed, type ID, type Stage } from "@taskbook/core";
 import {
   acceptTaskDrop,
   draggedTask,
@@ -14,6 +14,11 @@ import { useAppData } from "../../lib/appData";
 import { useLingeringDay, useLingeringEntries } from "../../lib/lingering";
 import { useTaskActions } from "../../lib/taskActions";
 import { QuickAdd } from "../tasks/QuickAdd";
+import {
+  ReadinessBar,
+  ReadinessWarnings,
+  readinessByStage,
+} from "./StageReadiness";
 import { TaskRow } from "../tasks/TaskRow";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -87,9 +92,10 @@ function useCollapsed(
 }
 
 /**
- * The project's tasks grouped by stage, in manual order. Drag rows to
- * reorder or to move them to another stage; the row menu has Move up / Move
- * down / Move to stage for the keyboard. Done tasks hide behind "Show done".
+ * The project's tasks grouped by stage, starred first, then in manual order.
+ * Drag rows to reorder or to move them to another stage; the row menu has
+ * Move up / Move down / Move to stage for the keyboard. Done tasks hide
+ * behind "Show done".
  */
 export function ProjectList({
   project,
@@ -110,6 +116,7 @@ export function ProjectList({
     pos: "before" | "after";
   } | null>(null);
   const groups = groupsOf(project, tasks);
+  const readiness = readinessByStage(project);
   const doneCount = tasks.filter((t) => isClosed(t.status)).length;
   const draggable = project.status !== "archived";
 
@@ -136,8 +143,12 @@ export function ProjectList({
     visible: TaskView[],
   ): MenuItem[] => {
     const at = visible.findIndex((t) => t.id === task.id);
-    const prev = visible[at - 1];
-    const next = visible[at + 1];
+    // Starred tasks lead their stage, so a row moves only among the rows
+    // with the same star.
+    const sameStar = (t: TaskView | undefined) =>
+      t && t.starred === task.starred ? t : undefined;
+    const prev = sameStar(visible[at - 1]);
+    const next = sameStar(visible[at + 1]);
     const ids = group.all.map((t) => t.id);
     const items: MenuItem[] = [
       {
@@ -183,9 +194,29 @@ export function ProjectList({
     group: Group,
     row: TaskView,
     nextId: ID | null,
+    visible: TaskView[],
   ) => {
     if (!acceptTaskDrop(e)) return;
     e.stopPropagation();
+    const dragged = tasks.find((t) => t.id === draggedTask());
+    if (dragged && dragged.starred !== row.starred) {
+      // Starred tasks lead the stage: the row lands at the edge of the
+      // rows with its own star, so the line shows that edge.
+      const firstPlain = visible.find((t) => !t.starred && t.id !== dragged.id);
+      const lastStarred = visible
+        .filter((t) => t.starred && t.id !== dragged.id)
+        .at(-1);
+      const edge = dragged.starred ? lastStarred : firstPlain;
+      const at = edge ?? lastStarred ?? firstPlain;
+      if (!at) return;
+      setOver({
+        group: group.key,
+        before: firstPlain?.id ?? null,
+        row: at.id,
+        pos: at === firstPlain ? "before" : "after",
+      });
+      return;
+    }
     const top = upperHalf(e);
     setOver({
       group: group.key,
@@ -224,9 +255,10 @@ export function ProjectList({
       </div>
 
       {groups.map((group) => {
-        const visible = group.all.filter(
-          (t) => showDone || !isClosed(t.status) || live.has(t.id),
-        );
+        // Starred first; the sort is stable, so manual order holds within.
+        const visible = group.all
+          .filter((t) => showDone || !isClosed(t.status) || live.has(t.id))
+          .sort(compareStarred);
         const open = group.all.filter((t) => !isClosed(t.status)).length;
         const isCollapsed = collapsed.has(group.key);
         const listId = `stage-${group.key}`;
@@ -282,8 +314,20 @@ export function ProjectList({
               <span className="stage-count" aria-label={`${open} open`}>
                 {open}
               </span>
+              {group.stage && (
+                <ReadinessBar
+                  readiness={readiness.get(group.stage.id)}
+                  name={group.name}
+                />
+              )}
               {group.stage?.note && (
                 <span className="stage-note muted">{group.stage.note}</span>
+              )}
+              {group.stage && (
+                <ReadinessWarnings
+                  readiness={readiness.get(group.stage.id)}
+                  name={group.name}
+                />
               )}
             </div>
             {!isCollapsed && (
@@ -315,6 +359,7 @@ export function ProjectList({
                                     group,
                                     t,
                                     visible[i + 1]?.id ?? null,
+                                    visible,
                                   ),
                               }
                             : undefined

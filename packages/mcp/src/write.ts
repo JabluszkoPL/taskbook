@@ -49,6 +49,7 @@ export interface CreateTaskArgs {
   parent?: string;
   notes?: string;
   draft?: string;
+  starred?: boolean;
   status?: TaskStatus;
   due?: string;
   time?: string;
@@ -90,6 +91,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
       {
         ...(args.notes !== undefined ? { notes: args.notes } : {}),
         ...(args.draft !== undefined ? { draft: args.draft } : {}),
+        ...(args.starred !== undefined ? { starred: args.starred } : {}),
         ...(args.status ? { status: args.status } : {}),
         ...(args.due ? { dueDate: args.due } : {}),
         ...(args.time ? { dueTime: args.time } : {}),
@@ -109,6 +111,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         title: args.title!,
         notes: args.notes,
         draft: args.draft,
+        starred: args.starred,
         projectId: project?.id,
         stageId: stage?.id ?? null,
         parentId: parent?.id ?? null,
@@ -132,6 +135,7 @@ export interface UpdateTaskArgs {
   title?: string;
   notes?: string;
   draft?: string;
+  starred?: boolean;
   status?: TaskStatus;
   due?: string;
   time?: string;
@@ -149,6 +153,7 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
   if (args.title !== undefined) patch.title = args.title;
   if (args.notes !== undefined) patch.notes = args.notes;
   if (args.draft !== undefined) patch.draft = args.draft;
+  if (args.starred !== undefined) patch.starred = args.starred;
   if (args.status !== undefined) patch.status = args.status;
   if (args.due !== undefined) patch.dueDate = args.due;
   if (args.time !== undefined) patch.dueTime = args.time;

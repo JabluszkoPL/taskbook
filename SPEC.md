@@ -66,12 +66,49 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   span holds today (when several do, the one that started last, then the
   later stage). Templates never carry stage dates: saving one leaves them
   out, a project created from one starts without them (spans come from its
-  tasks).
+  tasks). A stage's **readiness** is done / (open + done) of its top-level
+  tasks (subtasks are steps of their parent and do not count; cancelled ones
+  never do), shown as a percent rounded down (100% only when all are done;
+  none with nothing to count). Its **warnings**, each listing the open tasks
+  behind it: "Ends in N days, M open" (also "Ends today" / "tomorrow") when
+  the span's end (own or derived) is at most 3 days away with tasks open;
+  "Ended N days ago, M open" once the end has passed with tasks open;
+  "Slipping: K due after the stage ends" when the stage has its own end date
+  and open tasks are due after it. Archived projects show no readiness.
+- **Project health**: every active project (not paused, archived or the
+  Inbox) is "On track", "At risk" or "Off track" (success / warning /
+  danger tones), the first rule that matches:
+
+  | Level     | When                                                                                                                                                                    |
+  | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | Off track | a stage with its own end date has ended with tasks still open (its "Ended" warning), or 3 or more open tasks are overdue                                                |
+  | At risk   | 1 or 2 open tasks are overdue, a stage is slipping, an open task has been blocked by an open task for more than 3 days, or a task has been waiting for more than 7 days |
+  | On track  | none of these                                                                                                                                                           |
+
+  Each reason lists its tasks ("Beta ended 4 days ago, 2 open", "3 tasks
+  overdue", "Beta slipping: 2 tasks due after it ends", "1 task blocked for
+  over 3 days", "1 task waiting for over 7 days"). Overdue counts every open
+  task due before today, subtasks and waiting ones (a passed follow-up date)
+  included. A stage that only ends soon ("Ends in 2 days") does not count,
+  nor does one whose end comes from its tasks' due dates having "ended":
+  that end is its last due date, so its open tasks are simply overdue.
+  Blocked time runs from the oldest link to a still-open blocker. A project
+  with no change for 14 days or more (no history event other than the
+  system's, such as a recurring roll-over or a Jira status refresh) is also
+  **Quiet**: a note beside the level that does not change it. The health
+  shows as a toned dot and label on Projects cards, in the project page
+  header and on Timeline project rows; with reasons it is a button whose
+  menu lists each reason over its tasks (picking one opens it).
 - **Task**: title, notes (plain text / light markdown), draft (optional text
   prepared ahead to paste somewhere else, such as a Slack message or a reply:
   it shows on the task's row and board card as a chip that copies
   the whole draft in one click; its `@mentions` link nobody; it carries over
-  to the next occurrence of a repeating task and through templates), status (todo / doing /
+  to the next occurrence of a repeating task and through templates), star
+  (a priority flag, off by default: starred tasks come first within each
+  group of Today (overdue, today, each of the next days) and Upcoming (each
+  day) and within each stage of a project's List, manual order kept inside;
+  the next occurrence of a repeating task keeps it; template blueprints
+  carry it; backups keep it, older backups restore without), status (todo / doing /
   waiting / done / cancelled), waiting on (optional: the person a waiting
   task waits on, and when the wait started; setting the person makes the
   task waiting and links the person to it; leaving waiting, done included,
@@ -132,7 +169,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
 - **Comment**: text on a task, with time. Part of the task's history.
 - **History event**: log of every change (kept 14 days, newest 2000; field
   changes can be undone from the list) (task created, renamed,
-  status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
+  status changed, waiting on changed, completed, reopened, starred / unstarred, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
   status changed, blocker added / removed, unblocked, comment,
   moved to trash, restored, deleted forever, template applied, project
@@ -141,7 +178,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   catches up a repeating task), time, before/after summary.
   Shown per task, per project and globally.
 - **Template**: name, description, kind `project` (several stages) or `stage`
-  (one list). Contains stages, each with task blueprints: title, notes, draft,
+  (one list). Contains stages, each with task blueprints: title, notes, draft, star,
   offset in days from the anchor date (may be negative, weekend-aware option:
   shift to Friday/Monday), optional time, people, attachments, subtasks.
   Actions: create a project from a template with an anchor date; apply a stage
@@ -184,36 +221,49 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   `quarterly`) count only at the end of the line or right before its date,
   so "Prepare daily report" keeps its title. An explicit repeat (MCP
   `repeat`) beats the line's.
-  URLs -> attachments. Show a live preview of what was parsed before saving,
-  the repeat in the same words as on task rows.
+  A `!` standing alone (`Fix crash ! tomorrow`) stars the task and leaves
+  the title; a `!` inside a word or a URL (`Wow!`, `!important`, `!!`)
+  stays. URLs -> attachments. Show a live preview of what was parsed before
+  saving (a star token for `!`), the repeat in the same words as on task
+  rows.
 - **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
   then Today, then the next 7 days, then Waiting grouped by the person waited
   on, nobody named last; rows show "Waiting on Maya · 3d"; a waiting task
   due today or overdue has a "Nudge" action that copies its draft if it has
   one, adds the comment "Nudged" and moves the follow-up date 2 working days
   on), Upcoming (grouped by day, ~4 weeks), All tasks (filters: project,
-  person, status, has due, text search; sort), Projects (cards with counts and
-  next deadline and the current stage), Timeline (below), Project page, People (person page = what waits on them
+  person, status, starred, has due, text search; sort: due date, starred
+  first (then due date), manual, newest, recently changed, title), Projects (cards with counts and
+  next deadline, the current stage and the health badge), Timeline (below), Project page, People (person page = what waits on them
   and their open tasks),
   Templates, History (global activity feed, filter by project / date),
   Trash (below), Achievements, Notifications, Settings.
-- **Project page**: header (emoji, name, status, links and Slack attachments
-  as chips, description), tabs **List** (grouped by stage, drag to reorder and
+- **Project page**: header (emoji, name, status, health, links and Slack
+  attachments as chips, description), tabs **List** (grouped by stage, drag to reorder and
   to move between stages, collapse stages, done items hidden behind "Show
-  done"), **Board** (columns = stages, or toggle columns = status; drag cards),
+  done"; each stage header shows its readiness as a slim bar with the
+  percent, and its warnings as toned badges whose menu lists the tasks behind
+  them, picking one opens it), **Board** (columns = stages, or toggle columns
+  = status; drag cards; in stage mode each column header has the readiness
+  bar and warnings too),
   **Calendar** (month grid of due dates; drag a task to another day re-dates
   it; there is no "No date" list since every task has a date), **History** (project activity), **Settings** (stages CRUD + reorder,
   each stage's start and end date (optional; an end before the start is
-  refused), save as template, archive).
+  refused) and its readiness bar, save as template, archive).
 - **Timeline** (`/timeline`, sidebar and Cmd+K): one row group per active
   project (paused ones behind a "Show paused" toggle; archived and the Inbox
-  never), each stage a horizontal bar over week columns, a today line, and a
+  never; each project's name has its health badge), each stage a
+  horizontal bar over week columns, a today line, and a
   range of three months from the start of last month with previous / next
   month and Today buttons. Bars from the stage's own dates are solid; spans
   derived from task due dates are lighter and dashed (only the derived end,
   when the stage has one own date); a stage with no span says "No dates",
   one outside the range says when it runs. The current stage is marked
-  "now". Clicking a bar or a project's name opens the project; dates are
+  "now". A thin fill along the bottom of a bar shows the stage's readiness
+  (the share of its tasks done, as a share of the drawn bar; not a position
+  in time); a stage with warnings has a toned alert icon by its name whose
+  menu names them and lists their tasks (picking one opens it). Clicking a
+  bar or a project's name opens the project; dates are
   edited in the project's Settings (no dragging).
 - **Task detail** (side panel like a Notion page peek): editable title, status,
   "Waiting on" person picker with `@` autocomplete (and how long it has
@@ -229,9 +279,13 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   show a small "Blocked" chip whose tooltip names the open blockers.
   Completing a task in the window that unblocks others shows a toast
   "Unblocked: <title>" with Open (every window, for an MCP completion).
+- **Star toggle**: a star button on list rows and board cards (shown on
+  hover or keyboard focus, always shown, filled, once starred), in the task
+  panel header and in the row menu (Star / Remove star); `*` toggles it.
+  The template editor stars blueprints the same way.
 - **Bulk**: multi-select rows (shift/cmd click) -> postpone, move, set status,
-  delete (to the trash; a selected subtask whose parent is selected goes with
-  it).
+  star / unstar, delete (to the trash; a selected subtask whose parent is
+  selected goes with it).
 - **Trash**: deleting a task (row menu, task panel, bulk, MCP
   `delete_task`) moves it to the trash with its subtasks (`deletedAt`), with
   no question asked: a toast "Moved to trash: <title>" has Undo (and Cmd+Z
@@ -253,7 +307,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   `deletedAt`.
 - **Undo**: completing or reopening a task, changing its status, deleting it
   (to the trash), moving it to another project or stage, changing its due
-  date or postponing it, and every bulk action, made in this window, show a
+  date or postponing it, starring or unstarring it (button, row menu or
+  `*`), and every bulk action, made in this window, show a
   toast that says what happened ("Done: <title>", "Moved 3 tasks to Alpha /
   Beta", "Postponed to 15 Dec: <title>") with **Undo** for 6 s. Only the
   newest such toast shows (it takes the older one's place); other toasts
@@ -291,6 +346,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   view; run actions.
 - **Keyboard**: `N` new, `Cmd+K` palette, `Enter` open, `X` toggle done,
   `Cmd+Z` undo the last change (see Undo),
+  `*` star / unstar (the selected rows: all starred unless every one already
+  is, then all unstarred; else the focused row; else the open task),
   `Esc` close panel, `[` collapse / expand the sidebar.
 - **Collapsed sidebar**: a button at the foot of the sidebar (and `[`, and
   the palette) shrinks it to icons only (project emoji / dots, the Today
@@ -405,14 +462,17 @@ Names or ids accepted wherever Planner accepts them (exact name,
 case-insensitive; ambiguous -> error listing candidates). Every write records
 history with actor `mcp`. Tools:
 
-Read: `get_agenda` (overdue, today, next N days, waiting with who and
-since when), `list_projects` (with stage dates and the current stage),
-`get_project` (stages with their dates and spans, the current stage, open
-tasks, links, recent history), `get_timeline` (stage spans of active, or
+Read: `get_agenda` (overdue, today, next N days, starred first in each,
+waiting with who and since when), `list_projects` (with stage dates, the current stage and
+each stage's readiness and warnings, and the health of active projects),
+`get_project` (health with each reason's tasks, stages with their dates,
+spans, readiness and warnings with their tasks, the current stage, open tasks, links, recent history),
+`get_timeline` (stage spans and readiness of active, or
 also paused, projects in a date range; default three months from the start
 of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,
-text, blocked, include_done, limit), `get_task` (with comments, attachments,
+text, blocked, starred, include_done, limit; sort due or starred first), task
+results say `starred: true` when starred, `get_task` (with comments, attachments,
 blocked by, blocking, history),
 `list_people`, `list_templates`, `get_template`, `get_history` (scope task /
 project / all, since, limit), `list_notifications`, `list_trash` (deleted
@@ -421,7 +481,7 @@ Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
-line), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
+line; `starred`), `update_task` (also `starred`, and `waiting_on`: a person, or null / `""` to clear),
 `complete_task`, `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task` (to the
 trash), `restore_task` (from the trash),

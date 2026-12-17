@@ -261,6 +261,11 @@ ALTER TABLE tasks ADD COLUMN deleted_at TEXT;
 CREATE INDEX idx_tasks_deleted ON tasks(deleted_at);
 `;
 
+/** The priority star (Task.starred). */
+const V_STARRED = `
+ALTER TABLE tasks ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;
+`;
+
 export const MIGRATIONS: Migration[] = [
   { version: 1, name: "initial", up: V1 },
   { version: 2, name: "due and reminder change times", up: V2 },
@@ -271,6 +276,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 7, name: "stage dates", up: V7 },
   { version: 8, name: "task blockers", up: V8 },
   { version: 9, name: "task trash", up: V9 },
+  { version: 10, name: "task star", up: V_STARRED },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version;

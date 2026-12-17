@@ -600,6 +600,20 @@ function BlueprintRow({
         </td>
         <td className="row-actions">
           <IconButton
+            label={`Star task ${index + 1}`}
+            title={task.starred ? "Remove star" : "Star"}
+            className={"star-btn" + (task.starred ? " on" : "")}
+            aria-pressed={task.starred === true}
+            onClick={() =>
+              onChange((t) => {
+                if (t.starred) delete t.starred;
+                else t.starred = true;
+              })
+            }
+          >
+            <Icon name="star" size={14} />
+          </IconButton>
+          <IconButton
             label={open ? "Hide details" : "Notes, subtasks, links"}
             onClick={() => setOpen((o) => !o)}
             aria-expanded={open}

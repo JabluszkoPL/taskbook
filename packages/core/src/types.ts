@@ -112,6 +112,11 @@ export interface Task {
    * shown on the task's row with a copy button. "" = none.
    */
   draft: string;
+  /**
+   * A priority star: starred tasks come first within each day of Today and
+   * Upcoming and within each stage of a project's List.
+   */
+  starred: boolean;
   status: TaskStatus;
   /**
    * The person this task waits on (status `waiting`), or null. Setting it
@@ -241,6 +246,8 @@ export type HistoryKind =
   | "waiting_on_changed"
   | "task_completed"
   | "task_reopened"
+  | "task_starred"
+  | "task_unstarred"
   | "due_changed"
   | "reminder_changed"
   | "recurrence_changed"
@@ -319,6 +326,8 @@ export interface TaskBlueprint {
   notes?: string;
   /** Text to copy, see {@link Task.draft}. */
   draft?: string;
+  /** Starred, see {@link Task.starred}. Absent = not starred. */
+  starred?: boolean;
   /** Days from the anchor date (may be negative). Absent/null = no due date. */
   offsetDays?: number | null;
   weekend?: WeekendRule;

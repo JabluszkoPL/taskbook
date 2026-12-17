@@ -190,6 +190,7 @@ function createPlanned(
       title: planned.title,
       notes: planned.notes,
       draft: planned.draft,
+      starred: planned.starred,
       ...(where.parentId
         ? { parentId: where.parentId }
         : { projectId: where.projectId, stageId: where.stageId }),
@@ -321,6 +322,7 @@ function sourceTask(
     title: t.title,
     notes: t.notes,
     draft: t.draft,
+    starred: t.starred,
     dueDate: t.dueDate,
     dueTime: t.dueTime,
     people,

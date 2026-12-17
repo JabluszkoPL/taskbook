@@ -54,7 +54,7 @@ import { Icon } from "../ui/Icon";
 import { IconButton } from "../ui/IconButton";
 import { AttachmentsField } from "./AttachmentsField";
 import { BlockersSection } from "./BlockersField";
-import { DueBadge, previousDate, TaskCheck } from "./bits";
+import { DueBadge, previousDate, StarButton, TaskCheck } from "./bits";
 import { DatePickModal } from "./DatePickModal";
 import { MentionTextarea } from "./MentionTextarea";
 import { PeopleField } from "./PeopleField";
@@ -369,6 +369,12 @@ function TaskDetailView({
           )}
         </nav>
         <span className="spacer" />
+        <StarButton
+          task={task}
+          size={16}
+          className="panel-star"
+          onToggle={() => void act.toggleStar(task)}
+        />
         <button
           type="button"
           className="task-id"

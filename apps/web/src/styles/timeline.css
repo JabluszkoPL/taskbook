@@ -256,6 +256,15 @@
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
+/* Readiness: a thin fill along the bottom, as wide as the share done. */
+.tl-bar-fill {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  background: var(--bar);
+  pointer-events: none;
+}
 .tl-bar-text {
   overflow: hidden;
   text-overflow: ellipsis;

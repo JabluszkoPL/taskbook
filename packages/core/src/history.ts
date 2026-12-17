@@ -186,6 +186,15 @@ export function diffTask(
     });
   }
 
+  if (Boolean(before.starred) !== Boolean(after.starred)) {
+    out.push({
+      kind: after.starred ? "task_starred" : "task_unstarred",
+      summary: after.starred ? "Starred" : "Unstarred",
+      before: Boolean(before.starred),
+      after: Boolean(after.starred),
+    });
+  }
+
   if ((before.draft ?? "") !== (after.draft ?? "")) {
     out.push({
       kind: "draft_changed",
@@ -328,6 +337,8 @@ const TASK_FIELD: Partial<Record<HistoryEvent["kind"], string>> = {
   task_renamed: "title",
   notes_changed: "notes",
   draft_changed: "draft",
+  task_starred: "starred",
+  task_unstarred: "starred",
   status_changed: "status",
   waiting_on_changed: "waitingOn",
   task_completed: "status",

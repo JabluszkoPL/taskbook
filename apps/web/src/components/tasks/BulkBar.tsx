@@ -13,9 +13,9 @@ import { postponeChoices } from "./PostponeMenu";
 
 /**
  * Shown while rows are selected (Cmd/Shift-click): postpone, move, set
- * status or delete them all in one transaction (`POST /api/tasks/bulk`).
- * Each says so in a toast with Undo (and Cmd+Z) that takes the lot back;
- * delete moves them to the trash.
+ * status, star / unstar or delete them all in one transaction
+ * (`POST /api/tasks/bulk`). Each says so in a toast with Undo (and Cmd+Z)
+ * that takes the lot back; delete moves them to the trash.
  */
 export function BulkBar() {
   const selection = useSelection();
@@ -46,6 +46,9 @@ export function BulkBar() {
     bulk({ ids, action: "status", status: s }, (r) =>
       s === "done" ? `Done: ${many(r)}` : `${STATUS_LABEL[s]}: ${many(r)}`,
     );
+  const star = async (starred: boolean) => {
+    if (await act.setStars(ids, starred)) done();
+  };
   const moveAll = (projectId: string, stageId: string | null) => {
     const project = app.projects.find((p) => p.id === projectId);
     const stage = project?.stages.find((x) => x.id === stageId);
@@ -103,6 +106,12 @@ export function BulkBar() {
           (s) => ({ label: STATUS_LABEL[s], onSelect: () => void status(s) }),
         )}
       />
+      <Button small icon="star" onClick={() => void star(true)}>
+        Star
+      </Button>
+      <Button small onClick={() => void star(false)}>
+        Unstar
+      </Button>
       <Button
         small
         variant="danger"

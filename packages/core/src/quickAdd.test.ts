@@ -629,3 +629,67 @@ describe("dayMonthToDate", () => {
     expect(dayMonthToDate(29, 2, "2027-03-01")).toBe("2028-02-29");
   });
 });
+
+describe("quick add: star", () => {
+  it("reads a standalone ! as starred and drops it from the title", () => {
+    const r = parse("Fix crash ! tomorrow");
+    expect(r.starred).toBe(true);
+    expect(r.title).toBe("Fix crash");
+    expect(r.dueDate).toBe("2026-12-15");
+    expect(r.tokens).toContainEqual({
+      kind: "star",
+      text: "!",
+      label: "Starred",
+    });
+  });
+
+  it.each(["! Fix crash", "Fix crash !", "Fix ! crash #alpha"])(
+    "reads ! at any position: %s",
+    (line) => {
+      const r = parse(line);
+      expect(r.starred).toBe(true);
+      expect(r.title).toBe("Fix crash");
+    },
+  );
+
+  it.each([
+    "Wow! It works",
+    "Fix !important flag",
+    "Ship it!!",
+    "Read https://example.com/a!b now",
+    "Ping @jess!",
+    "Use !! for emphasis",
+  ])("leaves a ! inside words, URLs or a !! alone: %s", (line) => {
+    const r = parse(line);
+    expect(r.starred).toBe(false);
+    expect(r.tokens.some((t) => t.kind === "star")).toBe(false);
+  });
+
+  it.each([
+    "Check https://example.com!",
+    "See https://example.com/x?a=1! tomorrow",
+    "Read https://example.com/a! now",
+  ])("leaves a ! glued to a URL alone: %s", (line) => {
+    const r = parse(line);
+    expect(r.starred).toBe(false);
+    expect(r.tokens.some((t) => t.kind === "star")).toBe(false);
+    expect(r.attachments).toHaveLength(1);
+  });
+
+  it("stars with a standalone ! next to a URL, keeping the link", () => {
+    const r = parse("Read https://example.com/a ! now");
+    expect(r.starred).toBe(true);
+    expect(r.attachments.map((a) => a.url)).toEqual(["https://example.com/a"]);
+    expect(r.title).toBe("Read now");
+  });
+
+  it("keeps a later standalone ! in the title (the first wins)", () => {
+    const r = parse("Fix ! now !");
+    expect(r.starred).toBe(true);
+    expect(r.title).toBe("Fix now !");
+  });
+
+  it("is not starred without one", () => {
+    expect(parse("Plain task").starred).toBe(false);
+  });
+});

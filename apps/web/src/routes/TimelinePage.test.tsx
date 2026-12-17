@@ -4,9 +4,12 @@ import { renderApp } from "../test/render";
 import {
   ALPHA,
   bootstrap,
+  detail,
   INBOX,
   project,
+  readiness,
   stage,
+  task,
   TODAY,
 } from "../test/fixtures";
 
@@ -27,11 +30,13 @@ const ALPHA_ROW: TimelineProject = {
   emoji: "🚀",
   color: "",
   status: "active",
+  health: { level: "on_track", reasons: [], quietDays: null },
   currentStageId: "s-beta",
   stages: [
     {
       ...stage("s-pre", "alpha", "Pre-production", 0),
       span: span("2026-11-02", "2026-11-27", "both"),
+      readiness: readiness("s-pre"),
     },
     {
       ...stage("s-beta", "alpha", "Beta", 1, {
@@ -39,11 +44,17 @@ const ALPHA_ROW: TimelineProject = {
         endDate: "2026-12-31",
       }),
       span: span("2026-12-01", "2026-12-31"),
+      readiness: readiness("s-beta"),
     },
-    { ...stage("s-rel", "alpha", "Release", 2), span: null },
+    {
+      ...stage("s-rel", "alpha", "Release", 2),
+      span: null,
+      readiness: readiness("s-rel"),
+    },
     {
       ...stage("s-live", "alpha", "Live ops", 3, { startDate: "2027-06-01" }),
       span: span("2027-06-01", "2027-06-01", "end"),
+      readiness: readiness("s-live"),
     },
   ],
 };
@@ -54,11 +65,13 @@ const PAUSED_ROW: TimelineProject = {
   emoji: "",
   color: "",
   status: "paused",
+  health: null,
   currentStageId: null,
   stages: [
     {
       ...stage("s-z", "zeta", "Porting", 0),
       span: span("2026-12-10", "2027-02-15", "start"),
+      readiness: readiness("s-z"),
     },
   ],
 };
@@ -108,6 +121,74 @@ describe("timeline", () => {
     expect(within(alpha).getByText("now")).toBeInTheDocument();
     // Paused projects stay hidden until asked.
     expect(screen.queryByRole("region", { name: "Zeta Port" })).toBeNull();
+  });
+
+  it("fills bars by readiness and lists a stage's warned tasks", async () => {
+    const row: TimelineProject = {
+      ...ALPHA_ROW,
+      stages: ALPHA_ROW.stages.map((s) =>
+        s.id === "s-beta"
+          ? {
+              ...s,
+              readiness: readiness("s-beta", {
+                done: 3,
+                open: 1,
+                total: 4,
+                percent: 75,
+                end: "2026-12-31",
+                warnings: [
+                  {
+                    kind: "slipping",
+                    tasks: [
+                      { id: "t-late", title: "Polish", dueDate: "2027-01-08" },
+                    ],
+                  },
+                ],
+              }),
+            }
+          : s,
+      ),
+    };
+    const { user, server } = renderApp(
+      "/timeline",
+      {
+        "GET /api/timeline": () => ({ ...TIMELINE, projects: [row] }),
+        "GET /api/tasks/:id": () =>
+          detail(
+            task({
+              id: "t-late",
+              title: "Polish",
+              projectId: "alpha",
+              stageId: "s-beta",
+              dueDate: "2027-01-08",
+            }),
+          ),
+      },
+      bootstrap({ projects: [INBOX, ALPHA] }),
+    );
+    const alpha = await screen.findByRole("region", { name: "Alpha Launch" });
+    const beta = within(alpha).getByRole("link", {
+      name: "Beta: 1 Dec - 31 Dec (stage dates), 75% done",
+    });
+    expect(beta.querySelector<HTMLElement>(".tl-bar-fill")!.style.width).toBe(
+      "75%",
+    );
+    // Nothing to count: no fill.
+    const pre = within(alpha).getByRole("link", { name: /^Pre-production:/ });
+    expect(pre.querySelector(".tl-bar-fill")).toBeNull();
+    await user.click(
+      within(alpha).getByRole("button", {
+        name: "Beta: Slipping: 1 due after the stage ends. Show the tasks",
+      }),
+    );
+    await user.click(
+      within(await screen.findByRole("menu")).getByRole("menuitem", {
+        name: "Polish · 8 Jan 2027",
+      }),
+    );
+    await waitFor(() =>
+      expect(server.called("GET /api/tasks/t-late").length).toBeGreaterThan(0),
+    );
   });
 
   it("shows paused projects on request", async () => {

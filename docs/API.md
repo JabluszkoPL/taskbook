@@ -60,7 +60,7 @@ reconnects by itself).
 | ------ | ----------------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | GET    | `/api/health`           | `Health`        | `{ ok, version, schemaVersion }`                                                                                                   |
 | GET    | `/api/bootstrap`        | `Bootstrap`     | version, today, `doneToday`, all projects (archived included) as `ProjectView`, people, template summaries, settings, unread count |
-| GET    | `/api/agenda?days=7`    | `AgendaView`    | `overdue` ("Overdue - status unknown"), `dueToday`, `upcoming[{date,tasks}]` for the next `days` (0-60), `waiting`                 |
+| GET    | `/api/agenda?days=7`    | `AgendaView`    | `overdue` ("Overdue - status unknown"), `dueToday`, `upcoming[{date,tasks}]` for the next `days` (0-60), `waiting`; starred tasks first in `overdue`, `dueToday` and each day                 |
 | GET    | `/api/search?q=&limit=` | `SearchResults` | for Cmd+K: tasks (open first, title hits first), projects, people                                                                  |
 
 `doneToday` is how many tasks the user marked done on `today` (the host's
@@ -74,22 +74,22 @@ for today: it can go up or down. The web app celebrates every 5th one.
 
 ## Projects and stages
 
-| Method | Path                                 | Body                    | Returns             | Notes                                                                                                 |
-| ------ | ------------------------------------ | ----------------------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order. Each has `stages`, `links`, `counts`, `nextDue`, `currentStageId`       |
-| POST   | `/api/projects`                      | `CreateProjectRequest`  | `ProjectView` (201) | `stages: string[]` creates them in order                                                              |
-| POST   | `/api/projects/reorder`              | `ReorderRequest {ids}`  | `ProjectView[]`     | listed ids first in that order; Inbox stays first                                                     |
-| GET    | `/api/projects/:id`                  |                         | `ProjectView`       |                                                                                                       |
-| PATCH  | `/api/projects/:id`                  | `UpdateProjectRequest`  | `ProjectView`       | name, color, emoji, description, status (`active` / `paused` / `archived`; not for Inbox)             |
-| DELETE | `/api/projects/:id`                  |                         | 204                 | deletes its tasks too (history stays); Inbox refused. The UI should prefer archiving                  |
-| GET    | `/api/projects/:id/history`          | query as `/api/history` | `HistoryPage`       | the project's activity                                                                                |
-| POST   | `/api/projects/:id/stages`           | `CreateStageRequest`    | `Stage` (201)       | `index` to insert at a position; optional `startDate` / `endDate`                                     |
-| POST   | `/api/projects/:id/stages/reorder`   | `ReorderRequest`        | `Stage[]`           |                                                                                                       |
-| PATCH  | `/api/stages/:id`                    | `UpdateStageRequest`    | `Stage`             | name, note, `startDate`, `endDate` (`null` clears; end before start is a `400`)                       |
-| DELETE | `/api/stages/:id`                    |                         | 204                 | its tasks stay in the project without a stage                                                         |
-| POST   | `/api/projects/:id/links`            | `AttachmentInput`       | `Attachment` (201)  | a project link (Confluence, Jira epic, Slack channel, URL). Remove with `DELETE /api/attachments/:id` |
-| POST   | `/api/projects/:id/save-as-template` | `SaveTemplateRequest`   | `Template` (201)    | whole project (`kind: project`) or one `stageId` (`kind: stage`); offsets from `anchorDate`           |
-| GET    | `/api/timeline?from=&to=`            | query `TimelineQuery`   | `TimelineView`      | active and paused projects (no Inbox, nothing archived) with each stage's `span`; see below           |
+| Method | Path                                 | Body                    | Returns             | Notes                                                                                                                 |
+| ------ | ------------------------------------ | ----------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order; `stages`, `links`, `counts`, `nextDue`, `currentStageId`, `readiness`, `health`         |
+| POST   | `/api/projects`                      | `CreateProjectRequest`  | `ProjectView` (201) | `stages: string[]` creates them in order                                                                              |
+| POST   | `/api/projects/reorder`              | `ReorderRequest {ids}`  | `ProjectView[]`     | listed ids first in that order; Inbox stays first                                                                     |
+| GET    | `/api/projects/:id`                  |                         | `ProjectView`       |                                                                                                                       |
+| PATCH  | `/api/projects/:id`                  | `UpdateProjectRequest`  | `ProjectView`       | name, color, emoji, description, status (`active` / `paused` / `archived`; not for Inbox)                             |
+| DELETE | `/api/projects/:id`                  |                         | 204                 | deletes its tasks too (history stays); Inbox refused. The UI should prefer archiving                                  |
+| GET    | `/api/projects/:id/history`          | query as `/api/history` | `HistoryPage`       | the project's activity                                                                                                |
+| POST   | `/api/projects/:id/stages`           | `CreateStageRequest`    | `Stage` (201)       | `index` to insert at a position; optional `startDate` / `endDate`                                                     |
+| POST   | `/api/projects/:id/stages/reorder`   | `ReorderRequest`        | `Stage[]`           |                                                                                                                       |
+| PATCH  | `/api/stages/:id`                    | `UpdateStageRequest`    | `Stage`             | name, note, `startDate`, `endDate` (`null` clears; end before start is a `400`)                                       |
+| DELETE | `/api/stages/:id`                    |                         | 204                 | its tasks stay in the project without a stage                                                                         |
+| POST   | `/api/projects/:id/links`            | `AttachmentInput`       | `Attachment` (201)  | a project link (Confluence, Jira epic, Slack channel, URL). Remove with `DELETE /api/attachments/:id`                 |
+| POST   | `/api/projects/:id/save-as-template` | `SaveTemplateRequest`   | `Template` (201)    | whole project (`kind: project`) or one `stageId` (`kind: stage`); offsets from `anchorDate`                           |
+| GET    | `/api/timeline?from=&to=`            | query `TimelineQuery`   | `TimelineView`      | active and paused projects (no Inbox, nothing archived); each project has `health`, each stage `span` and `readiness` |
 
 A stage may have its own `startDate` / `endDate` (inclusive `YYYY-MM-DD`,
 either may be absent, end on or after start). A change is logged in the
@@ -103,17 +103,45 @@ every stage without `from` / `to`; with them (either may be left out) only
 stages whose span overlaps that range. Templates never carry stage dates:
 saving one leaves them out, creating a project from one leaves them empty.
 
+Each stage's **readiness** (`StageReadiness { stageId, done, open, total,
+percent, end, warnings }`, core `readiness.ts`) is on
+`ProjectView.readiness` (one per stage, in stage order; empty for an
+archived project) and on every `TimelineStage`. It counts the stage's
+top-level tasks only (subtasks are steps of their parent; cancelled ones
+are left out): `percent` is `floor(done / total * 100)`, `null` when there
+is nothing to count; `end` is the span's end. `warnings`, each with the
+open `tasks` behind it (`{ id, title, dueDate }`, earliest due first):
+`ending` (`days` 0-3: the end is that close and tasks are open), `ended`
+(`days` since the end, open tasks remain) and `slipping` (the stage has its
+own end date and open tasks are due after it).
+
+An active project's **health** (`ProjectHealth { level, reasons, quietDays
+}`, core `health.ts`) is on `ProjectView.health` and
+`TimelineProject.health`; `null` for paused and archived projects and the
+Inbox. `level` is `on_track`, `at_risk` or `off_track`: off track when a
+stage with its own `endDate` has ended with tasks open (readiness `ended`;
+a derived end is its last due date, so there the overdue reason covers it)
+or 3 or more open tasks are overdue; at risk when 1 or 2 are overdue, a stage is `slipping`, an open
+task has been blocked by an open task for more than 3 days (counted from
+the oldest such link) or waiting for more than 7 days; else on track.
+`reasons` (`{ kind, level, text, stageId, tasks }`, `kind` one of
+`stage_ended`, `overdue`, `slipping`, `blocked`, `waiting`; off-track ones
+first) each list their tasks (`{ id, title, dueDate }`, earliest due
+first). `quietDays` is the number of days since the last change (the newest
+history event not made by the system; the project's creation when there is
+none) once it reaches 14, else `null`; it does not change the level.
+
 ## Tasks
 
 | Method | Path                                 | Body                              | Returns              | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ------ | ------------------------------------ | --------------------------------- | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/tasks?...`                     |                                   | `TaskView[]`         | query `TaskListQuery`: `project`, `stage` (id or `none`), `parent` (id or `none` = top level), `status` (comma list), `person`, `waitingOn` (a person id), `dueBefore`, `dueAfter`, `overdue`, `hasDue`, `text`, `includeDone` (default false), `blocked` (`true` = only tasks with an open blocker, `false` = only without), `sort` (`due` default, `manual`, `created`, `updated`, `title`), `limit`                                                                                  |
-| POST   | `/api/tasks`                         | `CreateTaskRequest`               | `TaskView` (201)     | default project Inbox, default `dueDate` today (absent or null). `waitingOn` (a person id) makes it `waiting` on them. `handles` create unknown people; `@mentions` in title/notes link (and create) people                                                                                                                                                                                                                                                                             |
-| POST   | `/api/tasks/quick-add`               | `QuickAddRequest`                 | `QuickAddResponse`   | parses the line on the server; `dryRun: true` returns only `parsed` (200) for a preview, else 201 with `task`. The list's `projectId`/`stageId` apply when the line names none. The web app can also preview locally with `parseQuickAdd` from core                                                                                                                                                                                                                                     |
-| POST   | `/api/tasks/bulk`                    | `BulkRequest`                     | `BulkResponse {ids}` | `postpone` / `move` / `status` / `delete` (to the trash; a subtask whose parent is selected goes with it and is left out of `ids`), one transaction                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| GET    | `/api/tasks?...`                     |                                   | `TaskView[]`         | query `TaskListQuery`: `project`, `stage` (id or `none`), `parent` (id or `none` = top level), `status` (comma list), `person`, `waitingOn` (a person id), `dueBefore`, `dueAfter`, `overdue`, `hasDue`, `text`, `includeDone` (default false), `blocked` (`true` = only tasks with an open blocker, `false` = only without), `starred` (`true` = only starred, `false` = only without a star), `sort` (`due` default, `starred` = starred first then by due, `manual`, `created`, `updated`, `title`), `limit`                                                                                  |
+| POST   | `/api/tasks`                         | `CreateTaskRequest`               | `TaskView` (201)     | default project Inbox, default `dueDate` today (absent or null), `starred` default false. `waitingOn` (a person id) makes it `waiting` on them. `handles` create unknown people; `@mentions` in title/notes link (and create) people                                                                                                                                                                                                                                                                             |
+| POST   | `/api/tasks/quick-add`               | `QuickAddRequest`                 | `QuickAddResponse`   | parses the line on the server; `dryRun: true` returns only `parsed` (200) for a preview, else 201 with `task`. A standalone `!` in the line stars the task (`parsed.starred`, a `star` token). The list's `projectId`/`stageId` apply when the line names none. The web app can also preview locally with `parseQuickAdd` from core                                                                                                                                                                                                                                     |
+| POST   | `/api/tasks/bulk`                    | `BulkRequest`                     | `BulkResponse {ids}` | `postpone` / `move` / `status` / `star` (`starred: true` or `false`; `ids` returns only the tasks whose star changed) / `delete` (to the trash; a subtask whose parent is selected goes with it and is left out of `ids`), one transaction                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | GET    | `/api/tasks/:id`                     |                                   | `TaskDetail`         | task, project, stage, parent, subtasks, people, comments (oldest first), history (newest first), `blockedBy` (every blocker, open or closed) and `blocking` (every task this one blocks), each a `TaskRef {id, title, status}`, oldest link first                                                                                                                                                                                                                                       |
-| PATCH  | `/api/tasks/:id`                     | `UpdateTaskRequest`               | `TaskView`           | title, notes, draft (`""` clears it), status, waitingOn (a person id, or null), projectId (clears stage unless `stageId` given), stageId, parentId, dueDate (can be moved, never removed: `null` is a `400`), dueTime, reminderAt, recurrence. Completing a repeating task creates the next occurrence; `TaskView.previous` is the done occurrence before it. The scheduler moves an open repeating task past missed dates to the latest (history `occurrences_missed`, actor `system`) |
-| DELETE | `/api/tasks/:id`                     |                                   | 204                  | moves it to the trash with its subtasks (`task_trashed`); see Trash                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| PATCH  | `/api/tasks/:id`                     | `UpdateTaskRequest`               | `TaskView`           | title, notes, draft (`""` clears it), starred (`true` / `false`; history `task_starred` / `task_unstarred`), status, waitingOn (a person id, or null), projectId (clears stage unless `stageId` given), stageId, parentId, dueDate (can be moved, never removed: `null` is a `400`), dueTime, reminderAt, recurrence. Completing a repeating task creates the next occurrence; `TaskView.previous` is the done occurrence before it. The scheduler moves an open repeating task past missed dates to the latest (history `occurrences_missed`, actor `system`) |
+| DELETE | `/api/tasks/:id`                     |                                   | 204                  | moves it to the trash with its subtasks (`task_trashed`); see Trash                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | GET    | `/api/tasks/:id/history`             | query as `/api/history`           | `HistoryPage`        |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | POST   | `/api/tasks/:id/complete`            |                                   | `TaskView`           | status `done`                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | POST   | `/api/tasks/:id/reopen`              |                                   | `TaskView`           | back to `todo`                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -221,7 +249,7 @@ History is kept for 14 days and at most the newest 2000 events
 scheduler tick.
 
 `POST /api/history/:id/undo` -> 204. Puts the fields the event changed back
-(task title, notes, draft, status, waiting on, due, reminder, repeat, project, stage,
+(task title, notes, draft, star, status, waiting on, due, reminder, repeat, project, stage,
 parent; project, stage and person fields), recorded as a new change. `400`
 when the kind cannot be undone (core's `undoPlan` returns null), `409` when
 the entity changed since or is gone. Undoing a completion of a repeating
@@ -329,6 +357,7 @@ are still restored. `mcp` is never taken from a backup; it stays this Mac's.
 History is replaced too, so `doneToday` then follows the backup's. A
 backup from before stage dates restores with none (a pair with the end before
 the start is dropped).
+Tasks from a backup made before the star restore without one.
 `taskBlockers` (the blocked-by links) may be missing from an older backup;
 links to a task the backup lacks, self-links, repeats and loops are dropped.
 A task in the trash is in `tasks` with `deletedAt` (`BackupTask`); live
