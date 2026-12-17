@@ -82,25 +82,37 @@ const byDue = (a: ReadinessTaskRef, b: ReadinessTaskRef) =>
       ? 1
       : a.title.localeCompare(b.title);
 
+/** What a caller that already has some of the answer can pass in. */
+export interface ReadinessOptions {
+  /**
+   * The stage's span, when the caller has it; otherwise it is worked out
+   * from `tasks` (all of the stage's tasks, subtasks included, as the
+   * timeline does).
+   */
+  span?: StageSpan | null;
+  /**
+   * Done top-level tasks of the stage that are not in `tasks` (a caller
+   * that counts them in SQL passes only open tasks plus this count).
+   */
+  doneCount?: number;
+}
+
 /**
  * One stage's readiness on `today`. `tasks` may hold any tasks (other
- * stages and subtasks are skipped for the counts). `span` is the stage's
- * span when the caller already has it; otherwise it is worked out from
- * `tasks` (all of the stage's tasks, subtasks included, as the timeline
- * does).
+ * stages and subtasks are skipped for the counts).
  */
 export function stageReadiness(
   stage: Pick<Stage, "id" | "startDate" | "endDate">,
   tasks: readonly ReadinessTask[],
   today: IsoDate,
-  span?: StageSpan | null,
+  options: ReadinessOptions = {},
 ): StageReadiness {
   const own = tasks.filter((t) => t.stageId === stage.id);
   const resolved =
-    span !== undefined
-      ? span
+    options.span !== undefined
+      ? options.span
       : stageSpan(stage, taskDateRanges(own).get(stage.id));
-  let done = 0;
+  let done = options.doneCount ?? 0;
   const open: ReadinessTaskRef[] = [];
   for (const t of own) {
     if (t.parentId !== null) continue;
@@ -136,22 +148,25 @@ export function stageReadiness(
 /**
  * Readiness of each of a project's stages, in the order given. `tasks` are
  * the project's tasks (subtasks included, so derived spans match the
- * timeline); `spans`, when given, are the stages' spans by stage id.
+ * timeline). `spans`, when given, are the stages' spans by stage id;
+ * `doneCounts`, done top-level tasks by stage id that are not in `tasks`.
  */
 export function projectReadiness(
   stages: readonly Pick<Stage, "id" | "startDate" | "endDate">[],
   tasks: readonly ReadinessTask[],
   today: IsoDate,
-  spans?: ReadonlyMap<ID, StageSpan | null>,
+  options: {
+    spans?: ReadonlyMap<ID, StageSpan | null>;
+    doneCounts?: ReadonlyMap<ID, number>;
+  } = {},
 ): StageReadiness[] {
+  const { spans, doneCounts } = options;
   const ranges = spans ? null : taskDateRanges(tasks);
   return stages.map((s) =>
-    stageReadiness(
-      s,
-      tasks,
-      today,
-      spans ? (spans.get(s.id) ?? null) : stageSpan(s, ranges!.get(s.id)),
-    ),
+    stageReadiness(s, tasks, today, {
+      span: spans ? (spans.get(s.id) ?? null) : stageSpan(s, ranges!.get(s.id)),
+      doneCount: doneCounts?.get(s.id) ?? 0,
+    }),
   );
 }
 

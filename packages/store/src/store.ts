@@ -36,7 +36,6 @@ import type {
   SettingsPatch,
   TaskDetail,
   TaskView,
-  TimelineStage,
   TimelineView,
   TemplateSummary,
   UpdatePersonRequest,
@@ -65,6 +64,7 @@ import {
   type Project,
   type Settings,
   type Stage,
+  type StageSpan,
   type Task,
   type TaskFilter,
   type TaskSort,
@@ -423,16 +423,14 @@ export class Store {
   }
 
   /**
-   * A project's stages with their spans and readiness, in stage order (any
-   * status).
+   * A project's stages with their spans, in stage order (any status). Their
+   * readiness is on the project view.
    */
-  stageSpans(projectId: ID): TimelineStage[] {
+  stageSpans(projectId: ID): (Stage & { span: StageSpan | null })[] {
     reads.requireProject(this.db, projectId);
-    return reads.stagesWithSpans(
+    return reads.spannedStages(
       reads.stagesOf(this.db, projectId),
       reads.stageTaskRanges(this.db, [projectId]),
-      reads.readinessTasks(this.db, [projectId]).get(projectId) ?? [],
-      this.today(),
     );
   }
 

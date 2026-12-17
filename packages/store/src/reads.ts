@@ -42,6 +42,7 @@ import {
   type ReadinessTask,
   type Stage,
   type StageReadiness,
+  type StageSpan,
   type BlockerEdge,
   type BlockerLink,
   type Task,
@@ -163,24 +164,32 @@ export function stageTaskRanges(
 }
 
 /**
- * The top-level open and done tasks in a stage, per project, for core's
- * readiness (subtasks and cancelled tasks do not count there).
+ * What core's readiness needs, for the given projects, without turning done
+ * tasks into objects: the open top-level tasks in a stage, per project, and
+ * the number of done top-level tasks per stage (subtasks and cancelled tasks
+ * never count).
  */
-export function readinessTasks(
+export interface ReadinessInputs {
+  open: Map<ID, ReadinessTask[]>;
+  done: Map<ID, number>;
+}
+
+export function readinessInputs(
   db: SqliteDriver,
   projectIds: ID[],
-): Map<ID, ReadinessTask[]> {
-  const out = new Map<ID, ReadinessTask[]>();
-  if (projectIds.length === 0) return out;
+): ReadinessInputs {
+  const open = new Map<ID, ReadinessTask[]>();
+  const done = new Map<ID, number>();
+  if (projectIds.length === 0) return { open, done };
+  const ids = JSON.stringify(projectIds);
   for (const r of db.all<Row>(
     `SELECT id, project_id, stage_id, title, status, due_date FROM tasks
-      WHERE stage_id IS NOT NULL AND parent_id IS NULL AND status <> 'cancelled'
-        AND project_id IN (SELECT value FROM json_each(?))
-      ORDER BY sort_order, created_at`,
-    [JSON.stringify(projectIds)],
+      WHERE stage_id IS NOT NULL AND parent_id IS NULL AND status IN ${OPEN}
+        AND project_id IN (SELECT value FROM json_each(?))`,
+    [ids],
   )) {
     const pid = String(r.project_id);
-    const list = out.get(pid) ?? [];
+    const list = open.get(pid) ?? [];
     list.push({
       id: String(r.id),
       stageId: String(r.stage_id),
@@ -189,42 +198,55 @@ export function readinessTasks(
       status: String(r.status) as TaskStatus,
       dueDate: String(r.due_date),
     });
-    out.set(pid, list);
+    open.set(pid, list);
   }
-  return out;
+  for (const r of db.all<Row>(
+    `SELECT stage_id, COUNT(*) AS n FROM tasks
+      WHERE stage_id IS NOT NULL AND parent_id IS NULL AND status = 'done'
+        AND project_id IN (SELECT value FROM json_each(?))
+      GROUP BY stage_id`,
+    [ids],
+  )) {
+    done.set(String(r.stage_id), Number(r.n));
+  }
+  return { open, done };
 }
 
 /** Each stage's readiness, in stage order, from spans already worked out. */
 function readinessOf(
+  projectId: ID,
   stages: { id: ID; startDate: IsoDate | null; endDate: IsoDate | null }[],
   spans: { id: ID; span: TimelineStage["span"] }[],
-  tasks: ReadinessTask[],
+  inputs: ReadinessInputs,
   today: IsoDate,
 ): StageReadiness[] {
-  return projectReadiness(
-    stages,
-    tasks,
-    today,
-    new Map(spans.map((s) => [s.id, s.span])),
-  );
+  return projectReadiness(stages, inputs.open.get(projectId) ?? [], today, {
+    spans: new Map(spans.map((s) => [s.id, s.span])),
+    doneCounts: inputs.done,
+  });
+}
+
+/** Each stage with its span (see core timeline.ts), in stage order. */
+export function spannedStages(
+  stages: Stage[],
+  ranges: Map<ID, DateRange>,
+): (Stage & { span: StageSpan | null })[] {
+  return stages.map((s) => ({ ...s, span: stageSpan(s, ranges.get(s.id)) }));
 }
 
 /**
- * Each stage with its span (see core timeline.ts) and readiness (core
- * readiness.ts), in stage order. `tasks` are the project's
- * {@link readinessTasks}.
+ * One project's stages with their span and readiness (core readiness.ts),
+ * in stage order. `inputs` covers the project.
  */
 export function stagesWithSpans(
+  projectId: ID,
   stages: Stage[],
   ranges: Map<ID, DateRange>,
-  tasks: ReadinessTask[],
+  inputs: ReadinessInputs,
   today: IsoDate,
 ): TimelineStage[] {
-  const spanned = stages.map((s) => ({
-    ...s,
-    span: stageSpan(s, ranges.get(s.id)),
-  }));
-  const readiness = readinessOf(stages, spanned, tasks, today);
+  const spanned = spannedStages(stages, ranges);
+  const readiness = readinessOf(projectId, stages, spanned, inputs, today);
   return spanned.map((s, i) => ({ ...s, readiness: readiness[i]! }));
 }
 
@@ -242,7 +264,7 @@ export function timeline(
   );
   const ids = projects.map((p) => p.id);
   const ranges = stageTaskRanges(db, ids);
-  const tasks = readinessTasks(db, ids);
+  const inputs = readinessInputs(db, ids);
   const stages = new Map<ID, Stage[]>();
   for (const r of db.all<Row>(
     "SELECT * FROM stages WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
@@ -258,9 +280,10 @@ export function timeline(
     to: query.to ?? null,
     projects: projects.map((p) => {
       const all = stagesWithSpans(
+        p.id,
         stages.get(p.id) ?? [],
         ranges,
-        tasks.get(p.id) ?? [],
+        inputs,
         today,
       );
       return {
@@ -321,9 +344,10 @@ export function projectViews(
     db,
     projects.map((p) => p.id),
   );
-  const tasks = readinessTasks(
+  // Archived projects get no readiness: nothing there is due any more.
+  const inputs = readinessInputs(
     db,
-    projects.map((p) => p.id),
+    projects.filter((p) => p.status !== "archived").map((p) => p.id),
   );
   const links = new Map<string, ReturnType<typeof attachmentFromRow>[]>();
   for (const r of db.all<Row>(
@@ -361,7 +385,10 @@ export function projectViews(
           }
         : null,
       currentStageId: currentStageId(spanned, today),
-      readiness: readinessOf(own, spanned, tasks.get(p.id) ?? [], today),
+      readiness:
+        p.status === "archived"
+          ? []
+          : readinessOf(p.id, own, spanned, inputs, today),
     };
   });
 }

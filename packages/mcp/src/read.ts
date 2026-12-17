@@ -69,7 +69,8 @@ export function getProject(
   );
   const byStage = (stageId: ID | null) =>
     open.filter((t) => t.stageId === stageId).map((t) => taskSummary(t, l));
-  const spans = new Map(ctx.store.stageSpans(p.id).map((s) => [s.id, s]));
+  const spans = new Map(ctx.store.stageSpans(p.id).map((s) => [s.id, s.span]));
+  const readiness = new Map(p.readiness.map((r) => [r.stageId, r]));
   const {
     stageDates: _dates,
     stageReadiness: _readiness,
@@ -79,15 +80,15 @@ export function getProject(
     ...summary,
     description: p.description,
     stages: p.stages.map((s) => {
-      const st = spans.get(s.id);
+      const r = readiness.get(s.id);
       return {
         id: s.id,
         name: s.name,
         ...(s.note ? { note: s.note } : {}),
         startDate: s.startDate,
         endDate: s.endDate,
-        span: spanSummary(st?.span ?? null),
-        readiness: st ? readinessSummary(st.readiness) : null,
+        span: spanSummary(spans.get(s.id) ?? null),
+        readiness: r ? readinessSummary(r) : null,
         openTasks: byStage(s.id),
       };
     }),

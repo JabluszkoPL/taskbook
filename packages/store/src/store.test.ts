@@ -6,6 +6,7 @@ import { GOOGLE_DOC_FIXTURE } from "@taskbook/core/fixtures";
 import { openNodeDatabase } from "./node";
 import { MIGRATIONS, SCHEMA_VERSION, migrate } from "./schema";
 import { StoreError } from "./context";
+import { readinessInputs } from "./reads";
 import { Store } from "./store";
 import { makeTestStore, TEST_NOW, type TestStore } from "./testing";
 
@@ -2513,7 +2514,39 @@ describe("stage dates", () => {
     });
     const tl = store.timeline().projects.find((x) => x.id === p.id)!;
     expect(tl.stages[0].readiness).toEqual(view.readiness[0]);
-    expect(store.stageSpans(p.id)[0].readiness).toEqual(view.readiness[0]);
+    // Archived projects get none.
+    store.updateProject(p.id, { status: "archived" });
+    expect(store.getProject(p.id).readiness).toEqual([]);
+  });
+
+  it("counts done tasks per stage without loading them", () => {
+    const p = project();
+    const [pre, beta] = p.stages;
+    for (let i = 0; i < 3; i++) {
+      const t = store.createTask({
+        title: `done ${i}`,
+        projectId: p.id,
+        stageId: pre.id,
+        dueDate: "2026-12-20",
+      });
+      store.completeTask(t.id);
+    }
+    store.createTask({
+      title: "open",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-20",
+    });
+    const inputs = readinessInputs(store.db, [p.id]);
+    expect(inputs.open.get(p.id)?.map((t) => t.title)).toEqual(["open"]);
+    expect(inputs.done.get(pre.id)).toBe(3);
+    expect(inputs.done.has(beta.id)).toBe(false);
+    expect(store.getProject(p.id).readiness[0]).toMatchObject({
+      done: 3,
+      open: 1,
+      total: 4,
+      percent: 75,
+    });
   });
 
   it("templates leave stage dates out both ways", () => {

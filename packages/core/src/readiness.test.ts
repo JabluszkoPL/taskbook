@@ -156,11 +156,14 @@ describe("stageReadiness", () => {
         max: "2026-12-13",
       },
     );
-    const r = stageReadiness(stage("a"), [t("a", "2026-12-01")], TODAY, span);
+    const r = stageReadiness(stage("a"), [t("a", "2026-12-01")], TODAY, {
+      span,
+    });
     expect(r.end).toBe("2026-12-13");
     expect(r.warnings).toMatchObject([{ kind: "ended", days: 1 }]);
     expect(
-      stageReadiness(stage("a"), [t("a", "2026-12-01")], TODAY, null).end,
+      stageReadiness(stage("a"), [t("a", "2026-12-01")], TODAY, { span: null })
+        .end,
     ).toBeNull();
   });
 });
@@ -179,13 +182,40 @@ describe("projectReadiness", () => {
   });
 
   it("uses given spans", () => {
-    const r = projectReadiness(
-      [stage("a")],
-      [t("a", "2026-12-30")],
-      TODAY,
-      new Map([["a", null]]),
-    );
+    const r = projectReadiness([stage("a")], [t("a", "2026-12-30")], TODAY, {
+      spans: new Map([["a", null]]),
+    });
     expect(r[0]!.end).toBeNull();
+  });
+});
+
+describe("done counts from the caller", () => {
+  it("adds done tasks counted elsewhere to the ones in tasks", () => {
+    const r = stageReadiness(
+      stage("a"),
+      [t("a", "2026-12-20"), t("a", "2026-12-10", "done")],
+      TODAY,
+      { doneCount: 2 },
+    );
+    expect(r).toMatchObject({ done: 3, open: 1, total: 4, percent: 75 });
+  });
+
+  it("takes per-stage counts in projectReadiness", () => {
+    const r = projectReadiness(
+      [stage("a"), stage("b")],
+      [t("a", "2026-12-20")],
+      TODAY,
+      {
+        doneCounts: new Map([
+          ["a", 3],
+          ["b", 1],
+        ]),
+      },
+    );
+    expect(r.map((x) => [x.done, x.open, x.percent])).toEqual([
+      [3, 1, 75],
+      [1, 0, 100],
+    ]);
   });
 });
 
