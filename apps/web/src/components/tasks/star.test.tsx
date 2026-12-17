@@ -247,6 +247,21 @@ describe("priority star", () => {
   });
 });
 
+describe("priority star in a quick-add list", () => {
+  it("shows the star on the batch rows whose line has a standalone !", async () => {
+    const { user } = setupToday();
+    const input = await screen.findByRole("textbox", {
+      name: "Quick add a task",
+    });
+    await user.click(input);
+    await user.paste("- Call vendor ! tomorrow\n- Wow! nice");
+    const batch = document.querySelector(".quick-batch") as HTMLElement;
+    const rows = within(batch).getAllByRole("listitem");
+    expect(within(rows[0]!).getByText("Starred")).toHaveClass("token-star");
+    expect(within(rows[1]!).queryByText("Starred")).not.toBeInTheDocument();
+  });
+});
+
 describe("priority star in lists", () => {
   it("All tasks filters by the star and sorts starred first", async () => {
     const { user, server } = renderApp("/tasks", {

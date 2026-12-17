@@ -121,14 +121,24 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   backups are dated the same way when the store opens or a backup is
   restored), due time (optional; absent = 09:00 for reminders), reminder (optional
   explicit datetime), people (person ids), attachments, parent task (subtasks,
-  one level), sort order, recurrence (optional: daily / weekly on weekdays /
-  monthly on day N, optionally every M months (quarterly = 3) / every N days; completing a recurring task creates the
-  next occurrence; one occurrence is open at a time, and when later dates of
-  the rule pass too (time away) the open one moves to the latest of them, so
-  only that one is shown and notifies, and marking it done covers the missed
-  ones; repeating tasks are marked in lists with their rule and when the
-  previous occurrence was done), blocked by (other tasks it waits for, below),
-  createdAt, updatedAt, completedAt.
+  one level), sort order, recurrence (optional, see Repeats below), blocked
+  by (other tasks it waits for, below), createdAt, updatedAt, completedAt.
+- **Repeats**: a task's rule is one of
+  - daily; weekly on weekdays; every N days;
+  - monthly on day N, on the Nth weekday (1st-4th or last: "every 2nd Tue",
+    "every last Fri") or on the last day, each optionally every M months
+    (quarterly = 3);
+  - N days, weeks or months after done.
+
+  Completing a repeating task creates the next occurrence, dated from the
+  previous due date (never before today). One occurrence is open at a time:
+  when later dates of the rule pass too (time away), the open one moves to
+  the latest of them, so only that one is shown and notifies, and marking it
+  done covers the missed ones. An "after done" rule is the exception: its
+  next occurrence counts from the day it was completed (Europe/Warsaw), and
+  it never catches up. Repeating tasks are marked in lists with their rule
+  and when the previous occurrence was done. A rule this build cannot read
+  (from a newer backup) is dropped on restore.
 - **Blocked by**: a link "task A is blocked by task B" (A waits for B). Any
   two tasks may be linked, in any projects, subtasks too; never a task to
   itself or in a loop (refused with a message naming the loop); adding a
@@ -227,9 +237,27 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   weekday), `every week`, `every 2 weeks` / `biweekly` (every 14 days),
   `every 3 days`, `monthly` (on the due date's day), `every month`,
   `every month on the 5th`, `monthly on the 1st`, `every 3 months` /
-  `quarterly`; Polish `codziennie`, `co dzień`, `w dni robocze`,
+  `quarterly`; the Nth weekday: `every 2nd tuesday`, `every first monday of
+  the month`, `every second tuesday of the month` (plain `every second
+  tuesday` means every other one in English, so it is not this rule), `every last friday`, `last friday of every month`,
+  `monthly on the 3rd wed`, `every 3 months on the last friday`,
+  `first monday of every quarter`; the last day: `every month on the last
+  day`, `monthly on the last day`, `end of every month`, `last day of every
+  month`; after done (only a days, weeks or months rule followed by `after
+  done`, `after completion`, `after finishing (it)`, at the end of the line or
+  before its date; after a weekday, Nth-weekday, last-day or fixed-day rule
+  the words stay in the title): `every 2 weeks after done`,
+  `every 3 days after completion`, `every month after done`,
+  `weekly after done`; Polish `codziennie`, `co dzień`, `w dni robocze`,
   `co poniedziałek`, `w każdy poniedziałek`, `co pon i czw`, `co tydzień`,
-  `co 2 tygodnie`, `co 3 dni`, `co miesiąc`, `co 3 miesiące`, `co kwartał`.
+  `co 2 tygodnie`, `co 3 dni`, `co miesiąc`, `co 3 miesiące`, `co kwartał`,
+  `w każdy drugi wtorek miesiąca`, `co ostatni piątek miesiąca`,
+  `ostatni piątek każdego miesiąca`, `co kwartał w pierwszy poniedziałek`,
+  `ostatniego dnia miesiąca`, `co miesiąc ostatniego dnia`,
+  `na koniec każdego miesiąca`, `co 2 tygodnie od wykonania`,
+  `co 3 dni po wykonaniu` (`do ostatniego dnia miesiąca` is a deadline and
+  `z ostatniego dnia miesiąca` a reference, not repeats). Rows and the preview word them as `Every 2nd Tue`,
+  `Every last Fri`, `Last day of month`, `Every 2 weeks after done`.
   A date typed too is the first occurrence; else it is the first day the
   rule falls on from today (from tomorrow when a time alone has passed).
   "every monday" is never also the date "monday", and `w piątek` alone stays
@@ -242,6 +270,55 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   stays. URLs -> attachments. Show a live preview of what was parsed before
   saving (a star token for `!`), the repeat in the same words as on task
   rows.
+  **Many lines at once** (core `quickAddLines.ts`): pasting several lines,
+  or Shift+Enter for a new line, makes a batch, one task per non-empty line,
+  each parsed on its own (a `!` stars that line's task). A leading list marker is stripped (`- `, `* `,
+  `+ `, `• `, dashes, `1. `, `1) `, `[ ] `, `- [ ] `, `☐`); Markdown rules
+  (`---`, `* * *`) are skipped; a checked box (`[x]`, `- [x] `, `☑`, `☒`,
+  `✅`, `✔`) creates the task done, except on a line with a repeat rule,
+  which starts the series open. A single line stays as typed (its marker
+  too); line breaks with nothing to add show no preview. The preview turns into a list of rows (title
+  and chips, Done for a ticked line), each with a remove button, under a
+  header "7 tasks" and a "Project for lines without #project" picker that
+  defaults to the list's project (the project page quick add was opened on;
+  else the Inbox); the list's stage goes with that project only. Enter (or
+  "Add 7 tasks") creates them all in one request and one transaction, each
+  with its own history, then a toast "Added 7 tasks"; all or nothing, so a
+  line with nothing left for a title creates none. At most 100 lines: more
+  shows a message and adds nothing. Works in the dialog and in every list;
+  in a subtask list `#project` and `/stage` are not read.
+  **Duplicate warning** (core `similar.ts`): once typing pauses (250 ms),
+  quick add asks the host (`POST /api/tasks/similar`, one request for the
+  line, or for the batch rows not asked about yet) for open tasks (not done
+  or cancelled) that look like the same work, and shows up to 3 under the
+  preview or the row: "Similar open task: <title> - <project> - <due>",
+  "(repeats)" after an occurrence of a repeating series. A task matches
+  when it shares a Jira key (a Jira link on both, or a link on one and the
+  key in the other's title; a key in both titles only when its project,
+  `ABC` of `ABC-12`, is one a stored Jira link uses, so `UTF-8` or
+  `COVID-19` is just a word), shares a link (URL or Slack message; scheme
+  and host case and a trailing `/` ignored; Slack channels do not count),
+  or has a similar title: both titles folded (case, diacritics), with URLs,
+  `@mentions`, `#tags`, `/stage` words, times and punctuation removed (a
+  stored title keeps its dates: "Monday standup" is not "Tuesday standup";
+  the typed line's date is already read out), then compared as word sets
+  without small words (`the`, `a`, `to`, `for`, `about`, `of`, `in`, `on`,
+  `at`, `and`, `with`; `i`, `w`, `z`, `na`, `do`, `o`, `za`, `dla`, `się`;
+  all words when only those are left): Dice coefficient >= 0.8, or every
+  word of the shorter one (3 words or more) in the other; never when the
+  only words that differ are numbers ("Read chapter 5" / "Read chapter
+  6"). A Jira key stays one word, so `ABC-12` and `ABC-13` differ.
+  Strongest first: Jira key, link, then title score. In a batch a row that
+  repeats an earlier row also says "Same as line 2", and the header counts
+  the possible duplicates. The warning is a status the field is described
+  by (screen readers hear it). It is asked again when tasks change (one is
+  completed, say); an answer that arrives after the text changed is
+  dropped. Clicking a match opens it in the task panel; in the quick-add
+  dialog that closes the dialog but keeps its text, which the next quick
+  add brings back (a subtask list keeps its text per parent the same way).
+  The warning never blocks adding: Enter still adds. A failed check shows
+  nothing. MCP `create_task` / `create_tasks` return the same matches as a
+  warning.
 - **Views** (Planner-style sidebar): Today (first "Overdue - status unknown",
   then Today, then the next 7 days, then Waiting grouped by the person waited
   on, nobody named last; rows show "Waiting on Maya · 3d"; a waiting task
@@ -529,7 +606,11 @@ Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
-line; `starred`), `update_task` (also `starred`, and `waiting_on`: a person, or null / `""` to clear),
+line; `starred`), `create_tasks` (up to 100 quick-add lines in one
+transaction); both add a `warning` (see "Duplicate warning") when a created
+open task may be a duplicate: `create_task` its `similar` open tasks,
+`create_tasks` its `possible_duplicates` rows (with `similar` and
+`same_as_rows`), `update_task` (also `starred`, and `waiting_on`: a person, or null / `""` to clear),
 `complete_task`, `dismiss_jira_done` (hide a task's Jira done
 suggestion), `reopen_task`, `postpone_task` (days or
 to date), `move_task` (project / stage / order), `delete_task` (to the

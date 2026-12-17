@@ -2,18 +2,24 @@
  * Write tools. Every change goes through the store with actor `mcp`, so it
  * is recorded in history and pushed to the open window like a click.
  */
-import type { UpdateTaskRequest } from "@taskbook/contracts";
+import type { SimilarTasksItem, UpdateTaskRequest } from "@taskbook/contracts";
 import {
   TRASH_DAYS,
   checkStageDates,
   detectAttachment,
+  firstRepeatDate,
   idPrefix,
   idStartsWith,
   isIsoDate,
+  normalizeRecurrence,
   normName,
+  parseRepeat,
+  repeatRule,
   type ID,
+  type IsoDate,
   type ProjectStatus,
   type Recurrence,
+  type RepeatSpec,
   type TaskStatus,
 } from "@taskbook/core";
 import { StoreError } from "@taskbook/store";
@@ -23,6 +29,7 @@ import {
   lookup,
   personSummary,
   projectSummary,
+  similarSummary,
   taskRef,
   taskSummary,
 } from "./format";
@@ -41,6 +48,49 @@ function summary(ctx: ToolContext, id: ID) {
   return taskSummary(ctx.store.taskView(id), lookup(ctx.store));
 }
 
+const SIMILAR_WARNING =
+  "Open tasks like this already exist: it may be a duplicate. Tell the user, and ask before deleting either.";
+
+/** A done or cancelled task is no new work: no duplicate warning for it. */
+const isOpen = (t: { status: string }) =>
+  t.status !== "done" && t.status !== "cancelled";
+
+/** Open tasks like the ones just created (never themselves), one list per task. */
+function similarAfterCreate(ctx: ToolContext, id: ID) {
+  const view = ctx.store.taskView(id);
+  if (!isOpen(view)) return [];
+  const l = lookup(ctx.store);
+  const [item] = ctx.store.similarToNew([view], undefined, [id]);
+  return (item?.similar ?? []).map((s) => similarSummary(s, l));
+}
+
+/** `repeat_text` read as a rule; one of `repeat` and `repeat_text` only. */
+function readRepeatText(args: {
+  repeat?: Recurrence;
+  repeat_text?: string;
+}): RepeatSpec | null {
+  if (args.repeat_text === undefined) return null;
+  if (args.repeat !== undefined)
+    throw new ToolError("Give repeat or repeat_text, not both.");
+  const spec = parseRepeat(args.repeat_text);
+  if (!spec)
+    throw new ToolError(
+      `"${args.repeat_text}" is not a repeat rule. Try "every monday", "every 2 weeks", "monthly on the 1st", "every last friday", "end of every month" or "every 2 weeks after done", or give repeat as an object.`,
+    );
+  return spec;
+}
+
+/** A rule that falls on days of its own, not on the due date's. */
+const namesDays = (spec: RepeatSpec): boolean =>
+  spec.kind === "weekdays" ||
+  spec.kind === "monthWeekday" ||
+  spec.kind === "lastDay" ||
+  (spec.kind === "months" && spec.day !== undefined);
+
+/** The stored rule for a spec, its gaps filled from the due date. */
+const ruleFor = (spec: RepeatSpec, due: IsoDate): Recurrence =>
+  normalizeRecurrence(repeatRule(spec, due));
+
 export interface CreateTaskArgs {
   title?: string;
   line?: string;
@@ -57,6 +107,8 @@ export interface CreateTaskArgs {
   people?: string[];
   links?: string[];
   repeat?: Recurrence;
+  /** A repeat rule in words ("every last friday"), instead of `repeat`. */
+  repeat_text?: string;
 }
 
 export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
@@ -64,6 +116,7 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
     throw new ToolError(
       "Give either title or line (a quick-add line), not both.",
     );
+  const spec = readRepeatText(args);
   const project = args.project
     ? findProject(ctx.store, args.project)
     : undefined;
@@ -77,6 +130,20 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
 
   let id: ID;
   let parsed: unknown;
+  let due = args.due;
+  let repeat = args.repeat;
+  if (spec) {
+    // No date given: the first day the rule falls on, as in quick add (a
+    // date in the line counts as given).
+    if (!due) {
+      const line = args.line
+        ? ctx.store.quickAdd({ line: args.line, dryRun: true }).parsed
+        : null;
+      const typed = line?.tokens.find((t) => t.kind === "date" && t.text);
+      due = typed ? line!.dueDate : firstRepeatDate(spec, ctx.store.today());
+    }
+    repeat = ruleFor(spec, due);
+  }
   if (args.line) {
     // One store call: the line and every extra field in one transaction,
     // so a bad extra (an invalid reminder, say) creates nothing.
@@ -93,10 +160,10 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         ...(args.draft !== undefined ? { draft: args.draft } : {}),
         ...(args.starred !== undefined ? { starred: args.starred } : {}),
         ...(args.status ? { status: args.status } : {}),
-        ...(args.due ? { dueDate: args.due } : {}),
+        ...(due ? { dueDate: due } : {}),
         ...(args.time ? { dueTime: args.time } : {}),
         ...(args.reminder ? { reminderAt: args.reminder } : {}),
-        ...(args.repeat ? { recurrence: args.repeat } : {}),
+        ...(repeat ? { recurrence: repeat } : {}),
         ...(args.people?.length ? { handles: args.people } : {}),
         ...(args.links?.length
           ? { attachments: args.links.map((text) => ({ text })) }
@@ -116,17 +183,108 @@ export function createTask(ctx: ToolContext, args: CreateTaskArgs) {
         stageId: stage?.id ?? null,
         parentId: parent?.id ?? null,
         status: args.status,
-        dueDate: args.due ?? null,
+        dueDate: due ?? null,
         dueTime: args.time ?? null,
         reminderAt: args.reminder ?? null,
-        recurrence: args.repeat ?? null,
+        recurrence: repeat ?? null,
         handles: args.people,
         attachments: (args.links ?? []).map((text) => ({ text })),
       },
       ACTOR,
     ).id;
   }
-  return { created: summary(ctx, id), ...(parsed ? { parsed } : {}) };
+  const similar = similarAfterCreate(ctx, id);
+  return {
+    created: summary(ctx, id),
+    ...(parsed ? { parsed } : {}),
+    ...(similar.length ? { warning: SIMILAR_WARNING, similar } : {}),
+  };
+}
+
+export interface CreateTasksArgs {
+  lines?: string[];
+  text?: string;
+  project?: string;
+  stage?: string;
+  parent?: string;
+  dry_run?: boolean;
+}
+
+/**
+ * Many tasks from quick-add lines in one transaction (all or nothing): one
+ * per non-empty line, list markers (`- `, `1. `, `[ ] `) stripped and a
+ * checked box (`[x]`) read as done.
+ */
+export function createTasks(ctx: ToolContext, args: CreateTasksArgs) {
+  if (!args.lines === (args.text === undefined))
+    throw new ToolError("Give either lines or text, not both.");
+  const project = args.project
+    ? findProject(ctx.store, args.project)
+    : undefined;
+  if (args.stage && !project) throw new ToolError("stage needs project.");
+  const stage = project && args.stage ? findStage(project, args.stage) : null;
+  const parent = args.parent ? findTask(ctx.store, args.parent) : undefined;
+  const res = ctx.store.quickAddBatch(
+    {
+      lines: args.lines ?? [args.text!],
+      projectId: project?.id,
+      stageId: stage?.id ?? null,
+      parentId: parent?.id ?? null,
+      dryRun: args.dry_run ?? false,
+    },
+    ACTOR,
+  );
+  if (!res.tasks) {
+    const l = lookup(ctx.store);
+    const similar = ctx.store.similarToNew(
+      res.items.map((i) => ({
+        title: i.parsed.title,
+        attachments: i.parsed.attachments,
+      })),
+    );
+    return {
+      preview: res.items.map((i, n) => ({
+        line: i.line,
+        title: i.parsed.title,
+        ...(i.done ? { done: true } : {}),
+        parsed: i.parsed.tokens.map((t) => `${t.kind}: ${t.label}`),
+        ...similarFields(similar[n], (s) => similarSummary(s, l)),
+      })),
+    };
+  }
+  const ids = res.tasks.map((t) => t.id);
+  const l = lookup(ctx.store);
+  const similar = ctx.store.similarToNew(res.tasks, undefined, ids);
+  const warnings = similar.flatMap((item, n) => {
+    if (!isOpen(res.tasks![n]!)) return [];
+    const fields = similarFields(item, (s) => similarSummary(s, l));
+    return Object.keys(fields).length
+      ? [{ row: n + 1, title: res.tasks![n]!.title, ...fields }]
+      : [];
+  });
+  return {
+    count: res.tasks.length,
+    created: res.tasks.map((t) => summary(ctx, t.id)),
+    ...(warnings.length
+      ? { warning: SIMILAR_WARNING, possible_duplicates: warnings }
+      : {}),
+  };
+}
+
+/**
+ * `similar` (open tasks like it) and `same_as_rows` (earlier rows of this
+ * batch it repeats, counting from 1) for one batch row, when it has any.
+ */
+function similarFields<T>(
+  item: SimilarTasksItem | undefined,
+  show: (s: SimilarTasksItem["similar"][number]) => T,
+) {
+  return {
+    ...(item?.similar.length ? { similar: item.similar.map(show) } : {}),
+    ...(item?.sameAs.length
+      ? { same_as_rows: item.sameAs.map((i) => i + 1) }
+      : {}),
+  };
 }
 
 export interface UpdateTaskArgs {
@@ -141,6 +299,8 @@ export interface UpdateTaskArgs {
   time?: string;
   reminder?: string;
   repeat?: Recurrence;
+  /** A repeat rule in words, instead of `repeat`. */
+  repeat_text?: string;
   /** A person (id, @handle, name); null or "" clears it. */
   waiting_on?: string | null;
   /** No "due": every task keeps a due date. */
@@ -159,6 +319,19 @@ export function updateTask(ctx: ToolContext, args: UpdateTaskArgs) {
   if (args.time !== undefined) patch.dueTime = args.time;
   if (args.reminder !== undefined) patch.reminderAt = args.reminder;
   if (args.repeat !== undefined) patch.recurrence = args.repeat;
+  const spec = readRepeatText(args);
+  if (spec) {
+    // A rule on set days ("every last friday") moves the task to its first
+    // one from today (or from a later due date), as quick add dates it;
+    // "every 2 weeks" takes its anchor from the due date as it is.
+    let due = args.due ?? t.dueDate;
+    if (!args.due && namesDays(spec)) {
+      const today = ctx.store.today();
+      due = firstRepeatDate(spec, due > today ? due : today);
+      if (due !== t.dueDate) patch.dueDate = due;
+    }
+    patch.recurrence = ruleFor(spec, due);
+  }
   if (args.waiting_on !== undefined)
     patch.waitingOn =
       args.waiting_on === null || !args.waiting_on.trim()

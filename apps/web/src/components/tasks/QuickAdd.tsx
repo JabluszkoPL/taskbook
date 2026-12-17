@@ -1,29 +1,35 @@
-import { useId, useMemo, useRef, useState } from "react";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { TaskView } from "@taskbook/contracts";
 import {
+  duplicateProbe,
+  isQuickAddBatch,
   parseQuickAdd,
-  type AttachmentKind,
+  quickAddLineDone,
+  QUICK_ADD_MAX_LINES,
+  similarWithin,
+  splitLines,
+  splitQuickAddLines,
   type ID,
-  type QuickAddTokenKind,
 } from "@taskbook/core";
 import { api, errorMessage } from "../../lib/api";
 import { projectLabel, useAppData } from "../../lib/appData";
-import { dueLabel } from "../../lib/format";
+import { plural } from "../../lib/format";
 import { useTaskPanel } from "../../lib/panel";
-import { Icon, type IconName } from "../ui/Icon";
+import { Icon } from "../ui/Icon";
 import { useToast } from "../ui/Toast";
-import { ATTACHMENT_KIND_LABEL } from "./bits";
-
-const TOKEN_ICON: Record<QuickAddTokenKind, IconName> = {
-  project: "folder",
-  stage: "layers",
-  date: "calendar",
-  time: "clock",
-  repeat: "repeat",
-  person: "user",
-  attachment: "paperclip",
-  star: "star",
-};
+import {
+  QuickAddBatchRow,
+  QuickTokens,
+  SimilarNotice,
+} from "./QuickAddPreview";
+import { similarQuery, useSimilarTasks } from "./useSimilarTasks";
 
 interface QuickAddProps {
   /** The list it sits in: used when the line names no `#project`. */
@@ -32,10 +38,18 @@ interface QuickAddProps {
   parentId?: ID | null;
   placeholder?: string;
   autoFocus?: boolean;
-  /** Called with the created task (e.g. to close a dialog). */
-  onAdded?: (task: TaskView) => void;
+  /** Called with the created tasks (e.g. to close a dialog). */
+  onAdded?: (tasks: TaskView[]) => void;
   /** Escape in an empty field. */
   onCancel?: () => void;
+  /** After a duplicate warning's task was opened in the panel (e.g. to close a dialog). */
+  onOpenTask?: (id: ID) => void;
+  /**
+   * The text, when the caller keeps it (a draft that outlives this field:
+   * the dialog's, a subtask list's); with `onDraftChange`. Default: own state.
+   */
+  draft?: string;
+  onDraftChange?: (line: string) => void;
   className?: string;
   label?: string;
 }
@@ -47,6 +61,18 @@ interface QuickAddProps {
  * shown in the words task rows use), a standalone `!` for the star and URLs
  * as attachments. The preview shows
  * what was understood before Enter saves it.
+ *
+ * Several lines (a pasted list, or Shift+Enter) are a batch: one task per
+ * non-empty line, list markers stripped and `[x]` read as done (core
+ * `quickAddLines.ts`). The preview lists them, each removable, with a
+ * project for the lines that name none; Enter creates them all in one
+ * request.
+ *
+ * While typing (and for every batch row), open tasks that look like the
+ * same work show under the preview - same Jira key, same link or a similar
+ * title (core `similar.ts`, asked of the host once typing pauses) - and a
+ * batch row that repeats an earlier row says so. Each match opens in the
+ * panel; none stops Enter from adding.
  *
  * In a subtask list (`parentId`) the subtask lives in its parent's project
  * and stage, so `#project` and `/stage` are not read there: the line is
@@ -60,6 +86,9 @@ export function QuickAdd({
   autoFocus = false,
   onAdded,
   onCancel,
+  onOpenTask,
+  draft,
+  onDraftChange,
   className,
   label = "Quick add a task",
 }: QuickAddProps) {
@@ -67,19 +96,36 @@ export function QuickAdd({
   const toast = useToast();
   const { openTask } = useTaskPanel();
   const previewId = useId();
-  const [line, setLine] = useState("");
+  const projectFieldId = useId();
+  const similarId = useId();
+  const [ownLine, setOwnLine] = useState("");
+  const line = draft ?? ownLine;
+  const setLine = (next: string) => {
+    if (draft === undefined) setOwnLine(next);
+    onDraftChange?.(next);
+  };
   const [busy, setBusy] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const subtask = parentId !== null;
+  const batch = isQuickAddBatch(line);
+  // Line breaks with nothing to add ("-\n-"): no preview, no button.
+  const empty = !line.trim() || (!batch && /[\r\n]/.test(line));
+
+  // The project for batch lines without `#project`: the list's, by default.
+  const [batchProject, setBatchProject] = useState<ID | "">(projectId ?? "");
+  useEffect(() => setBatchProject(projectId ?? ""), [projectId]);
+  const listProject = subtask ? null : batchProject || null;
+  // The list's stage only goes with the list's own project.
+  const listStage = listProject === projectId ? stageId : null;
 
   const parsed = useMemo(() => {
-    if (!line.trim()) return null;
+    if (batch || empty) return null;
     const ctx = app.quickAddContext(projectId);
     return parseQuickAdd(
       line,
       subtask ? { ...ctx, projects: [], stages: [] } : ctx,
     );
-  }, [line, app, projectId, subtask]);
+  }, [batch, empty, line, app, projectId, subtask]);
   const impliedProject =
     parsed && !subtask && !parsed.projectId && projectId
       ? app.project(projectId)
@@ -93,63 +139,187 @@ export function QuickAdd({
       ? app.stage(stageId)
       : undefined;
 
+  const rows = useMemo(() => {
+    if (!batch) return null;
+    const ctx = app.quickAddContext(listProject);
+    const c = subtask ? { ...ctx, projects: [], stages: [] } : ctx;
+    return splitQuickAddLines(line).map((l) => {
+      const parsed = parseQuickAdd(l.text, c);
+      // A ticked line that repeats starts open (as the host creates it).
+      return { ...l, done: quickAddLineDone(l, parsed), parsed };
+    });
+  }, [batch, line, app, listProject, subtask]);
+  const tooMany = rows !== null && rows.length > QUICK_ADD_MAX_LINES;
+
+  // Duplicate warnings: open tasks like each line, and earlier batch rows.
+  const queries = useMemo(
+    () =>
+      parsed
+        ? [similarQuery(parsed)]
+        : rows && !tooMany
+          ? rows.map((r) => similarQuery(r.parsed))
+          : null,
+    [parsed, rows, tooMany],
+  );
+  const similarTo = useSimilarTasks(queries);
+  const sameAs = useMemo(
+    () =>
+      rows && !tooMany
+        ? similarWithin(
+            rows.map((r) =>
+              duplicateProbe(r.parsed.title, r.parsed.attachments),
+            ),
+          )
+        : [],
+    [rows, tooMany],
+  );
+  const rowWarnings = (rows ?? []).map((_, i) => ({
+    similar: queries?.[i] ? similarTo(queries[i]) : [],
+    sameAsLines: (sameAs[i] ?? []).map((j) => j + 1),
+  }));
+  const flagged = rowWarnings.filter(
+    (w) => w.similar.length > 0 || w.sameAsLines.length > 0,
+  ).length;
+  const openMatch = (id: ID) => {
+    openTask(id);
+    onOpenTask?.(id);
+  };
+  const batchProjects = useMemo(
+    () =>
+      app.projects.filter(
+        (p) => !p.isInbox && (p.status !== "archived" || p.id === batchProject),
+      ),
+    [app.projects, batchProject],
+  );
+
+  // The field grows with its content (wrapped lines too), up to 8 lines.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "";
+    if (!line || !el.scrollHeight) return;
+    const css = getComputedStyle(el);
+    const lineHeight = parseFloat(css.lineHeight) || 20;
+    const padding =
+      (parseFloat(css.paddingTop) || 0) + (parseFloat(css.paddingBottom) || 0);
+    el.style.height = `${Math.min(el.scrollHeight, lineHeight * 8 + padding)}px`;
+  }, [line]);
+
+  const focusField = () => {
+    // Focus must never fall to <body>, where the next "n" would open the
+    // quick-add dialog.
+    if (inputRef.current?.isConnected) inputRef.current.focus();
+  };
+
+  const added = (tasks: TaskView[]) => {
+    setLine("");
+    const [first] = tasks;
+    if (tasks.length === 1 && first) {
+      toast(`Added "${first.title}"`, {
+        action: { label: "Open", onClick: () => openTask(first.id) },
+      });
+    } else if (tasks.length > 1) {
+      toast(`Added ${plural(tasks.length, "task")}`);
+    }
+    if (tasks.length) onAdded?.(tasks);
+  };
+
+  const submitBatch = async () => {
+    if (!rows || rows.length === 0) return;
+    if (tooMany) {
+      toast(
+        `At most ${QUICK_ADD_MAX_LINES} tasks at once: remove ${rows.length - QUICK_ADD_MAX_LINES} lines.`,
+        { isError: true },
+      );
+      return;
+    }
+    const untitled = rows.findIndex((r) => !r.parsed.title);
+    if (untitled >= 0) {
+      toast(`Line ${untitled + 1} has nothing left for a title.`, {
+        isError: true,
+      });
+      return;
+    }
+    const source = splitLines(line);
+    const res = await api.quickAddBatch({
+      lines: rows.map((r) => source[r.index] ?? r.text),
+      projectId: listProject ?? undefined,
+      stageId: listStage,
+      parentId,
+    });
+    added(res.tasks ?? []);
+  };
+
+  const submitOne = async () => {
+    if (!parsed) return;
+    const task = subtask
+      ? await api.createTask({
+          title: parsed.title,
+          parentId,
+          dueDate: parsed.dueDate,
+          dueTime: parsed.dueTime,
+          recurrence: parsed.recurrence,
+          starred: parsed.starred,
+          handles: parsed.people.map((p) => p.handle),
+          attachments: parsed.attachments,
+        })
+      : (
+          await api.quickAdd({
+            line,
+            projectId: projectId ?? undefined,
+            stageId,
+            parentId,
+          })
+        ).task;
+    added(task ? [task] : []);
+  };
+
   const submit = async () => {
-    if (!line.trim() || busy || !parsed) return;
+    if (empty || busy) return;
     setBusy(true);
     try {
-      const task = subtask
-        ? await api.createTask({
-            title: parsed.title,
-            parentId,
-            dueDate: parsed.dueDate,
-            dueTime: parsed.dueTime,
-            recurrence: parsed.recurrence,
-            starred: parsed.starred,
-            handles: parsed.people.map((p) => p.handle),
-            attachments: parsed.attachments,
-          })
-        : (
-            await api.quickAdd({
-              line,
-              projectId: projectId ?? undefined,
-              stageId,
-              parentId,
-            })
-          ).task;
-      setLine("");
-      if (task) {
-        toast(`Added "${task.title}"`, {
-          action: { label: "Open", onClick: () => openTask(task.id) },
-        });
-        onAdded?.(task);
-      }
+      await (batch ? submitBatch() : submitOne());
     } catch (err) {
       toast(errorMessage(err), { isError: true });
     } finally {
       setBusy(false);
-      // Keep typing here: focus must never fall to <body>, where the next
-      // "n" would open the quick-add dialog.
-      if (inputRef.current?.isConnected) inputRef.current.focus();
+      focusField();
     }
+  };
+
+  /** Take source line `index` out; a list stays a list down to one row. */
+  const removeLine = (index: number) => {
+    let next = splitLines(line)
+      .filter((_, i) => i !== index)
+      .join("\n");
+    if (splitQuickAddLines(next).length === 0) next = "";
+    else if (!isQuickAddBatch(next)) next += "\n";
+    setLine(next);
+    focusField();
   };
 
   return (
     <div className={"quick-add" + (className ? ` ${className}` : "")}>
       <div className="quick-add-row">
         <Icon name="plus" size={16} className="quick-add-icon" />
-        <input
+        <textarea
           ref={inputRef}
-          type="text"
+          rows={1}
           aria-label={label}
           aria-busy={busy || undefined}
-          aria-describedby={parsed ? previewId : undefined}
+          aria-describedby={
+            parsed ? `${previewId} ${similarId}` : rows ? previewId : undefined
+          }
           placeholder={placeholder}
           value={line}
           autoFocus={autoFocus}
           readOnly={busy}
+          spellCheck={false}
           onChange={(e) => setLine(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.shiftKey) {
+              // Still composing (an IME); Safari reports keyCode 229.
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return;
               e.preventDefault();
               void submit();
             } else if (e.key === "Escape") {
@@ -160,14 +330,14 @@ export function QuickAdd({
             }
           }}
         />
-        {line.trim() && (
+        {!empty && (
           <button
             type="button"
             className="btn primary small"
             onClick={() => void submit()}
-            disabled={busy}
+            disabled={busy || tooMany}
           >
-            Add
+            {rows ? `Add ${plural(rows.length, "task")}` : "Add"}
           </button>
         )}
       </div>
@@ -176,34 +346,90 @@ export function QuickAdd({
           <span className="quick-preview-title">
             {parsed.title || <em className="muted">No title</em>}
           </span>
-          {impliedProject && (
-            <span className="token token-project token-implied">
-              <Icon name="folder" size={12} />
-              {projectLabel(impliedProject)}
+          <QuickTokens
+            parsed={parsed}
+            impliedProject={impliedProject}
+            impliedStage={impliedStage}
+          />
+        </div>
+      )}
+      {parsed && queries?.[0] && (
+        <div id={similarId} role="status">
+          <SimilarNotice similar={similarTo(queries[0])} onOpen={openMatch} />
+        </div>
+      )}
+      {rows && rows.length > 0 && (
+        <div className="quick-batch" id={previewId}>
+          <div className="quick-batch-head">
+            <span className="quick-batch-count">
+              <strong aria-live="polite">{plural(rows.length, "task")}</strong>
+              <span role="status" className="quick-batch-flagged">
+                {flagged > 0 && ` · ${plural(flagged, "possible duplicate")}`}
+              </span>
             </span>
+            {!subtask && (
+              <label className="quick-batch-project" htmlFor={projectFieldId}>
+                Project for lines without <code>#project</code>
+                <select
+                  id={projectFieldId}
+                  value={batchProject}
+                  onChange={(e) => setBatchProject(e.target.value)}
+                >
+                  <option value="">
+                    {app.inbox ? projectLabel(app.inbox) : "Inbox"}
+                  </option>
+                  {batchProjects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {projectLabel(p)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          {tooMany && (
+            <p className="quick-batch-error" role="alert">
+              At most {QUICK_ADD_MAX_LINES} tasks at once: this list has{" "}
+              {rows.length}. Remove{" "}
+              {plural(rows.length - QUICK_ADD_MAX_LINES, "line")} to add it.
+            </p>
           )}
-          {impliedStage && (
-            <span className="token token-stage token-implied">
-              <Icon name="layers" size={12} />
-              {impliedStage.name}
-            </span>
-          )}
-          {parsed.tokens.map((t, i) => (
-            <span
-              key={`${t.kind}-${i}`}
-              // An empty text is implied: no date typed means today.
-              className={`token token-${t.kind}${t.text ? "" : " token-implied"}`}
-              title={t.text ? `${t.text} → ${t.label}` : t.label}
-            >
-              <Icon name={TOKEN_ICON[t.kind]} size={12} />
-              {t.kind === "date"
-                ? `${dueLabel(t.label, app.today)} (${t.label})`
-                : t.kind === "attachment"
-                  ? (ATTACHMENT_KIND_LABEL[t.label as AttachmentKind] ??
-                    t.label)
-                  : t.label}
-            </span>
-          ))}
+          <ul className="quick-batch-rows" aria-label="Tasks to add">
+            {rows.map((r, i) => {
+              const { similar, sameAsLines } = rowWarnings[i]!;
+              return (
+                <QuickAddBatchRow
+                  key={r.index}
+                  number={i + 1}
+                  title={r.parsed.title}
+                  done={r.done}
+                  parsed={r.parsed}
+                  impliedProject={
+                    !subtask && !r.parsed.projectId && listProject
+                      ? app.project(listProject)
+                      : null
+                  }
+                  impliedStage={
+                    !subtask &&
+                    listStage &&
+                    !r.parsed.stageId &&
+                    (!r.parsed.projectId || r.parsed.projectId === listProject)
+                      ? app.stage(listStage)
+                      : null
+                  }
+                  onRemove={() => removeLine(r.index)}
+                >
+                  {(similar.length > 0 || sameAsLines.length > 0) && (
+                    <SimilarNotice
+                      similar={similar}
+                      sameAsLines={sameAsLines}
+                      onOpen={openMatch}
+                    />
+                  )}
+                </QuickAddBatchRow>
+              );
+            })}
+          </ul>
         </div>
       )}
     </div>

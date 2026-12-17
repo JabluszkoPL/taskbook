@@ -96,11 +96,19 @@ const PROJECT_STATUS: JsonSchema = {
 const REPEAT: ObjectSchema = {
   type: "object",
   description:
-    'How the task repeats; completing it creates the next one. {"kind":"daily"}, {"kind":"weekly","weekdays":[1,4]} (1 = Monday), {"kind":"monthly","day":15}, {"kind":"monthly","day":8,"months":3} (every 3 months: quarterly, counted from the due date), {"kind":"every_n_days","n":3}.',
+    'How the task repeats; completing it creates the next one. {"kind":"daily"}, {"kind":"weekly","weekdays":[1,4]} (1 = Monday), {"kind":"monthly","day":15}, {"kind":"monthly","day":8,"months":3} (every 3 months: quarterly, counted from the due date), {"kind":"monthly_weekday","weekday":2,"nth":2} (every 2nd Tuesday; nth -1 = last, so {"weekday":5,"nth":-1} is every last Friday; months as for monthly), {"kind":"monthly_last_day"} (the last day of each month; months as for monthly), {"kind":"every_n_days","n":3}, {"kind":"after_done","n":2,"unit":"week"} (2 weeks after the day it is completed, not after its due date; unit day, week or month). Or give repeat_text instead.',
   properties: {
     kind: {
       type: "string",
-      enum: ["daily", "weekly", "monthly", "every_n_days"],
+      enum: [
+        "daily",
+        "weekly",
+        "monthly",
+        "monthly_weekday",
+        "monthly_last_day",
+        "every_n_days",
+        "after_done",
+      ],
     },
     weekdays: {
       type: "array",
@@ -109,11 +117,17 @@ const REPEAT: ObjectSchema = {
     },
     day: { type: "integer", minimum: 1, maximum: 31 },
     months: { type: "integer", minimum: 1, maximum: 12 },
+    weekday: { type: "integer", minimum: 1, maximum: 7 },
+    nth: { type: "integer", minimum: -1, maximum: 4 },
     n: { type: "integer", minimum: 1, maximum: 366 },
+    unit: { type: "string", enum: ["day", "week", "month"] },
   },
   required: ["kind"],
   additionalProperties: false,
 };
+const REPEAT_TEXT = str(
+  'The repeat rule in words, as quick add reads it, instead of repeat: "every monday", "every 2 weeks", "monthly on the 1st", "every 2nd tuesday", "every last friday", "every 3 months on the last friday", "end of every month", "every 2 weeks after done", "co ostatni piątek miesiąca", "co 3 dni po wykonaniu". What it leaves out (the weekday of "weekly", the day of "monthly") comes from the due date.',
+);
 
 /* ------------------------------- the table ------------------------------- */
 
@@ -328,7 +342,7 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "create_task",
     "Create a task",
-    'Create a task from a title and fields, or from a quick-add line such as "Send deck to @jess #alpha /beta tomorrow 15:00" (@person, #project, /stage, dates like today, tomorrow, mon, +3d, in 2 weeks, 2026-12-18, 18.12, times, repeats like every monday, every mon and thu, every 2 weeks, monthly on the 1st, co tydzień, URLs). Defaults to the Inbox. Returns the created task.',
+    'Create a task from a title and fields, or from a quick-add line such as "Send deck to @jess #alpha /beta tomorrow 15:00" (@person, #project, /stage, dates like today, tomorrow, mon, +3d, in 2 weeks, 2026-12-18, 18.12, times, repeats like every monday, every mon and thu, every 2 weeks, monthly on the 1st, every last friday, end of every month, every 2 weeks after done, co tydzień, URLs). Defaults to the Inbox. Returns the created task; a warning and similar open tasks if it may be a duplicate.',
     obj({
       title: str("The title. Give this or line."),
       line: str("A quick-add line to parse. Give this or title."),
@@ -359,8 +373,35 @@ const ENTRIES: ToolEntry[] = [
         "URLs, Jira keys (ABC-123) or #slack-channels to attach; the kind is detected.",
       ),
       repeat: REPEAT,
+      repeat_text: REPEAT_TEXT,
     }),
     (ctx, args) => write.createTask(ctx, args),
+  ),
+  writeTool(
+    "create_tasks",
+    "Create many tasks",
+    "Create up to 100 tasks at once, one per quick-add line (same syntax as create_task's line), in one transaction: all or nothing. List markers (- , * , 1. , [ ] ) are stripped and a checked box ([x]) makes the task done (a repeating one starts open). project / stage apply to lines without #project. dry_run previews. Returns the created tasks; a warning lists rows that may be duplicates.",
+    obj({
+      lines: list(
+        "Quick-add lines, one task each; blank ones are skipped.",
+        { type: "string" },
+        100,
+      ),
+      text: text(
+        "Multi-line text, one task per non-empty line. Give this or lines.",
+      ),
+      project: str(
+        "Project for lines without #project: id or exact name. Default the Inbox.",
+      ),
+      stage: STAGE,
+      parent: str(
+        "Make them subtasks of this task (id or exact title); #project and /stage are then not read.",
+      ),
+      dry_run: bool(
+        "Only show how each line is read; create nothing (default false).",
+      ),
+    }),
+    (ctx, args) => write.createTasks(ctx, args),
   ),
   writeTool(
     "update_task",
@@ -389,6 +430,7 @@ const ENTRIES: ToolEntry[] = [
           description: "Reminder moment, YYYY-MM-DDTHH:MM in Warsaw time.",
         },
         repeat: REPEAT,
+        repeat_text: REPEAT_TEXT,
         clear: list(
           "Fields to remove.",
           {
@@ -795,4 +837,4 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
 - Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today). Each stage's readiness is the share of its top-level tasks done (cancelled ones left out); its warnings say when a stage ends within 3 days or has ended with tasks still open, or has open tasks due after its own end date (slipping).
 - Active projects have a health: Off track when a stage with its own end date has ended with tasks open or 3+ tasks are overdue; At risk when a task is overdue, a stage is slipping, a task has been blocked for over 3 days or waiting for over 7; else On track. "Quiet" means no change in 14 days or more. Each reason lists its tasks in get_project.
-- create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields.`;
+- create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields; create_tasks takes many such lines at once (a list the user pasted). When their result has a warning (create_task: similar open tasks; create_tasks: possible_duplicates, rows like open tasks or repeating earlier rows), tell the user it may be a duplicate and ask before deleting either.`;

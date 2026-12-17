@@ -511,8 +511,180 @@ describe("quick add: repeats", () => {
     expect(r.dueDate).toBe(due);
   });
 
+  const NW = (nth: number, weekday: number, months?: number) =>
+    months
+      ? { kind: "monthly_weekday", weekday, nth, months }
+      : { kind: "monthly_weekday", weekday, nth };
+  const LD = (months?: number) =>
+    months
+      ? { kind: "monthly_last_day", months }
+      : { kind: "monthly_last_day" };
+  const AD = (n: number, unit: string) => ({ kind: "after_done", n, unit });
+
+  // Richer repeats. December 2026: Tuesdays 1, 8...; Fridays ...18, 25;
+  // January 2027 starts on a Friday.
+  it.each([
+    ["every 2nd tuesday", NW(2, 2), "2027-01-12"],
+    ["every second tuesday of the month", NW(2, 2), "2027-01-12"],
+    ["second tuesday of every month", NW(2, 2), "2027-01-12"],
+    ["every 2nd tue", NW(2, 2), "2027-01-12"],
+    ["every first monday of the month", NW(1, 1), "2027-01-04"],
+    ["every 2nd monday", NW(2, 1), TODAY],
+    ["every third wednesday", NW(3, 3), "2026-12-16"],
+    ["every 4th monday of every month", NW(4, 1), "2026-12-28"],
+    ["every last friday", NW(-1, 5), "2026-12-25"],
+    ["every last fri of the month", NW(-1, 5), "2026-12-25"],
+    ["last friday of every month", NW(-1, 5), "2026-12-25"],
+    ["the last friday of each month", NW(-1, 5), "2026-12-25"],
+    ["first monday of every quarter", NW(1, 1, 3), "2027-01-04"],
+    ["last sunday of every 2 months", NW(-1, 7, 2), "2026-12-27"],
+    ["every 3 months on the last friday", NW(-1, 5, 3), "2026-12-25"],
+    ["every other month on the 2nd monday", NW(2, 1, 2), TODAY],
+    ["every quarter on the first monday", NW(1, 1, 3), "2027-01-04"],
+    ["monthly on the 3rd wednesday", NW(3, 3), "2026-12-16"],
+    ["every month on the last thursday", NW(-1, 4), "2026-12-31"],
+    ["every month on the last day", LD(), "2026-12-31"],
+    ["monthly on the last day", LD(), "2026-12-31"],
+    ["end of every month", LD(), "2026-12-31"],
+    ["last day of every month", LD(), "2026-12-31"],
+    ["the last day of each quarter", LD(3), "2026-12-31"],
+    ["every last day of the month", LD(), "2026-12-31"],
+    ["every 3 months on the last day", LD(3), "2026-12-31"],
+    ["every 2 weeks after done", AD(2, "week"), TODAY],
+    ["every 3 days after completion", AD(3, "day"), TODAY],
+    ["every month after done", AD(1, "month"), TODAY],
+    ["every other week from completion", AD(2, "week"), TODAY],
+    ["every day after it's done", AD(1, "day"), TODAY],
+    ["every quarter after completing it", AD(3, "month"), TODAY],
+    ["every week after done", AD(1, "week"), TODAY],
+    ["weekly after done", AD(1, "week"), TODAY],
+    ["w każdy drugi wtorek miesiąca", NW(2, 2), "2027-01-12"],
+    ["co drugi wtorek miesiąca", NW(2, 2), "2027-01-12"],
+    ["w każdą pierwszą środę miesiąca", NW(1, 3), "2027-01-06"],
+    ["co ostatni piątek miesiąca", NW(-1, 5), "2026-12-25"],
+    ["co ostatni piątek każdego miesiąca", NW(-1, 5), "2026-12-25"],
+    ["ostatni piątek każdego miesiąca", NW(-1, 5), "2026-12-25"],
+    ["w ostatnią niedzielę każdego miesiąca", NW(-1, 7), "2026-12-27"],
+    ["co miesiąc w ostatni piątek", NW(-1, 5), "2026-12-25"],
+    ["co kwartał w pierwszy poniedziałek", NW(1, 1, 3), "2027-01-04"],
+    ["ostatniego dnia miesiąca", LD(), "2026-12-31"],
+    ["ostatniego dnia każdego miesiąca", LD(), "2026-12-31"],
+    ["w ostatni dzień miesiąca", LD(), "2026-12-31"],
+    ["co miesiąc ostatniego dnia", LD(), "2026-12-31"],
+    ["co 3 miesiące ostatniego dnia", LD(3), "2026-12-31"],
+    ["na koniec każdego miesiąca", LD(), "2026-12-31"],
+    ["co 2 tygodnie od wykonania", AD(2, "week"), TODAY],
+    ["co 3 dni po wykonaniu", AD(3, "day"), TODAY],
+    ["co miesiąc od wykonania", AD(1, "month"), TODAY],
+    ["codziennie po wykonaniu", AD(1, "day"), TODAY],
+    ["co tydzień od ostatniego wykonania", AD(1, "week"), TODAY],
+  ])("%s", (phrase, rule, due) => {
+    const r = parse(`Water plants ${phrase}`);
+    expect(r.title).toBe("Water plants");
+    expect(r.recurrence).toEqual(rule);
+    expect(r.dueDate).toBe(due);
+  });
+
+  it("describes the richer repeats in words", () => {
+    const label = (line: string) =>
+      parse(line).tokens.find((t) => t.kind === "repeat")?.label;
+    expect(label("Pay every last friday")).toBe("Every last Fri");
+    expect(label("Sync every 2nd tuesday")).toBe("Every 2nd Tue");
+    expect(label("Invoice end of every month")).toBe("Last day of month");
+    expect(label("Haircut every 2 weeks after done")).toBe(
+      "Every 2 weeks after done",
+    );
+    expect(label("Review every 3 months on the last friday")).toBe(
+      "Every 3 months on the last Fri",
+    );
+  });
+
+  it("keeps a typed date as the first occurrence of a richer repeat", () => {
+    const r = parse("Pay every last friday 2027-01-08");
+    expect(r.dueDate).toBe("2027-01-08");
+    expect(r.recurrence).toEqual(NW(-1, 5));
+    const after = parse("Haircut every 3 weeks after done tomorrow");
+    expect(after.title).toBe("Haircut");
+    expect(after.dueDate).toBe("2026-12-15");
+    expect(after.recurrence).toEqual(AD(3, "week"));
+  });
+
+  it("leaves a deadline on the last day of the month a date, not a repeat", () => {
+    expect(parse("Zapłać do ostatniego dnia miesiąca").recurrence).toBeNull();
+    const ref = parse("Raport z ostatniego dnia miesiąca");
+    expect(ref.recurrence).toBeNull();
+    expect(ref.title).toBe("Raport z ostatniego dnia miesiąca");
+    // "after done" only follows a days, weeks or months rule.
+    const r = parse("Gym every monday after done");
+    expect(r.recurrence).toEqual(W(1));
+    expect(r.title).toBe("Gym after done");
+  });
+
+  it("reads after done only where the phrase ends", () => {
+    // The words go on: a plain rule, the rest stays in the title.
+    for (const [line, rule, title] of [
+      [
+        "Stretch every day after finishing work",
+        DAILY,
+        "Stretch after finishing work",
+      ],
+      [
+        "Review every week after completing the sprint",
+        W(1),
+        "Review after completing the sprint",
+      ],
+      [
+        "Sprzątanie co tydzień po zrobieniu zakupów",
+        W(1),
+        "Sprzątanie po zrobieniu zakupów",
+      ],
+      [
+        "Retro every 2 weeks after completion of the sprint",
+        N(14),
+        "Retro after completion of the sprint",
+      ],
+    ] as const) {
+      const r = parse(line);
+      expect(r.recurrence).toEqual(rule);
+      expect(r.title).toBe(title);
+    }
+    const adjective = parse("Check logs daily after done reviewing");
+    expect(adjective.recurrence).toBeNull();
+    expect(adjective.title).toBe("Check logs daily after done reviewing");
+    // At the end, before punctuation, a mention or a date it counts.
+    expect(parse("Stretch every day after finishing").recurrence).toEqual(
+      AD(1, "day"),
+    );
+    expect(parse("Mop co tydzień po zrobieniu @jess").recurrence).toEqual(
+      AD(1, "week"),
+    );
+    const dated = parse("Mow every 10 days after done on friday");
+    expect(dated.recurrence).toEqual(AD(10, "day"));
+    expect(dated.dueDate).toBe("2026-12-18");
+    expect(dated.title).toBe("Mow");
+  });
+
+  it("leaves look-alike titles alone", () => {
+    for (const line of [
+      "Prepare second tuesday report",
+      "End of month review",
+      "Plan after done items",
+    ]) {
+      expect(parse(line).recurrence).toBeNull();
+    }
+    // "every second tuesday" means every other one: not the monthly rule.
+    expect(parse("Gym every second tuesday").recurrence).toBeNull();
+    const end = parse("Plan the end of each quarter");
+    expect(end.recurrence).toEqual(LD(3));
+    expect(end.title).toBe("Plan");
+  });
+
   it("ignores case and Polish diacritics", () => {
     expect(parse("Gym EVERY MONDAY").recurrence).toEqual(W(1));
+    expect(parse("Rent EVERY LAST FRIDAY").recurrence).toEqual(NW(-1, 5));
+    expect(parse("Czynsz CO OSTATNI PIATEK MIESIACA").recurrence).toEqual(
+      NW(-1, 5),
+    );
     expect(parse("Siłownia Co Poniedzialek").recurrence).toEqual(W(1));
     expect(parse("Siłownia W KAŻDY PIĄTEK").recurrence).toEqual(W(5));
     expect(parse("Raport CO KWARTAL").recurrence).toEqual(M(14, 3));

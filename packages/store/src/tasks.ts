@@ -677,8 +677,14 @@ export function updateTask(tx: Tx, id: ID, patch: UpdateTaskRequest): Task {
     clearJiraDone(tx, id);
   }
 
-  // The next occurrence starts without blocker links (none are copied).
-  if (after.status === "done" && before.status !== "done" && after.recurrence) {
+  // The next occurrence starts without blocker links (none are copied). A
+  // rule this build cannot read (put in by hand) makes none.
+  if (
+    after.status === "done" &&
+    before.status !== "done" &&
+    after.recurrence &&
+    !validateRecurrence(after.recurrence)
+  ) {
     spawnNextOccurrence(tx, after);
   }
   return requireTask(tx.db, id);

@@ -115,6 +115,47 @@ describe("repeating tasks on Today", () => {
       await screen.findByText("Done: Update the wiki page. Next one 21 Dec"),
     ).toBeInTheDocument();
   });
+
+  it("words the richer rules, and dates an after-done one from today", async () => {
+    // Overdue since 1 Dec, done today (14 Dec): next in 2 weeks from today.
+    const HAIR = task({
+      id: "t-hair",
+      title: "Haircut",
+      dueDate: "2026-12-01",
+      recurrence: { kind: "after_done", n: 2, unit: "week" },
+    });
+    const PAY = task({
+      id: "t-pay",
+      title: "Payroll",
+      dueDate: TODAY,
+      recurrence: { kind: "monthly_weekday", weekday: 5, nth: -1 },
+    });
+    const { user } = renderApp("/", {
+      "GET /api/agenda": () => ({
+        today: TODAY,
+        overdue: [HAIR],
+        dueToday: [PAY],
+        upcoming: [],
+        waiting: [],
+        days: 7,
+      }),
+      "POST /api/tasks/:id/complete": () => ({ ...HAIR, status: "done" }),
+    });
+    const hair = (await screen.findByText("Haircut")).closest("li")!;
+    expect(
+      within(hair).getByText(/Every 2 weeks after done/),
+    ).toBeInTheDocument();
+    const pay = screen.getByText("Payroll").closest("li")!;
+    expect(within(pay).getByText(/Every last Fri/)).toBeInTheDocument();
+    await user.click(
+      within(hair).getByRole("checkbox", {
+        name: 'Mark "Haircut" done (repeats)',
+      }),
+    );
+    expect(
+      await screen.findByText("Done: Haircut. Next one 28 Dec"),
+    ).toBeInTheDocument();
+  });
 });
 
 describe("completing on Today", () => {

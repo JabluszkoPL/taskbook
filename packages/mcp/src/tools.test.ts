@@ -44,6 +44,7 @@ describe("catalogue", () => {
         "get_history",
         "list_notifications",
         "create_task",
+        "create_tasks",
         "update_task",
         "complete_task",
         "reopen_task",
@@ -294,6 +295,106 @@ describe("write tools", () => {
     );
   });
 
+  it("create_tasks from many quick-add lines, all or nothing", () => {
+    const alpha = store.createProject({ name: "Alpha", stages: ["Beta"] });
+    const res = run("create_tasks", {
+      lines: ["- Ping @jess tomorrow", "[x] Book room", "Pack #inbox"],
+      project: "Alpha",
+      stage: "Beta",
+    });
+    expect(res.count).toBe(3);
+    expect(res.created).toMatchObject([
+      {
+        title: "Ping @jess",
+        project: "Alpha",
+        stage: "Beta",
+        due: "2026-12-15",
+      },
+      { title: "Book room", project: "Alpha", status: "done" },
+      { title: "Pack", project: "Inbox" },
+    ]);
+    expect(actorOf(res.created[0].id)).toBe("mcp");
+
+    const text = run("create_tasks", {
+      text: "1. One\n2. Two every monday",
+      dry_run: true,
+    });
+    expect(text.preview).toMatchObject([
+      { line: "One", title: "One" },
+      { line: "Two every monday", title: "Two" },
+    ]);
+    expect(text.preview[1].parsed).toContain("repeat: Weekly on Mon");
+    // The dry run created nothing: only the open "Ping" is listed.
+    expect(store.listTasks({ projectId: alpha.id })).toHaveLength(1);
+
+    expect(fails("create_tasks", { lines: ["Fine", "#alpha"] })).toMatch(
+      /Line 2/,
+    );
+    expect(fails("create_tasks", {})).toMatch(/either lines or text/);
+    // Blank lines pass the schema and are skipped.
+    expect(run("create_tasks", { lines: ["One", "", "Two"] }).count).toBe(2);
+    expect(fails("create_tasks", { lines: ["a"], stage: "Beta" })).toMatch(
+      /needs project/,
+    );
+  });
+
+  it("create_task and create_tasks warn about similar open tasks", () => {
+    const deck = run("create_task", {
+      title: "Send the deck to @jess",
+    }).created;
+    const ticket = run("create_task", {
+      title: "Fix the build",
+      links: ["ABC-7"],
+    }).created;
+    run("create_task", { title: "Pay rent", status: "done" });
+
+    const one = run("create_task", { line: "send deck to @ola tomorrow" });
+    expect(one.warning).toMatch(/duplicate/);
+    expect(one.similar).toEqual([
+      {
+        id: deck.id,
+        title: "Send the deck to @jess",
+        project: "Inbox",
+        due: "2026-12-14",
+        because: "similar title",
+      },
+    ]);
+    // Never itself, and not a done task.
+    expect(run("create_task", { title: "Pay rent" }).similar).toBeUndefined();
+    // A task created closed is no new work: no warning.
+    expect(
+      run("create_task", { title: "Send deck", status: "done" }).warning,
+    ).toBeUndefined();
+    expect(
+      run("create_task", { title: "Anything", links: ["ABC-7"] }).similar,
+    ).toMatchObject([{ id: ticket.id, because: "same Jira ticket" }]);
+
+    const preview = run("create_tasks", {
+      lines: ["Buy milk", "Something new", "buy MILK!"],
+      dry_run: true,
+    });
+    expect(preview.preview[0].similar).toBeUndefined();
+    expect(preview.preview[2].same_as_rows).toEqual([1]);
+
+    const batch = run("create_tasks", {
+      lines: ["Totally fresh", "Look at ABC-7", "totally fresh"],
+    });
+    expect(batch.count).toBe(3);
+    expect(batch.warning).toMatch(/duplicate/);
+    expect(batch.possible_duplicates).toEqual([
+      {
+        row: 2,
+        title: "Look at ABC-7",
+        // The ticket's task, and "Anything" made above with the same key.
+        similar: [
+          expect.objectContaining({ id: ticket.id }),
+          expect.objectContaining({ title: "Anything" }),
+        ],
+      },
+      { row: 3, title: "totally fresh", same_as_rows: [1] },
+    ]);
+  });
+
   it("create_task reads a repeat rule in a quick-add line", () => {
     const res = run("create_task", { line: "Standup co pon i czw 9:30" });
     expect(res.created).toMatchObject({
@@ -315,6 +416,102 @@ describe("write tools", () => {
       due: "2027-01-05",
       repeats: "Monthly on day 1",
     });
+  });
+
+  it("takes the richer repeat rules, as objects or in words", () => {
+    // Today is Monday 2026-12-14; the last Friday of December is the 25th.
+    const obj = run("create_task", {
+      title: "Payroll",
+      due: "2026-12-25",
+      repeat: { kind: "monthly_weekday", weekday: 5, nth: -1 },
+    });
+    expect(obj.created.repeats).toBe("Every last Fri");
+    const words = run("create_task", {
+      title: "Sync",
+      repeat_text: "every 2nd tuesday",
+    });
+    expect(words.created).toMatchObject({
+      due: "2027-01-12",
+      repeats: "Every 2nd Tue",
+    });
+    const line = run("create_task", {
+      line: "Close books tomorrow",
+      repeat_text: "ostatniego dnia miesiąca",
+    });
+    // The line's date stays the first occurrence.
+    expect(line.created).toMatchObject({
+      title: "Close books",
+      due: "2026-12-15",
+      repeats: "Last day of month",
+    });
+    const after = run("create_task", {
+      line: "Haircut",
+      repeat_text: "every 3 weeks after done",
+    });
+    expect(after.created).toMatchObject({
+      due: "2026-12-14",
+      repeats: "Every 3 weeks after done",
+    });
+    expect(
+      run("update_task", {
+        task: obj.created.id,
+        repeat_text: "co 2 tygodnie od wykonania",
+      }).updated.repeats,
+    ).toBe("Every 2 weeks after done");
+    // "monthly" takes its day from the due date (the 25th).
+    expect(
+      run("update_task", { task: obj.created.id, repeat_text: "monthly" })
+        .updated.repeats,
+    ).toBe("Monthly on day 25");
+    // A rule on set days moves a task due today (Monday) to its first day.
+    const monday = run("create_task", { title: "Rent" }).created;
+    expect(
+      run("update_task", { task: monday.id, repeat_text: "every last friday" })
+        .updated,
+    ).toMatchObject({ due: "2026-12-25", repeats: "Every last Fri" });
+    expect(
+      run("update_task", {
+        task: monday.id,
+        repeat_text: "every 2 weeks",
+      }).updated.due,
+    ).toBe("2026-12-25");
+    expect(
+      run("update_task", {
+        task: monday.id,
+        due: "2027-01-04",
+        repeat_text: "every first monday",
+      }).updated.due,
+    ).toBe("2027-01-04");
+    expect(
+      fails("update_task", {
+        task: obj.created.id,
+        repeat_text: "whenever I feel like it",
+      }),
+    ).toMatch(/not a repeat rule/);
+    expect(
+      fails("create_task", {
+        title: "x",
+        repeat: { kind: "daily" },
+        repeat_text: "daily",
+      }),
+    ).toMatch(/not both/);
+    expect(
+      fails("create_task", {
+        title: "x",
+        repeat: { kind: "monthly_weekday", weekday: 2, nth: 0 },
+      }),
+    ).toMatch(/nth/);
+  });
+
+  it("complete_task dates an after-done repeat from today", () => {
+    const { created } = run("create_task", {
+      title: "Water plants",
+      due: "2026-12-01",
+      repeat: { kind: "after_done", n: 3, unit: "day" },
+    });
+    expect(
+      run("complete_task", { task: created.id }).nextOccurrence,
+    ).toMatchObject({ due: "2026-12-17", repeats: "Every 3 days after done" });
   });
 
   it("sets, reads and clears a task's draft", () => {

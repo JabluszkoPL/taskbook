@@ -20,6 +20,7 @@ import type {
   ProjectHealth,
   ProjectStatus,
   Settings,
+  SimilarReason,
   Stage,
   StageReadiness,
   StageSpan,
@@ -27,6 +28,21 @@ import type {
   TaskRef,
   TemplateKind,
 } from "@taskbook/core";
+
+/**
+ * An open task that looks like one about to be added (core `similar.ts`):
+ * enough for "Similar open task: <title> - <project> - <due>".
+ */
+export interface SimilarTask extends TaskRef {
+  projectId: ID;
+  parentId: ID | null;
+  dueDate: IsoDate;
+  dueTime: ClockTime | null;
+  /** An open occurrence of a repeating series. */
+  repeats: boolean;
+  /** Why: a shared Jira key, a shared link, or a similar title. */
+  reason: SimilarReason;
+}
 
 /** A task with what a row or card shows. */
 export interface TaskView extends Task {

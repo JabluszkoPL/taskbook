@@ -71,8 +71,30 @@ import { RecurrenceField } from "./RecurrenceField";
 /** Renders the side panel for `?task=<id>`, if any. */
 export function TaskPanelHost() {
   const { taskId, closeTask } = useTaskPanel();
+  // Subtask quick-add text per parent, kept while the panel shows another
+  // task (a duplicate warning's match, say) and brought back on return.
+  const [drafts, setDrafts] = useState<Record<ID, string>>({});
+  const setDraft = useCallback(
+    (parentId: ID, line: string) =>
+      setDrafts((d) => {
+        if ((d[parentId] ?? "") === line) return d;
+        const next = { ...d };
+        if (line) next[parentId] = line;
+        else delete next[parentId];
+        return next;
+      }),
+    [],
+  );
   if (!taskId) return null;
-  return <TaskPanel key={taskId} taskId={taskId} onClose={closeTask} />;
+  return (
+    <TaskPanel
+      key={taskId}
+      taskId={taskId}
+      onClose={closeTask}
+      subtaskDraft={drafts[taskId] ?? ""}
+      onSubtaskDraftChange={(line) => setDraft(taskId, line)}
+    />
+  );
 }
 
 /**
@@ -83,9 +105,14 @@ export function TaskPanelHost() {
 export function TaskPanel({
   taskId,
   onClose,
+  subtaskDraft,
+  onSubtaskDraftChange,
 }: {
   taskId: ID;
   onClose: () => void;
+  /** The subtask quick add's text, when the caller keeps it. */
+  subtaskDraft?: string;
+  onSubtaskDraftChange?: (line: string) => void;
 }) {
   const q = useQuery<TaskDetail>(`task:${taskId}`, () => api.task(taskId), [
     "tasks",
@@ -139,7 +166,12 @@ export function TaskPanel({
       onPaste={onPaste}
     >
       {q.data ? (
-        <TaskDetailView detail={q.data} onClose={onClose} />
+        <TaskDetailView
+          detail={q.data}
+          onClose={onClose}
+          subtaskDraft={subtaskDraft}
+          onSubtaskDraftChange={onSubtaskDraftChange}
+        />
       ) : (
         <div className="task-panel-empty">
           <div className="task-panel-head">
@@ -212,9 +244,13 @@ function Prop({
 function TaskDetailView({
   detail,
   onClose,
+  subtaskDraft,
+  onSubtaskDraftChange,
 }: {
   detail: TaskDetail;
   onClose: () => void;
+  subtaskDraft?: string;
+  onSubtaskDraftChange?: (line: string) => void;
 }) {
   const { task, project, stage, parent, subtasks, people, comments, history } =
     detail;
@@ -734,6 +770,8 @@ function TaskDetailView({
               parentId={task.id}
               label="Add a subtask"
               placeholder="Add a subtask"
+              draft={subtaskDraft}
+              onDraftChange={onSubtaskDraftChange}
             />
           </section>
         )}

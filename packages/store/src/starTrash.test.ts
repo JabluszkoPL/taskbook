@@ -176,3 +176,45 @@ describe("Jira done suggestions and the trash", () => {
     expect(store.taskView(gone.id).jiraDoneSuggested).toBe(false);
   });
 });
+
+describe("quick add batches, duplicates and the star / trash", () => {
+  it("stars each batch line with a standalone !", () => {
+    const res = store.quickAddBatch({
+      lines: ["- Fix crash ! tomorrow", "- Write notes", "- [x] Wow! done"],
+    });
+    expect(res.tasks!.map((t) => [t.title, t.starred])).toEqual([
+      ["Fix crash", true],
+      ["Write notes", false],
+      ["Wow! done", false],
+    ]);
+    expect(res.items[0]!.parsed.starred).toBe(true);
+  });
+
+  it("names no trashed task as a duplicate", () => {
+    const live = store.createTask({ title: "Renew the domain" });
+    const gone = store.createTask({ title: "Renew the domain name" });
+    store.deleteTask(gone.id);
+    const [item] = store.similarTasks({
+      items: [{ title: "Renew the domain" }],
+    }).items;
+    expect(item!.similar.map((s) => s.id)).toEqual([live.id]);
+  });
+
+  it("reads Jira keys in titles only for projects linked from live tasks", () => {
+    const gone = store.createTask({
+      title: "Old ticket",
+      attachments: [{ text: "ABC-1" }],
+    });
+    store.createTask({ title: "Look at ABC-7" });
+    expect(
+      store
+        .similarTasks({ items: [{ title: "Fix ABC-7 now please" }] })
+        .items[0]!.similar.map((s) => s.reason),
+    ).toEqual(["jira"]);
+    store.deleteTask(gone.id);
+    expect(
+      store.similarTasks({ items: [{ title: "Fix ABC-7 now please" }] })
+        .items[0]!.similar,
+    ).toEqual([]);
+  });
+});

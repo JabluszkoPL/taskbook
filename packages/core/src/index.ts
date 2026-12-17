@@ -13,7 +13,14 @@ export * from "./ids";
 export * from "./postpone";
 export * from "./recurrence";
 export * from "./dateText";
+export {
+  firstRepeatDate,
+  parseRepeat,
+  repeatRule,
+  type RepeatSpec,
+} from "./repeatText";
 export * from "./quickAdd";
+export * from "./quickAddLines";
 export * from "./templates";
 export * from "./history";
 export * from "./importer";
@@ -25,3 +32,4 @@ export * from "./timeline";
 export * from "./trash";
 export * from "./readiness";
 export * from "./health";
+export * from "./similar";

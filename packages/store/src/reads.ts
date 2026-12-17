@@ -26,6 +26,7 @@ import {
   isIsoDate,
   jiraAllDone,
   jiraDoneSuggested,
+  jiraProjectOf,
   matchesFilter,
   normName,
   projectHealth,
@@ -588,6 +589,85 @@ export function requireTask(db: SqliteDriver, id: ID): Task {
 
 export function allTasks(db: SqliteDriver): Task[] {
   return db.all<Row>(`SELECT * FROM tasks WHERE ${LIVE}`).map(taskFromRow);
+}
+
+/** An open task as duplicate warnings compare it (core `similar.ts`). */
+export interface OpenTaskForDuplicates {
+  id: ID;
+  title: string;
+  status: TaskStatus;
+  projectId: ID;
+  parentId: ID | null;
+  dueDate: IsoDate;
+  dueTime: string | null;
+  /** An open occurrence of a repeating series. */
+  repeats: boolean;
+  links: Pick<Attachment, "kind" | "url" | "key">[];
+}
+
+/**
+ * Every open task (todo, doing, waiting) with its attachments' kind, URL
+ * and key, soonest due first: what a new task is checked against for
+ * duplicates. The one query that says which tasks count as open here; a
+ * rule that hides more tasks (a trash, say) belongs in its WHERE.
+ */
+export function openTasksForDuplicates(
+  db: SqliteDriver,
+): OpenTaskForDuplicates[] {
+  const rows = db.all<Row>(
+    `SELECT t.id, t.title, t.status, t.project_id, t.parent_id, t.due_date,
+            t.due_time, t.recurrence IS NOT NULL AS repeats,
+            a.kind AS a_kind, a.url AS a_url, a.key AS a_key
+       FROM tasks t
+       LEFT JOIN attachments a ON a.task_id = t.id
+      WHERE t.status IN ${OPEN} AND t.deleted_at IS NULL
+      ORDER BY t.due_date, t.created_at, t.id, a.sort_order, a.created_at`,
+  );
+  const out: OpenTaskForDuplicates[] = [];
+  const byId = new Map<ID, OpenTaskForDuplicates>();
+  for (const r of rows) {
+    const id = String(r.id);
+    let t = byId.get(id);
+    if (!t) {
+      t = {
+        id,
+        title: String(r.title),
+        status: String(r.status) as TaskStatus,
+        projectId: String(r.project_id),
+        parentId: r.parent_id == null ? null : String(r.parent_id),
+        dueDate: String(r.due_date ?? ""),
+        dueTime: r.due_time == null ? null : String(r.due_time),
+        repeats: Boolean(Number(r.repeats)),
+        links: [],
+      };
+      byId.set(id, t);
+      out.push(t);
+    }
+    if (r.a_kind != null)
+      t.links.push({
+        kind: String(r.a_kind) as Attachment["kind"],
+        url: String(r.a_url ?? ""),
+        key: String(r.a_key ?? ""),
+      });
+  }
+  return out;
+}
+
+/**
+ * The Jira projects (`ABC` of `ABC-12`) any stored Jira link uses, on any
+ * task or project, open or not: a key of one of them written in a title is
+ * read as that ticket by duplicate warnings.
+ */
+export function jiraProjects(db: SqliteDriver): Set<string> {
+  const out = new Set<string>();
+  for (const r of db.all<Row>(
+    `SELECT DISTINCT key FROM attachments
+      WHERE kind = 'jira' AND key <> ''
+        AND (task_id IS NULL OR task_id IN (SELECT id FROM tasks WHERE ${LIVE}))`,
+  )) {
+    out.add(jiraProjectOf(String(r.key).toUpperCase()));
+  }
+  return out;
 }
 
 export function subtasksOf(db: SqliteDriver, parentId: ID): Task[] {

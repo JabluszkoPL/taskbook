@@ -42,6 +42,9 @@ import { TitleBar } from "./TitleBar";
  */
 export function AppShell() {
   const [quickOpen, setQuickOpen] = useState(false);
+  // The dialog's text outlives it: opening a duplicate warning's task
+  // closes the dialog, and the next quick add brings the text back.
+  const [quickDraft, setQuickDraft] = useState("");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const navigate = useNavigate();
@@ -175,7 +178,7 @@ export function AppShell() {
             <code>@name</code> people · <code>#project</code> ·{" "}
             <code>/stage</code> · <code>tomorrow</code>, <code>fri</code>,{" "}
             <code>+3d</code>, <code>15.12</code> · <code>15:00</code> ·{" "}
-            <code>!</code> star · paste links
+            <code>!</code> star · paste links, or a list for many tasks
           </>
         }
       >
@@ -184,6 +187,9 @@ export function AppShell() {
           projectId={projectMatch?.params.id ?? null}
           onAdded={() => setQuickOpen(false)}
           onCancel={() => setQuickOpen(false)}
+          onOpenTask={() => setQuickOpen(false)}
+          draft={quickDraft}
+          onDraftChange={setQuickDraft}
         />
       </Modal>
       <CommandPalette

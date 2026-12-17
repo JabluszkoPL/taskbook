@@ -29,11 +29,17 @@ import type {
   PersonView,
   PostponeRequest,
   ProjectView,
+  QuickAddBatchRequest,
+  QuickAddBatchResponse,
   QuickAddRequest,
   QuickAddResponse,
   SaveTemplateRequest,
   SearchResults,
   SettingsPatch,
+  SimilarTask,
+  SimilarTasksItem,
+  SimilarTasksRequest,
+  SimilarTasksResponse,
   TaskDetail,
   TaskView,
   TimelineView,
@@ -49,11 +55,21 @@ import type {
   UnblockedTask,
 } from "@taskbook/contracts";
 import {
+  detectAttachment,
+  duplicateProbe,
+  findSimilar,
+  similarWithin,
+  SIMILAR_LIMIT,
+  type AttachmentData,
+  type DuplicateProbe,
   HISTORY_RETENTION,
   TRASH_DAYS,
   undoPlan,
   parseGoogleDocMarkdown,
   parseQuickAdd,
+  quickAddLineDone,
+  splitQuickAddLines,
+  QUICK_ADD_MAX_LINES,
   warsawParts,
   warsawToday,
   type Actor,
@@ -64,6 +80,8 @@ import {
   type Notification,
   type Person,
   type Project,
+  type QuickAddContext,
+  type QuickAddResult,
   type Settings,
   type Stage,
   type StageSpan,
@@ -168,6 +186,41 @@ export interface StoreOptions {
 export type ChangeListener = (event: ChangeEvent) => void;
 
 class DryRunRollback extends Error {}
+
+/**
+ * The task a parsed quick-add line creates. The list's project and stage
+ * apply when the line names none; `extra` fields are added (a due date,
+ * time or repeat in them overrides the line's).
+ */
+function quickAddTask(
+  parsed: QuickAddResult,
+  req: { projectId?: ID; stageId?: ID | null; parentId?: ID | null },
+  extra: Omit<
+    CreateTaskRequest,
+    "title" | "projectId" | "stageId" | "parentId"
+  >,
+): CreateTaskRequest {
+  const projectId = parsed.projectId ?? req.projectId;
+  const stageId =
+    parsed.stageId ??
+    (parsed.projectId && parsed.projectId !== req.projectId
+      ? null
+      : req.stageId);
+  return {
+    ...extra,
+    title: parsed.title,
+    projectId,
+    stageId: stageId ?? null,
+    parentId: req.parentId ?? null,
+    dueDate: extra.dueDate !== undefined ? extra.dueDate : parsed.dueDate,
+    dueTime: extra.dueTime !== undefined ? extra.dueTime : parsed.dueTime,
+    recurrence:
+      extra.recurrence !== undefined ? extra.recurrence : parsed.recurrence,
+    starred: extra.starred !== undefined ? extra.starred : parsed.starred,
+    handles: [...parsed.people.map((p) => p.handle), ...(extra.handles ?? [])],
+    attachments: [...parsed.attachments, ...(extra.attachments ?? [])],
+  };
+}
 
 export class Store {
   readonly db: SqliteDriver;
@@ -659,7 +712,169 @@ export class Store {
     ) {
       throw badRequest("Quick add needs a line.");
     }
-    const parsed = parseQuickAdd(req.line, {
+    const parsed = parseQuickAdd(req.line, this.quickAddContext(req.projectId));
+    if (req.dryRun) return { parsed };
+    if (!parsed.title)
+      throw badRequest("Nothing left for a title after reading the line.");
+    const task = this.createTask(quickAddTask(parsed, req, extra), actor);
+    return { parsed, task };
+  }
+
+  /**
+   * Many quick-add lines in one transaction (a pasted list): one task per
+   * non-empty line, its list marker stripped and a checked box read as done
+   * unless the line repeats (core `quickAddLines.ts`); each gets its own history. All or nothing: a
+   * line with nothing left for a title creates no task at all. In a subtask
+   * batch (`parentId`) `#project` and `/stage` are not read.
+   */
+  quickAddBatch(
+    req: QuickAddBatchRequest,
+    actor: Actor = "user",
+  ): QuickAddBatchResponse {
+    if (
+      typeof req !== "object" ||
+      req === null ||
+      !Array.isArray(req.lines) ||
+      req.lines.some((l) => typeof l !== "string")
+    ) {
+      throw badRequest("Quick add needs lines (a list of strings).");
+    }
+    const lines = req.lines.flatMap((l) => splitQuickAddLines(l));
+    if (lines.length === 0) throw badRequest("No lines to add.");
+    if (lines.length > QUICK_ADD_MAX_LINES)
+      throw badRequest(
+        `At most ${QUICK_ADD_MAX_LINES} tasks at once; this has ${lines.length} lines.`,
+      );
+    const subtask = Boolean(req.parentId);
+    const ctx = this.quickAddContext(req.projectId);
+    const items = lines.map((l) => {
+      const parsed = parseQuickAdd(
+        l.text,
+        subtask ? { ...ctx, projects: [], stages: [] } : ctx,
+      );
+      // A ticked line that repeats starts the series open.
+      return { line: l.text, done: quickAddLineDone(l, parsed), parsed };
+    });
+    if (req.dryRun) return { items };
+    const untitled = items.findIndex((i) => !i.parsed.title);
+    if (untitled >= 0)
+      throw badRequest(
+        `Line ${untitled + 1} ("${items[untitled]!.line}") has nothing left for a title.`,
+      );
+    const ids = this.mutate(actor, (tx) =>
+      items.map(
+        (i) =>
+          createTask(
+            tx,
+            quickAddTask(i.parsed, req, i.done ? { status: "done" } : {}),
+          ).id,
+      ),
+    );
+    return { items, tasks: ids.map((id) => this.taskView(id)) };
+  }
+
+  /**
+   * Open tasks that look like the ones about to be added (a shared Jira
+   * key, a shared link or a similar title; core `similar.ts`), and for each
+   * item the earlier items it repeats. Reads only. `links` are URLs or Jira
+   * keys, as attachments take them.
+   */
+  similarTasks(req: SimilarTasksRequest): SimilarTasksResponse {
+    if (
+      typeof req !== "object" ||
+      req === null ||
+      !Array.isArray(req.items) ||
+      req.items.some(
+        (i) =>
+          typeof i !== "object" ||
+          i === null ||
+          typeof i.title !== "string" ||
+          (i.links !== undefined &&
+            (!Array.isArray(i.links) ||
+              i.links.some((l) => typeof l !== "string"))),
+      )
+    ) {
+      throw badRequest(
+        "Similar tasks needs items: a list of { title, links? } (links a list of strings).",
+      );
+    }
+    if (req.items.length > QUICK_ADD_MAX_LINES)
+      throw badRequest(`At most ${QUICK_ADD_MAX_LINES} items at once.`);
+    const limit = req.limit ?? SIMILAR_LIMIT;
+    if (!Number.isInteger(limit) || limit < 1 || limit > 10)
+      throw badRequest("limit must be a whole number from 1 to 10.");
+    return {
+      items: this.similarToNew(
+        req.items.map((i) => ({
+          title: i.title,
+          attachments: (i.links ?? []).flatMap((l) => {
+            const a = detectAttachment(l);
+            return a ? [a] : [];
+          }),
+        })),
+        limit,
+      ),
+    };
+  }
+
+  /**
+   * {@link similarTasks} for tasks given as a title and attachments (quick
+   * add's parse, MCP's create tools): one item per task, in order.
+   */
+  similarToNew(
+    tasks: readonly {
+      title: string;
+      attachments?: readonly Pick<AttachmentData, "kind" | "url" | "key">[];
+    }[],
+    limit = SIMILAR_LIMIT,
+    /** Tasks never to name (the ones just created from these). */
+    excludeIds: readonly ID[] = [],
+  ): SimilarTasksItem[] {
+    if (tasks.length === 0) return [];
+    const probes = tasks.map((t) =>
+      duplicateProbe(t.title, t.attachments ?? []),
+    );
+    const skip = new Set(excludeIds);
+    const options = { jiraProjects: reads.jiraProjects(this.db) };
+    // Probes of the open tasks, reused from the last call: the cache holds
+    // exactly the open set (a new generation each call).
+    const previous = this.probes;
+    const next = new Map<string, DuplicateProbe>();
+    const candidates = reads.openTasksForDuplicates(this.db).flatMap((t) => {
+      const key = JSON.stringify([
+        t.title,
+        t.links.map((l) => [l.kind, l.url, l.key]),
+      ]);
+      const probe = previous.get(key) ?? duplicateProbe(t.title, t.links);
+      next.set(key, probe);
+      return skip.has(t.id) ? [] : [{ item: t, probe }];
+    });
+    this.probes = next;
+    const within = similarWithin(probes, options);
+    return probes.map((p, i) => ({
+      similar: findSimilar(p, candidates, limit, options).map(
+        ({ item, reason }): SimilarTask => ({
+          id: item.id,
+          title: item.title,
+          status: item.status,
+          projectId: item.projectId,
+          parentId: item.parentId,
+          dueDate: item.dueDate,
+          dueTime: item.dueTime,
+          repeats: item.repeats,
+          reason,
+        }),
+      ),
+      sameAs: within[i] ?? [],
+    }));
+  }
+
+  /** Probes of open tasks by title and links, kept between calls (quick add asks as you type). */
+  private probes = new Map<string, DuplicateProbe>();
+
+  /** What the quick-add parser needs, read from the database. */
+  private quickAddContext(defaultProjectId?: ID): QuickAddContext {
+    return {
       today: this.today(),
       projects: reads.allProjects(this.db),
       stages: this.db
@@ -668,39 +883,9 @@ export class Store {
         )
         .map((r) => ({ id: r.id, projectId: r.project_id, name: r.name })),
       people: reads.allPeople(this.db),
-      defaultProjectId: req.projectId ?? null,
+      defaultProjectId: defaultProjectId ?? null,
       nowTime: warsawParts(this.clock()).time,
-    });
-    if (req.dryRun) return { parsed };
-    if (!parsed.title)
-      throw badRequest("Nothing left for a title after reading the line.");
-    const projectId = parsed.projectId ?? req.projectId;
-    const stageId =
-      parsed.stageId ??
-      (parsed.projectId && parsed.projectId !== req.projectId
-        ? null
-        : req.stageId);
-    const task = this.createTask(
-      {
-        ...extra,
-        title: parsed.title,
-        projectId,
-        stageId: stageId ?? null,
-        parentId: req.parentId ?? null,
-        dueDate: extra.dueDate !== undefined ? extra.dueDate : parsed.dueDate,
-        dueTime: extra.dueTime !== undefined ? extra.dueTime : parsed.dueTime,
-        recurrence:
-          extra.recurrence !== undefined ? extra.recurrence : parsed.recurrence,
-        starred: extra.starred !== undefined ? extra.starred : parsed.starred,
-        handles: [
-          ...parsed.people.map((p) => p.handle),
-          ...(extra.handles ?? []),
-        ],
-        attachments: [...parsed.attachments, ...(extra.attachments ?? [])],
-      },
-      actor,
-    );
-    return { parsed, task };
+    };
   }
 
   updateTask(

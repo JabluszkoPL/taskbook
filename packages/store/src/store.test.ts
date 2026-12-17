@@ -823,6 +823,61 @@ describe("recurrence", () => {
     store.completeTask(task.id);
     expect(store.listTasks()[0].dueDate).toBe("2026-12-17");
   });
+  it("dates an after-done repeat from the completion day, reminder too", () => {
+    // Due 1 Dec, done today (14 Dec): two weeks from today, not from the 1st.
+    const task = store.createTask({
+      title: "Haircut",
+      dueDate: "2026-12-01",
+      reminderAt: "2026-12-01T09:00",
+      recurrence: { kind: "after_done", n: 2, unit: "week" },
+    });
+    store.completeTask(task.id);
+    expect(store.listTasks()[0]).toMatchObject({
+      dueDate: "2026-12-28",
+      reminderAt: "2026-12-28T09:00",
+      recurrence: { kind: "after_done", n: 2, unit: "week" },
+    });
+  });
+
+  it("never catches up an after-done repeat, but does a last-Friday one", () => {
+    t.setNow("2026-09-01T09:00:00.000Z");
+    const after = store.createTask({
+      title: "Water plants",
+      dueDate: "2026-09-02",
+      recurrence: { kind: "after_done", n: 3, unit: "day" },
+    });
+    const lastFriday = store.createTask({
+      title: "Payroll",
+      dueDate: "2026-09-25",
+      recurrence: { kind: "monthly_weekday", weekday: 5, nth: -1 },
+    });
+    t.setNow(TEST_NOW);
+    expect(store.catchUpRecurring()).toEqual([lastFriday.id]);
+    expect(store.getTask(after.id).task.dueDate).toBe("2026-09-02");
+    expect(store.getTask(lastFriday.id).task.dueDate).toBe("2026-11-27");
+    store.completeTask(lastFriday.id);
+    expect(
+      store.listTasks({ parentId: null }).find((x) => x.title === "Payroll")
+        ?.dueDate,
+    ).toBe("2026-12-25");
+  });
+
+  it("refuses a malformed rich rule and stores a canonical one", () => {
+    expect(() =>
+      store.createTask({
+        title: "x",
+        recurrence: { kind: "monthly_weekday", weekday: 2, nth: 5 } as never,
+      }),
+    ).toThrow(StoreError);
+    const task = store.createTask({
+      title: "Close books",
+      recurrence: { kind: "monthly_last_day", months: 1 },
+    });
+    expect(task.recurrence).toEqual({ kind: "monthly_last_day" });
+    expect(
+      store.quickAdd({ line: "Invoice end of every month" }).task!.recurrence,
+    ).toEqual({ kind: "monthly_last_day" });
+  });
 });
 
 describe("drafts", () => {
@@ -1432,6 +1487,42 @@ describe("Google Doc import", () => {
 });
 
 describe("backup", () => {
+  it("drops a repeat rule it cannot read, and the scheduler keeps going", () => {
+    t.setNow("2026-09-01T09:00:00.000Z");
+    const odd = store.createTask({
+      title: "Yearly review",
+      dueDate: "2026-09-02",
+      recurrence: { kind: "daily" },
+    });
+    const fine = store.createTask({
+      title: "Payroll",
+      dueDate: "2026-09-25",
+      recurrence: { kind: "monthly_weekday", weekday: 5, nth: -1 },
+    });
+    const backup = JSON.parse(JSON.stringify(store.exportBackup("1.0.0")));
+    for (const task of backup.data.tasks)
+      if (task.id === odd.id) task.recurrence = { kind: "yearly", month: 9 };
+    const other = makeTestStore().store;
+    other.restoreBackup(backup);
+    expect(other.getTask(odd.id).task.recurrence).toBeNull();
+    expect(other.getTask(fine.id).task.recurrence).toEqual({
+      kind: "monthly_weekday",
+      weekday: 5,
+      nth: -1,
+    });
+    // A rule that got into the database anyway is skipped, not looped on.
+    other.db.run("UPDATE tasks SET recurrence = ? WHERE id = ?", [
+      JSON.stringify({ kind: "yearly" }),
+      odd.id,
+    ]);
+    expect(other.catchUpRecurring()).toEqual([fine.id]);
+    // Completing it works; it makes no next occurrence.
+    expect(other.completeTask(odd.id).status).toBe("done");
+    expect(
+      other.listTasks().find((x) => x.title === "Yearly review"),
+    ).toBeUndefined();
+  });
+
   it("round-trips everything into a fresh store", () => {
     store.importMarkdown(GOOGLE_DOC_FIXTURE, { dryRun: false });
     const task = store.createTask({
@@ -1728,6 +1819,170 @@ describe("search and agenda", () => {
     });
     expect(explicit.task!.recurrence).toEqual({ kind: "every_n_days", n: 30 });
     expect(store.quickAdd({ line: "Plain" }).task!.recurrence).toBeNull();
+  });
+});
+
+describe("similar tasks", () => {
+  it("checks open tasks only, by key, link and title, skipping excluded ones", () => {
+    const parent = store.createTask({ title: "Plan the offsite" });
+    const sub = store.createTask({
+      title: "Book the venue for the offsite",
+      parentId: parent.id,
+    });
+    store.createTask({ title: "Book venue", status: "cancelled" });
+    const linked = store.createTask({
+      title: "Read",
+      attachments: [
+        { text: "https://acme.atlassian.net/browse/ABC-5" },
+        { text: "#alpha-beta-test" },
+      ],
+    });
+    const items = store.similarToNew([
+      { title: "Book the venue for the offsite" },
+      {
+        title: "Anything",
+        attachments: [{ kind: "jira", key: "abc-5", url: "" }],
+      },
+      // A shared Slack channel alone is no duplicate.
+      {
+        title: "Other",
+        attachments: [{ kind: "slack_channel", url: "", key: "" }],
+      },
+      { title: "book the venue for the OFFSITE!" },
+    ]);
+    expect(items.map((i) => i.similar.map((s) => [s.id, s.reason]))).toEqual([
+      [[sub.id, "title"]],
+      [[linked.id, "jira"]],
+      [],
+      [[sub.id, "title"]],
+    ]);
+    expect(items[0]!.similar[0]!.parentId).toBe(parent.id);
+    expect(items.map((i) => i.sameAs)).toEqual([[], [], [], [0]]);
+    expect(
+      store.similarToNew([{ title: "Book the venue for the offsite" }], 3, [
+        sub.id,
+      ])[0]!.similar,
+    ).toEqual([]);
+    expect(store.similarToNew([])).toEqual([]);
+
+    // A key-shaped word in two titles is a ticket only for a Jira project
+    // a stored link uses (ABC here, from the link above).
+    const utf = store.createTask({ title: "Fix UTF-8 encoding in export" });
+    const deploy = store.createTask({
+      title: "Deploy ABC-77",
+      recurrence: { kind: "weekly", weekdays: [1] },
+    });
+    const [noKey, known] = store.similarToNew([
+      { title: "Check UTF-8 in emails" },
+      { title: "Verify ABC-77 on staging" },
+    ]);
+    expect(noKey!.similar.map((x) => x.id)).not.toContain(utf.id);
+    expect(known!.similar).toMatchObject([
+      { id: deploy.id, reason: "jira", repeats: true },
+    ]);
+    expect(() =>
+      store.similarTasks({ items: [{ title: 1 }] } as never),
+    ).toThrow(StoreError);
+  });
+});
+
+describe("quick add batch", () => {
+  it("creates one task per line in one transaction, history for each", () => {
+    const p = store.createProject({ name: "Alpha", stages: ["Beta"] });
+    const q = store.createProject({ name: "Omega", stages: ["Gamma"] });
+    const before = historyCount();
+    const changes: ChangeEvent[] = [];
+    store.onChange((e) => changes.push(e));
+    const res = store.quickAddBatch({
+      lines: [
+        "- Send deck @zoe tomorrow",
+        "",
+        "2. [x] Pay rent",
+        "Pack #omega /gamma",
+        "Ping @zoe /beta every monday",
+      ],
+      projectId: p.id,
+      stageId: p.stages[0].id,
+    });
+    expect(changes).toHaveLength(1);
+    expect(historyCount()).toBeGreaterThan(before);
+    expect(res.items.map((i) => i.line)).toEqual([
+      "Send deck @zoe tomorrow",
+      "Pay rent",
+      "Pack #omega /gamma",
+      "Ping @zoe /beta every monday",
+    ]);
+    expect(
+      res.tasks!.map((t) => [t.title, t.status, t.projectId, t.stageId]),
+    ).toEqual([
+      ["Send deck @zoe", "todo", p.id, p.stages[0].id],
+      ["Pay rent", "done", p.id, p.stages[0].id],
+      ["Pack", "todo", q.id, q.stages[0].id],
+      ["Ping @zoe", "todo", p.id, p.stages[0].id],
+    ]);
+    expect(res.tasks![3].recurrence).toEqual({
+      kind: "weekly",
+      weekdays: [1],
+    });
+    // A new handle on two lines makes one person.
+    expect(store.listPeople().filter((x) => x.handle === "zoe")).toHaveLength(
+      1,
+    );
+    expect(res.tasks![0].personIds).toEqual(res.tasks![3].personIds);
+    // Exactly one task_created per task.
+    for (const t of res.tasks!) {
+      expect(
+        store.getTask(t.id).history.filter((e) => e.kind === "task_created"),
+      ).toHaveLength(1);
+    }
+  });
+
+  it("starts a ticked repeating line open, so its rule lives on", () => {
+    const res = store.quickAddBatch({
+      lines: ["- [x] Water plants every monday", "- [x] Pay rent"],
+    });
+    expect(res.items.map((i) => i.done)).toEqual([false, true]);
+    expect(
+      res.tasks!.map((t) => [t.title, t.status, t.recurrence?.kind ?? null]),
+    ).toEqual([
+      ["Water plants", "todo", "weekly"],
+      ["Pay rent", "done", null],
+    ]);
+  });
+
+  it("is all or nothing, previews on a dry run and caps the count", () => {
+    expect(
+      store.quickAddBatch({ lines: ["One", "Two"], dryRun: true }).tasks,
+    ).toBeUndefined();
+    expect(() =>
+      store.quickAddBatch({ lines: ["Good one", "#inbox tomorrow"] }),
+    ).toThrow(/Line 2 .*nothing left for a title/);
+    expect(store.listTasks()).toEqual([]);
+    expect(() => store.quickAddBatch({ lines: ["", " - "] })).toThrow(
+      /No lines/,
+    );
+    expect(() =>
+      store.quickAddBatch({
+        lines: Array.from({ length: 101 }, (_, i) => `Task ${i}`),
+      }),
+    ).toThrow(/At most 100/);
+    // A multi-line string inside the list is split too; rules are skipped.
+    expect(
+      store.quickAddBatch({ lines: ["One\nTwo\r\n---\nThree"] }).tasks,
+    ).toHaveLength(3);
+  });
+
+  it("makes subtasks without reading #project or /stage", () => {
+    const p = store.createProject({ name: "Alpha", stages: ["Beta"] });
+    const parent = store.createTask({ title: "Trip", projectId: p.id });
+    const res = store.quickAddBatch({
+      lines: ["Book #alpha", "Pack /beta"],
+      parentId: parent.id,
+    });
+    expect(res.tasks!.map((t) => [t.title, t.parentId])).toEqual([
+      ["Book #alpha", parent.id],
+      ["Pack /beta", parent.id],
+    ]);
   });
 });
 

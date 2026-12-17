@@ -6,9 +6,10 @@
 .quick-add {
   margin-bottom: var(--space-4);
 }
+/* The field grows with its text: the icon and button stay on the first line. */
 .quick-add-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: var(--space-2);
   padding: 4px 6px 4px 12px;
   border: 1px solid var(--border);
@@ -23,15 +24,27 @@
 .quick-add-icon {
   color: var(--accent);
   flex: none;
+  margin-top: 9px;
 }
-.quick-add-row input {
+.quick-add-row .btn {
+  margin-top: 4px;
+}
+/* Qualified twice so it beats `.modal textarea` in the quick-add dialog. */
+.quick-add .quick-add-row textarea {
   flex: 1;
+  width: auto;
+  font-family: inherit;
+  font-size: inherit;
   border: none;
+  border-radius: 0;
   background: transparent;
   min-height: 34px;
-  padding: 4px 2px;
+  padding: 7px 2px;
+  line-height: 20px;
+  resize: none;
+  overflow-y: auto;
 }
-.quick-add-row input:focus {
+.quick-add .quick-add-row textarea:focus {
   outline: none;
 }
 .quick-preview {
@@ -81,6 +94,114 @@
 .token-implied {
   opacity: 0.75;
 }
+.token-done {
+  background: var(--accent-soft);
+  color: var(--accent-dark);
+}
+/* --- multi-line quick add: one row per line --- */
+.quick-batch {
+  padding: 8px 4px 0;
+  font-size: 12.5px;
+}
+.quick-batch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: 6px;
+}
+.quick-batch-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+.quick-batch-project select {
+  min-height: 26px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  font-size: 12.5px;
+  color: var(--text);
+}
+.quick-batch-error {
+  color: var(--danger);
+  padding-bottom: 6px;
+}
+.quick-batch-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow-y: auto;
+  border-top: 1px solid var(--border);
+}
+.quick-batch-row {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+.quick-batch-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.quick-batch-title {
+  font-weight: 600;
+  margin-right: 4px;
+}
+.quick-batch-row.is-done .quick-batch-title {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.quick-batch-remove {
+  margin-left: auto;
+}
+.quick-batch-extra {
+  padding: 2px 0 2px 2px;
+}
+/* --- duplicate warning under a line or batch row --- */
+.quick-similar {
+  list-style: none;
+  margin: 0;
+  padding: 6px 4px 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.quick-batch-extra .quick-similar {
+  padding: 0;
+}
+.quick-similar-line {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+}
+.quick-similar-icon {
+  flex: none;
+  align-self: center;
+  color: var(--warn-text);
+}
+.quick-similar-open {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.quick-batch-flagged {
+  color: var(--warn-text);
+}
+.quick-similar-open:hover,
+.quick-similar-open:focus-visible {
+  text-decoration: underline;
+}
 .quick-add-inline {
   margin: 2px 0 var(--space-2);
 }
@@ -97,9 +218,17 @@
   background: var(--panel);
   border-color: var(--border);
 }
-.quick-add-inline input {
+.quick-add-inline .quick-add-row textarea {
   min-height: 28px;
+  padding-top: 4px;
+  padding-bottom: 4px;
   font-size: 13px;
+}
+.quick-add-inline .quick-add-icon {
+  margin-top: 6px;
+}
+.quick-add-inline .quick-add-row .btn {
+  margin-top: 1px;
 }
 .quick-add-modal {
   width: 640px;

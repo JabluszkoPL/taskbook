@@ -20,6 +20,8 @@ import {
   checkStageDates,
   findBlockerCycle,
   type BlockerEdge,
+  normalizeRecurrence,
+  validateRecurrence,
 } from "@taskbook/core";
 import { badRequest, type Tx } from "./context";
 import type { SqliteDriver, SqlValue } from "./driver";
@@ -175,7 +177,9 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
       );
     }
     // A backup from before "waiting on" has neither field: a waiting task
-    // counts from its last change. A person the backup lacks is dropped.
+    // counts from its last change. A person the backup lacks is dropped, and
+    // so is a repeat rule this build cannot read (a newer kind, a hand-edited
+    // file): the task is kept, not repeating.
     const peopleIds = new Set(d.people.map((p) => p.id));
     const tasks = [...d.tasks]
       .sort((a, b) => Number(!!a.parentId) - Number(!!b.parentId))
@@ -188,6 +192,10 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
               ? t.waitingOn
               : null,
           waitingSince: waiting ? (t.waitingSince ?? t.updatedAt) : null,
+          recurrence:
+            t.recurrence && !validateRecurrence(t.recurrence)
+              ? normalizeRecurrence(t.recurrence)
+              : null,
         };
       });
     for (const t of tasks) {
