@@ -2,13 +2,16 @@ import { describe, expect, it, vi } from "vitest";
 import {
   handleMcpMessage,
   LATEST_PROTOCOL_VERSION,
+  MAX_COMPLETIONS,
   negotiateVersion,
+  PromptArgumentError,
   RPC_ERRORS,
   toolError,
   toolResult,
   type McpServerHooks,
 } from "./protocol";
 import { availableTools, SERVER_INSTRUCTIONS } from "./catalog";
+import { PROMPT_DEFINITIONS } from "./prompts";
 
 function hooks(overrides: Partial<McpServerHooks> = {}): McpServerHooks {
   return {
@@ -169,5 +172,209 @@ describe("handleMcpMessage", () => {
     expect(reply).toMatchObject({
       result: { isError: true, content: [{ text: "Changes are turned off." }] },
     });
+  });
+});
+
+describe("prompts over the protocol", () => {
+  const withPrompts = (overrides: Partial<McpServerHooks> = {}) =>
+    hooks({
+      listPrompts: () => PROMPT_DEFINITIONS,
+      getPrompt: vi.fn((name: string) => ({
+        description: `about ${name}`,
+        messages: [
+          {
+            role: "user" as const,
+            content: { type: "text" as const, text: name },
+          },
+        ],
+      })),
+      completePromptArgument: vi.fn(() => ["Alpha", "Beta"]),
+      ...overrides,
+    });
+
+  it("advertises prompts and completions only when the hooks offer them", async () => {
+    const init = (await handleMcpMessage(
+      rpc("initialize", { protocolVersion: "2025-06-18" }),
+      withPrompts(),
+    )) as { result: { capabilities: Record<string, unknown> } };
+    expect(init.result.capabilities).toEqual({
+      tools: { listChanged: false },
+      prompts: { listChanged: false },
+      completions: {},
+    });
+    const bare = (await handleMcpMessage(
+      rpc("initialize", { protocolVersion: "2025-06-18" }),
+      hooks(),
+    )) as { result: { capabilities: Record<string, unknown> } };
+    expect(bare.result.capabilities).toEqual({ tools: { listChanged: false } });
+    for (const method of [
+      "prompts/list",
+      "prompts/get",
+      "completion/complete",
+    ]) {
+      expect(await handleMcpMessage(rpc(method, {}), hooks())).toMatchObject({
+        error: { code: RPC_ERRORS.methodNotFound },
+      });
+    }
+  });
+
+  it("lists the prompts with their arguments", async () => {
+    const reply = (await handleMcpMessage(
+      rpc("prompts/list"),
+      withPrompts(),
+    )) as {
+      result: {
+        prompts: {
+          name: string;
+          title: string;
+          arguments: { name: string; required?: boolean }[];
+        }[];
+      };
+    };
+    expect(reply.result.prompts.map((p) => p.name)).toEqual([
+      "plan_my_week",
+      "status_update",
+      "triage_inbox",
+      "daily_brief",
+    ]);
+    expect(
+      reply.result.prompts.find((p) => p.name === "status_update")!.arguments,
+    ).toEqual([expect.objectContaining({ name: "project", required: true })]);
+  });
+
+  it("gets a prompt with string arguments", async () => {
+    const getPrompt = vi.fn(() => ({
+      description: "d",
+      messages: [
+        {
+          role: "user" as const,
+          content: { type: "text" as const, text: "hi" },
+        },
+      ],
+    }));
+    const reply = await handleMcpMessage(
+      rpc("prompts/get", {
+        name: "status_update",
+        arguments: { project: "Alpha" },
+      }),
+      withPrompts({ getPrompt }),
+    );
+    expect(getPrompt).toHaveBeenCalledWith("status_update", {
+      project: "Alpha",
+    });
+    expect(reply).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: {
+        description: "d",
+        messages: [{ role: "user", content: { type: "text", text: "hi" } }],
+      },
+    });
+    const none = vi.fn(() => ({ description: "", messages: [] }));
+    await handleMcpMessage(
+      rpc("prompts/get", { name: "daily_brief" }),
+      withPrompts({ getPrompt: none }),
+    );
+    expect(none).toHaveBeenCalledWith("daily_brief", {});
+  });
+
+  it("refuses unknown prompts, bad arguments and argument errors as invalid params", async () => {
+    const getPrompt = vi.fn(() => {
+      throw new PromptArgumentError('No project matches "Omega".');
+    });
+    const h = withPrompts({ getPrompt });
+    expect(
+      await handleMcpMessage(rpc("prompts/get", { name: "nope" }), h),
+    ).toMatchObject({
+      error: {
+        code: RPC_ERRORS.invalidParams,
+        message: "Unknown prompt: nope",
+      },
+    });
+    expect(await handleMcpMessage(rpc("prompts/get", {}), h)).toMatchObject({
+      error: { code: RPC_ERRORS.invalidParams },
+    });
+    expect(
+      await handleMcpMessage(
+        rpc("prompts/get", {
+          name: "status_update",
+          arguments: { project: 3 },
+        }),
+        h,
+      ),
+    ).toMatchObject({ error: { code: RPC_ERRORS.invalidParams } });
+    expect(getPrompt).not.toHaveBeenCalled();
+    expect(
+      await handleMcpMessage(
+        rpc("prompts/get", {
+          name: "status_update",
+          arguments: { project: "Omega" },
+        }),
+        h,
+      ),
+    ).toMatchObject({
+      error: {
+        code: RPC_ERRORS.invalidParams,
+        message: 'No project matches "Omega".',
+      },
+    });
+    const broken = withPrompts({
+      getPrompt: () => {
+        throw new Error("database is locked");
+      },
+    });
+    expect(
+      await handleMcpMessage(
+        rpc("prompts/get", { name: "daily_brief" }),
+        broken,
+      ),
+    ).toMatchObject({
+      error: { code: RPC_ERRORS.internal, message: "database is locked" },
+    });
+  });
+
+  it("completes prompt arguments, capped at the protocol's limit", async () => {
+    const complete = vi.fn(() => ["Alpha", "Beta"]);
+    const reply = await handleMcpMessage(
+      rpc("completion/complete", {
+        ref: { type: "ref/prompt", name: "status_update" },
+        argument: { name: "project", value: "a" },
+      }),
+      withPrompts({ completePromptArgument: complete }),
+    );
+    expect(complete).toHaveBeenCalledWith("status_update", "project", "a");
+    expect(reply).toMatchObject({
+      result: {
+        completion: { values: ["Alpha", "Beta"], total: 2, hasMore: false },
+      },
+    });
+    const many = Array.from({ length: MAX_COMPLETIONS + 3 }, (_, i) => `P${i}`);
+    const capped = (await handleMcpMessage(
+      rpc("completion/complete", {
+        ref: { type: "ref/prompt", name: "status_update" },
+        argument: { name: "project", value: "" },
+      }),
+      withPrompts({ completePromptArgument: () => many }),
+    )) as {
+      result: { completion: { values: string[]; hasMore: boolean } };
+    };
+    expect(capped.result.completion.values).toHaveLength(MAX_COMPLETIONS);
+    expect(capped.result.completion.hasMore).toBe(true);
+    // Resources have nothing to complete.
+    expect(
+      await handleMcpMessage(
+        rpc("completion/complete", {
+          ref: { type: "ref/resource", uri: "file:///x" },
+          argument: { name: "a", value: "" },
+        }),
+        withPrompts(),
+      ),
+    ).toMatchObject({ result: { completion: { values: [] } } });
+    expect(
+      await handleMcpMessage(
+        rpc("completion/complete", { ref: { type: "ref/prompt", name: "x" } }),
+        withPrompts(),
+      ),
+    ).toMatchObject({ error: { code: RPC_ERRORS.invalidParams } });
   });
 });

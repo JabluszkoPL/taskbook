@@ -766,6 +766,70 @@ describe("MCP endpoint", () => {
     expect(off.json.error.message).toMatch(/turned off/);
   });
 
+  it("offers the prompts, built from the store, and says so in /api/mcp", async () => {
+    await start();
+    const init = await mcp({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-06-18" },
+    });
+    expect(init.json.result.capabilities).toMatchObject({
+      prompts: {},
+      completions: {},
+    });
+    const list = await mcp({ jsonrpc: "2.0", id: 2, method: "prompts/list" });
+    expect(
+      list.json.result.prompts.map((p: { name: string }) => p.name),
+    ).toEqual(["plan_my_week", "status_update", "triage_inbox", "daily_brief"]);
+
+    await api("POST", "/api/projects", { name: "Alpha" });
+    await api("PATCH", "/api/settings", { mcp: { allowWrites: false } });
+    const got = await mcp({
+      jsonrpc: "2.0",
+      id: 3,
+      method: "prompts/get",
+      params: { name: "status_update", arguments: { project: "alpha" } },
+    });
+    const text: string = got.json.result.messages[0].content.text;
+    expect(text).toContain('"Alpha"');
+    expect(text).toContain("Today is 2026-12-14 (Mon)");
+    expect(text).toContain("changes are turned off");
+    const bad = await mcp({
+      jsonrpc: "2.0",
+      id: 4,
+      method: "prompts/get",
+      params: { name: "status_update", arguments: { project: "Omega" } },
+    });
+    expect(bad.json.error).toMatchObject({
+      code: -32602,
+      message: expect.stringContaining('No project matches "Omega"'),
+    });
+    const done = await mcp({
+      jsonrpc: "2.0",
+      id: 5,
+      method: "completion/complete",
+      params: {
+        ref: { type: "ref/prompt", name: "status_update" },
+        argument: { name: "project", value: "al" },
+      },
+    });
+    expect(done.json.result.completion.values).toEqual(["Alpha"]);
+
+    const info = (
+      await api<{ prompts: { name: string; arguments: unknown[] }[] }>(
+        "GET",
+        "/api/mcp",
+      )
+    ).data;
+    expect(info.prompts.find((p) => p.name === "status_update")).toEqual({
+      name: "status_update",
+      title: "Status update",
+      description: expect.any(String),
+      arguments: [{ name: "project", required: true }],
+    });
+  });
+
   it("keeps working after the token is replaced, with the new token only", async () => {
     await start();
     const old = host.mcpToken();

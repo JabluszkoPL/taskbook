@@ -339,6 +339,17 @@ export interface McpInfo {
     codex: string;
     json: string;
   };
+  /** The MCP prompts on offer (`prompts/list`), for Settings to name. */
+  prompts: McpPromptInfo[];
+}
+
+/** One MCP prompt: Claude Code runs it as `/mcp__taskbook__<name>`. */
+export interface McpPromptInfo {
+  name: string;
+  title: string;
+  description: string;
+  /** Argument names; `required` ones must be given. */
+  arguments: { name: string; required: boolean }[];
 }
 
 /* ---------------------------------- Jira ---------------------------------- */

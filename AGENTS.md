@@ -32,7 +32,7 @@ publishes the Mac app as a GitHub release (docs/RELEASING.md).
 packages/core       pure domain (no React, DOM or Node built-ins; a test checks)
 packages/contracts  REST + SSE + backup types (docs/API.md)
 packages/store      SQLite behind SqliteDriver; append-only migrations
-packages/mcp        MCP protocol + tools over the store (docs/MCP.md)
+packages/mcp        MCP protocol + tools + prompts over the store (docs/MCP.md)
 packages/host       HTTP: /api, /api/events, /mcp, static web, scheduler, backups
 apps/web            React 18 + Vite UI over REST + SSE (below)
 apps/desktop        Electron: startHost in the main process, window, menu-bar

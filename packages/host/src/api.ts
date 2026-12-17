@@ -43,6 +43,7 @@ import {
   type TaskSort,
   type TaskStatus,
 } from "@taskbook/core";
+import { PROMPT_DEFINITIONS } from "@taskbook/mcp";
 import type { HistoryFilter, Store } from "@taskbook/store";
 import type { JiraSync } from "./jira";
 import { mcpSetup, type McpTokenFile } from "./mcpToken";
@@ -181,7 +182,21 @@ export function mcpInfo(deps: ApiDeps): McpInfo {
   const settings = deps.store.settings().mcp;
   const url = deps.mcpUrl();
   const token = deps.token.get();
-  return { ...settings, url, token, setup: mcpSetup(url, token) };
+  return {
+    ...settings,
+    url,
+    token,
+    setup: mcpSetup(url, token),
+    prompts: PROMPT_DEFINITIONS.map((p) => ({
+      name: p.name,
+      title: p.title,
+      description: p.description,
+      arguments: p.arguments.map((a) => ({
+        name: a.name,
+        required: a.required ?? false,
+      })),
+    })),
+  };
 }
 
 export function buildApi(deps: ApiDeps): Router {

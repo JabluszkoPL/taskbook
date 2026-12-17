@@ -20,10 +20,13 @@ import {
 import { join, resolve } from "node:path";
 import { DEFAULT_HOST_PORT, MCP_PATH } from "@taskbook/contracts";
 import {
+  PROMPT_DEFINITIONS,
   RPC_ERRORS,
   SERVER_INSTRUCTIONS,
   availableTools,
   callTool,
+  completePromptArgument,
+  getPrompt,
   handleMcpMessage,
   toolAccess,
 } from "@taskbook/mcp";
@@ -234,6 +237,13 @@ export async function startHost(options: HostOptions): Promise<RunningHost> {
         log(`mcp tool ${name}`);
         return callTool(name, args, { store }, { allowWrites });
       },
+      listPrompts: () => PROMPT_DEFINITIONS,
+      getPrompt: (name, args) => {
+        log(`mcp prompt ${name}`);
+        return getPrompt(name, args, { store }, { allowWrites });
+      },
+      completePromptArgument: (prompt, argument, value) =>
+        completePromptArgument(prompt, argument, value, { store }),
     });
     if (reply === null) sendJson(res, 202, undefined);
     else sendJson(res, 200, reply);

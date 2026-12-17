@@ -55,7 +55,8 @@ codex mcp add taskbook --url http://127.0.0.1:5291/mcp --bearer-token-env-var TA
 }
 ```
 
-Then ask, for example: _"Using taskbook, what's overdue?"_, _"Add 'Send the
+Then ask, for example (or start from a ready-made [prompt](#prompts) like
+`/mcp__taskbook__daily_brief`): _"Using taskbook, what's overdue?"_, _"Add 'Send the
 retro form @maya #alpha friday 15:00'"_, _"Postpone everything due today in
 Alpha to Monday"_, _"Create a project 'Winter event' from the Feature release
 template, releasing 2027-02-12"_, _"Update the Jira statuses of my open
@@ -126,6 +127,31 @@ actor `mcp` and shows in the window at once)
 | `upsert_person`                        | update `person`, or create one when omitted                                                                                                                                                                                                                                                                                                                                                          |
 | `import_markdown`                      | the Google Doc's Markdown export; `dry_run` defaults to true; idempotent per (project, stage, title, due)                                                                                                                                                                                                                                                                                            |
 
+## Prompts
+
+Ready-made requests the client offers you (`prompts/list`, `prompts/get`;
+argument completion with `completion/complete`). Claude Code shows them as
+slash commands: `/mcp__taskbook__plan_my_week`. Each is one user message with
+today's date (Europe/Warsaw), a JSON snapshot from Taskbook with task ids
+(tasks shaped like tool results, links as labels; a list longer than 60 is
+cut, with the rest counted in `omitted`) and what to do with it. They are
+read only: the model proposes, and changes anything only through the write
+tools after you agree. With **Allow writes** off, the prompt says changes are
+off and asks for a list to apply by hand instead. Prompts work whenever MCP
+is enabled; Settings -> AI assistants lists them with a copy button for each
+command (`GET /api/mcp` `prompts`).
+
+| Prompt          | Arguments                                                                                             | Snapshot and request                                                                                                                                                                                                                                                                                                                   |
+| --------------- | ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `plan_my_week`  | `start` (optional): `YYYY-MM-DD` or words (`monday`, `next monday`); default today, never in the past | overdue, each of the 7 days from `start` with its tasks (empty days too), every waiting task with `waitingDays`, and the stages of active projects ending that week (`stagesEnding`, with their span and open task count). Asks for a balanced plan and a table of moves; applies the agreed ones with `postpone_task` / `update_task` |
+| `status_update` | `project` (required): name or id; completes from live project names                                   | the project (stages with spans, current stage, links), `doneLast7Days` (today included, with the day completed), overdue, `dueNext7Days`, blocked and waiting. Asks for a short Slack-ready Markdown update, and offers to save it as a task's `draft` (`create_task` "Post status update" in the project)                             |
+| `triage_inbox`  |                                                                                                       | the Inbox's open top-level tasks (with notes, cut to 300 characters) and every active or paused project with its stages (ids, own dates) and current stage. Asks for a project, stage and due date per task; applies confirmed rows with `move_task` and `postpone_task`                                                               |
+| `daily_brief`   |                                                                                                       | overdue, due today, `nudge` (waiting tasks whose follow-up date has come: `waitingDays`, the saved `draft` to send, `nextFollowUp` = the date a nudge moves it to) and `jiraDone` (tasks whose Jira tickets are all done). After you nudge: `add_comment` "Nudged" and `update_task` `due` to `nextFollowUp`                           |
+
+A missing required argument, a `start` that is not a date, or a project that
+matches nothing is a JSON-RPC invalid-params error (`-32602`) whose message
+says how to fix it (an unknown project lists the known ones).
+
 ## Security
 
 What the token protects: the **MCP endpoint**, from web pages (which can't
@@ -154,9 +180,11 @@ What it does not protect - say it plainly:
 ## How it works
 
 `packages/mcp` holds the protocol (`initialize`, `ping`, `tools/list`,
-`tools/call`; hand-written, adapted from Planner, no SDK), the tool catalogue
-whose JSON schemas double as the argument validator, and the tools, which
-call `@taskbook/store` directly with actor `mcp`. `packages/host/src/host.ts`
+`tools/call`, `prompts/list`, `prompts/get`, `completion/complete`;
+hand-written, adapted from Planner, no SDK), the tool catalogue whose JSON
+schemas double as the argument validator, the tools, which call
+`@taskbook/store` directly with actor `mcp`, and the prompts
+(`prompts.ts`) with their read-only store snapshots (`snapshots.ts`). `packages/host/src/host.ts`
 frames it over HTTP and checks the guard (`guard.ts`). Because the store
 broadcasts every committed change, the window's SSE stream picks up MCP edits
 immediately.
