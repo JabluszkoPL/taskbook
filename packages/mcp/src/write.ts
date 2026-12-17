@@ -16,6 +16,7 @@ import {
   type Recurrence,
   type TaskStatus,
 } from "@taskbook/core";
+import { StoreError } from "@taskbook/store";
 import { ToolError, type ToolContext } from "./context";
 import {
   link,
@@ -294,9 +295,25 @@ export function deleteTask(
 
 /** Bring a task (and the subtasks trashed with it) back from the trash. */
 export function restoreTask(ctx: ToolContext, args: { task: string }) {
-  const item = findTrashed(ctx.store, args.task);
-  ctx.store.restoreTask(item.task.id, ACTOR);
-  return { restored: summary(ctx, item.task.id) };
+  let id: ID;
+  try {
+    id = findTrashed(ctx.store, args.task).task.id;
+  } catch (err) {
+    // Not a trash entry by that name. An id the store knows (a live task, a
+    // subtask whose parent is in the trash) gets the store's own reason.
+    if (!(err instanceof ToolError)) throw err;
+    try {
+      ctx.store.restoreTask(args.task, ACTOR);
+    } catch (storeErr) {
+      if (storeErr instanceof StoreError && storeErr.code !== "not_found")
+        throw storeErr;
+      throw err;
+    }
+    id = args.task;
+    return { restored: summary(ctx, id) };
+  }
+  ctx.store.restoreTask(id, ACTOR);
+  return { restored: summary(ctx, id) };
 }
 
 export function addPeople(

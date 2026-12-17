@@ -31,7 +31,7 @@ export function postponeLabel(by: PostponeBy, today?: IsoDate): string {
 
 /**
  * Tasks this page deleted in the last few seconds, so the open panel can
- * close quietly instead of announcing "Task was deleted" a second time.
+ * close quietly instead of announcing "Task was moved to the trash" again.
  */
 const deletedHere = new Map<ID, number>();
 

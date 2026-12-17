@@ -102,8 +102,9 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   next occurrence does not inherit its blockers; a link to a repeating
   blocker stays on the occurrence it was made with, so completing that
   occurrence resolves it. A task in the trash blocks nothing, but its links
-  stay, so restoring it brings them back. Deleting either task forever drops
-  the link (logged on the blocked task). Backups keep the links.
+  stay, so restoring it brings them back; they still count for the loop
+  check (named "(in the trash)") and can be removed. Deleting either task
+  forever drops the link (logged on the blocked task). Backups keep the links.
 - **Person**: display name, handle (`@jess`, unique, from the name), optional
   Slack handle, email, note. Created automatically from a new `@mention`;
   mentions in a task's title or notes link the person to the task. No real
@@ -134,8 +135,8 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
   status changed, blocker added / removed, unblocked, comment,
-  moved to trash, restored, deleted forever, template applied, project created / changed, stage renamed or its
-  start / end date set, changed or cleared). Each event: entity,
+  moved to trash, restored, deleted forever, template applied, project
+  created / changed, stage renamed or its start / end date set, changed or cleared). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
   catches up a repeating task), time, before/after summary.
   Shown per task, per project and globally.
@@ -240,12 +241,13 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   moved to the trash makes no next occurrence. The **Trash** view (`/trash`,
   sidebar below History, and Cmd+K) lists trashed tasks newest first with
   their project, when they were trashed and when they go for good, with
-  Restore (subtasks trashed with it come back too; a restored subtask joins
-  its parent wherever it is now) and Delete forever, and Empty trash (both
-  ask to confirm). Subtasks trashed with their parent show as "With N
-  subtasks" on it; one trashed alone shows as "Subtask of ...". The host
-  deletes for good what has been in the trash for 30 days, at start and
-  daily (history "deleted forever", actor `system`). History: "moved to
+  Restore (its subtasks in the trash come back too; a restored subtask joins
+  its parent wherever it is now, or comes back as a task of its own when that
+  parent has meanwhile become a subtask) and Delete forever, and Empty trash
+  (both ask to confirm). Subtasks in the trash under a trashed parent show as
+  "With N subtasks" on it; one trashed alone under a live parent shows as
+  "Subtask of ...". The host deletes for good what has been in the trash for
+  30 days, at start and on every scheduler tick (history "deleted forever", actor `system`). History: "moved to
   trash", "restored", "deleted forever". Backups carry trashed tasks with
   `deletedAt`.
 - **Done tasks in lists**: a task marked done in a list stays in place,

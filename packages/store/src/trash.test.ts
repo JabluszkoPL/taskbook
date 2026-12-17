@@ -194,19 +194,25 @@ describe("the trash list", () => {
 });
 
 describe("restore", () => {
-  it("brings the task back with the subtasks trashed with it", () => {
+  it("brings the task back with its subtasks in the trash", () => {
     const a = make("a", { handles: ["maya"] });
     const early = make("early", { parentId: a });
     make("with", { parentId: a });
     store.deleteTask(early);
     t.setNow("2026-12-14T10:00:00.000Z");
     store.deleteTask(a);
+    // The one trashed before is folded into its parent's entry.
+    expect(store.trash().items.map((i) => [i.task.id, i.subtaskCount])).toEqual(
+      [[a, 2]],
+    );
     const back = store.restoreTask(a);
-    expect(back).toMatchObject({ id: a, subtaskCount: 1 });
+    expect(back).toMatchObject({ id: a, subtaskCount: 2 });
     expect(back.personIds).toHaveLength(1);
-    expect(store.getTask(a).subtasks.map((s) => s.title)).toEqual(["with"]);
-    // The one trashed before is still there, now an entry of its own.
-    expect(trashIds()).toEqual([early]);
+    expect(store.getTask(a).subtasks.map((s) => s.title)).toEqual([
+      "early",
+      "with",
+    ]);
+    expect(trashIds()).toEqual([]);
     expect(kinds(a)[0]).toBe("task_restored");
     expect(store.history({ taskId: a, limit: 1 }).events[0].summary).toBe(
       'Restored "a" from the trash',
@@ -224,6 +230,61 @@ describe("restore", () => {
       projectId: alpha.id,
       parentId: a,
     });
+  });
+
+  it("restores a subtask as a task of its own when its parent became a subtask", () => {
+    const alpha = store.createProject({ name: "Alpha" });
+    const p = make("P");
+    const s = make("S", { parentId: p });
+    const q = make("Q", { projectId: alpha.id });
+    store.deleteTask(s);
+    // P has no live subtasks now, so it may become one.
+    store.updateTask(p, { parentId: q });
+    store.restoreTask(s);
+    expect(store.taskView(s)).toMatchObject({
+      parentId: null,
+      projectId: alpha.id,
+    });
+    expect(store.history({ taskId: s, limit: 1 }).events[0].summary).toBe(
+      'Restored "S" from the trash as a task of its own: "P" is a subtask now',
+    );
+    // Nothing two levels deep: deleting Q forever logs each task it takes.
+    store.deleteTask(q);
+    expect(store.deleteTaskForever(q)).toBe(2);
+    expect(store.listTasks().map((x) => x.id)).toEqual([s]);
+  });
+
+  it("leaves a trashed subtask's own trashed subtasks behind, as entries", () => {
+    const p = make("P");
+    const s = make("S", { parentId: p });
+    const q = make("Q");
+    store.deleteTask(s);
+    store.updateTask(p, { parentId: q });
+    store.deleteTask(p);
+    // P is an entry under live Q; S waits under it.
+    expect(
+      store.trash().items.map((i) => [i.task.title, i.subtaskCount]),
+    ).toEqual([["P", 0]]);
+    store.restoreTask(p);
+    expect(store.taskView(p).parentId).toBe(q);
+    expect(store.trash().items.map((i) => i.task.title)).toEqual(["S"]);
+    store.restoreTask(s);
+    expect(store.taskView(s).parentId).toBeNull();
+  });
+
+  it("deletes forever everything under a task, two levels included", () => {
+    const p = make("P");
+    const s = make("S", { parentId: p });
+    const q = make("Q");
+    store.deleteTask(s);
+    store.updateTask(p, { parentId: q });
+    store.deleteTask(q);
+    expect(store.deleteTaskForever(q)).toBe(3);
+    for (const id of [q, p, s])
+      expect(store.history({ taskId: id, limit: 1 }).events[0].kind).toBe(
+        "task_deleted",
+      );
+    expect(store.db.get("SELECT COUNT(*) AS n FROM tasks")).toEqual({ n: 0 });
   });
 
   it("refuses a subtask whose parent is in the trash, and a live task", () => {
@@ -292,6 +353,21 @@ describe("delete forever", () => {
   });
 });
 
+describe("trash: blocker links", () => {
+  it("names a task in the trash in a loop, and lets its link go", () => {
+    const a = make("A");
+    const b = make("B");
+    const c = make("C");
+    store.addBlocker(a, b);
+    store.addBlocker(b, c);
+    store.deleteTask(b);
+    expect(() => store.addBlocker(c, a)).toThrow(/"B \(in the trash\)"/);
+    store.removeBlocker(a, b);
+    store.restoreTask(b);
+    expect(store.getTask(a).blockedBy).toEqual([]);
+  });
+});
+
 describe("trash: backup", () => {
   it("carries trashed tasks with when they were trashed", () => {
     const a = make("a");
@@ -312,5 +388,27 @@ describe("trash: backup", () => {
     );
     other.restoreTask(a);
     expect(other.listTasks()).toHaveLength(3);
+  });
+
+  it("reads a deletedAt that is not an instant as the restore time", () => {
+    const a = make("a");
+    const b = make("b");
+    const live = make("live");
+    store.deleteTask(a);
+    store.deleteTask(b);
+    const backup = JSON.parse(JSON.stringify(store.exportBackup("1")));
+    for (const r of backup.data.tasks as { id: string; deletedAt?: string }[]) {
+      if (r.id === a) r.deletedAt = "garbage";
+      if (r.id === live) r.deletedAt = "";
+    }
+    const other = makeTestStore("2026-12-20T09:00:00.000Z").store;
+    other.restoreBackup(backup);
+    expect(
+      other.trash().items.map((i) => [i.task.id, i.deletedAt, i.daysLeft]),
+    ).toEqual([
+      [a, "2026-12-20T09:00:00.000Z", 30],
+      [b, "2026-12-14T09:00:00.000Z", 24],
+    ]);
+    expect(other.listTasks().map((x) => x.id)).toEqual([live]);
   });
 });

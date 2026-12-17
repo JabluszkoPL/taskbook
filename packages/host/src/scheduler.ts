@@ -19,8 +19,9 @@
  *
  * Each tick first moves repeating tasks past missed dates to their latest
  * one (the store's `catchUpRecurring`), so after time away only that
- * occurrence notifies. The first tick of each Warsaw day also deletes for
- * good what has been in the trash for 30 days (the store's `purgeTrash`).
+ * occurrence notifies. It also deletes for good what has been in the trash
+ * for 30 days (the store's `purgeTrash`; a failure there is logged and the
+ * tick goes on).
  *
  * Settings: each kind can be turned off; "quiet weekends" silences due
  * notifications on Saturday and Sunday (explicit reminders still fire).
@@ -56,8 +57,6 @@ function fmtTime(t: string | null): string {
 export class NotificationScheduler {
   private timer: ReturnType<typeof setInterval> | null = null;
   private running: Promise<Notification[]> | null = null;
-  /** The Warsaw day the trash was last purged. */
-  private purgedOn: string | null = null;
 
   constructor(private readonly options: SchedulerOptions) {}
 
@@ -167,12 +166,14 @@ export class NotificationScheduler {
     const fresh: Notification[] = [];
     try {
       store.pruneHistory();
-      const day = warsawParts(now).date;
-      if (this.purgedOn !== day) {
+      // Every tick (one indexed query when there is nothing to do), so a
+      // task goes on the minute its 30 days are up.
+      try {
         const purged = store.purgeTrash();
-        this.purgedOn = day;
         if (purged)
           log?.(`scheduler: deleted ${purged} task(s) from the trash for good`);
+      } catch (err) {
+        log?.(`scheduler: trash purge failed: ${(err as Error).message}`);
       }
       const caughtUp = store.catchUpRecurring();
       if (caughtUp.length)

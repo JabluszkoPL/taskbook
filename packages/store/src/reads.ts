@@ -304,6 +304,29 @@ export function getTask(db: SqliteDriver, id: ID): Task | null {
   return r ? taskFromRow(r) : null;
 }
 
+/**
+ * A task whether live or in the trash, with when it was trashed (null while
+ * live). For the trash itself and for naming a trashed task in a message.
+ */
+export function getTaskAny(
+  db: SqliteDriver,
+  id: ID,
+): { task: Task; deletedAt: string | null } | null {
+  const r = db.get<Row>("SELECT * FROM tasks WHERE id = ?", [id]);
+  if (!r) return null;
+  return {
+    task: taskFromRow(r),
+    deletedAt: r.deleted_at === null ? null : String(r.deleted_at),
+  };
+}
+
+/** A task's title for a message; a trashed one says so. */
+export function taskTitleAny(db: SqliteDriver, id: ID): string {
+  const t = getTaskAny(db, id);
+  if (!t) return id;
+  return t.deletedAt ? `${t.task.title} (in the trash)` : t.task.title;
+}
+
 export function requireTask(db: SqliteDriver, id: ID): Task {
   const t = getTask(db, id);
   if (!t) throw notFound("task", id);

@@ -122,7 +122,9 @@ describe("task panel: values are committed, not every keystroke", () => {
 
 describe("task panel: lifecycle", () => {
   it("closes with a toast when the task is deleted elsewhere", async () => {
-    const { server } = setup();
+    const { server, user } = setup({
+      "POST /api/trash/:id/restore": () => T,
+    });
     await screen.findByRole("dialog", { name: "Task details" });
     server.on("GET /api/tasks/:id", () => ({
       status: 404,
@@ -138,17 +140,24 @@ describe("task panel: lifecycle", () => {
         at: "",
       }),
     );
-    expect(await screen.findByText("Task was deleted")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Task was moved to the trash"),
+    ).toBeInTheDocument();
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Task details" }),
       ).not.toBeInTheDocument(),
     );
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(server.called("POST /api/trash/t1/restore")).toHaveLength(1),
+    );
   });
 
   it("closes quietly after deleting the task from the panel itself", async () => {
-    const { user } = setup({
+    const { user, server } = setup({
       "DELETE /api/tasks/:id": () => ({ status: 204 }),
+      "POST /api/trash/:id/restore": () => T,
     });
     await user.click(
       await screen.findByRole("button", { name: "Delete task" }),
@@ -160,7 +169,14 @@ describe("task panel: lifecycle", () => {
         screen.queryByRole("dialog", { name: "Task details" }),
       ).not.toBeInTheDocument(),
     );
-    expect(screen.queryByText("Task was deleted")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("Task was moved to the trash"),
+    ).not.toBeInTheDocument();
+    // The toast's Undo brings it back.
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() =>
+      expect(server.called("POST /api/trash/t1/restore")).toHaveLength(1),
+    );
   });
 
   it("saves a title still being typed when another task opens", async () => {

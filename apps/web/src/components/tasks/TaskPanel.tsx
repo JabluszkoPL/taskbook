@@ -96,13 +96,20 @@ export function TaskPanel({
   }, []);
 
   // Deleted here (row menu, bulk bar, the panel's own button) or elsewhere
-  // (MCP, another window): the task is gone, so is the panel.
+  // (MCP, another window): the task went to the trash, so the panel goes.
+  // Undo restores it (a task deleted forever just says it cannot).
   const gone = q.errorStatus === 404;
   useEffect(() => {
     if (!gone) return;
-    if (!wasDeletedHere(taskId)) toast("Task was deleted");
+    if (!wasDeletedHere(taskId))
+      toast("Task was moved to the trash", {
+        action: {
+          label: "Undo",
+          onClick: () => void act.run(api.restoreTask(taskId), "Restored"),
+        },
+      });
     onClose();
-  }, [gone, taskId, toast, onClose]);
+  }, [gone, taskId, toast, onClose, act]);
 
   const onPaste = (e: ClipboardEvent<HTMLElement>) => {
     if (isEditable(e.target)) return;

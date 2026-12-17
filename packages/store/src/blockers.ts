@@ -17,9 +17,10 @@ import {
   blockerEdges,
   blockersOf,
   blockingOf,
-  getTask,
+  getTaskAny,
   hasBlocker,
   requireTask,
+  taskTitleAny,
 } from "./reads";
 
 const quote = (s: string) => `"${s}"`;
@@ -49,7 +50,9 @@ export function addBlocker(tx: Tx, taskId: ID, blockedById: unknown): boolean {
     blockerEdges(tx.db),
     task.id,
     blocker.id,
-    (id) => getTask(tx.db, id)?.title ?? id,
+    // A link to a task in the trash still counts (a restore brings it
+    // back), so a loop through one names it as such.
+    (id) => taskTitleAny(tx.db, id),
   );
   if (problem) throw badRequest(problem);
   if (hasBlocker(tx.db, task.id, blocker.id)) return false;
@@ -70,10 +73,13 @@ export function addBlocker(tx: Tx, taskId: ID, blockedById: unknown): boolean {
   return true;
 }
 
-/** Take the link away. Refused when there is none. */
+/**
+ * Take the link away. Refused when there is none. The blocker may be in the
+ * trash: its links are hidden but still close loops, so they can be removed.
+ */
 export function removeBlocker(tx: Tx, taskId: ID, blockedById: ID): void {
   const task = requireTask(tx.db, taskId);
-  const blocker = getTask(tx.db, blockedById);
+  const blocker = getTaskAny(tx.db, blockedById)?.task ?? null;
   if (!blocker || !hasBlocker(tx.db, task.id, blocker.id))
     throw notFound(`blocker of ${quote(task.title)}`, blockedById);
   tx.db.run(

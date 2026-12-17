@@ -183,6 +183,14 @@ export function findTrashed(store: Store, ref: string): TrashItem {
         .join(", ")}.`,
     );
   }
+  if (byPrefix.length > 1) {
+    throw new ToolError(
+      `${byPrefix.length} task ids in the trash start with "${ref}". Pass more of the id: ${byPrefix
+        .slice(0, 20)
+        .map((i) => `${i.task.id} ("${i.task.title}")`)
+        .join(", ")}.`,
+    );
+  }
   throw new ToolError(
     `No task in the trash has the id, short id or exact title "${ref}". Use list_trash to see what is there.`,
   );

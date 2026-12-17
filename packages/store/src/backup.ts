@@ -50,6 +50,14 @@ import { applySettingsPatch, readSettings, writeSettings } from "./settings";
 
 type Row = Record<string, SqlValue>;
 
+/** A backup's `deletedAt` as an ISO instant, or `fallback` when it is not one. */
+function trashedAt(value: unknown, fallback: string): string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(value))
+    return fallback;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? fallback : new Date(ms).toISOString();
+}
+
 export function exportBackup(
   db: SqliteDriver,
   appVersion: string,
@@ -184,9 +192,15 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
       });
     for (const t of tasks) {
       db.run(TASK_INSERT, taskParams(t));
-      if (typeof t.deletedAt === "string" && t.deletedAt)
+      // In the trash: an instant that does not read as one counts from now,
+      // so the task still goes for good 30 days on.
+      if (
+        t.deletedAt !== undefined &&
+        t.deletedAt !== null &&
+        t.deletedAt !== ""
+      )
         db.run("UPDATE tasks SET deleted_at = ? WHERE id = ?", [
-          t.deletedAt,
+          trashedAt(t.deletedAt, tx.nowIso),
           t.id,
         ]);
     }

@@ -160,8 +160,10 @@ cancelled, every open task it was the last open blocker of gets a
 blocker blocks them again, silently. A repeating task's next occurrence
 starts without links; a link to a repeating blocker stays on the occurrence
 it was made with, so completing that one resolves it. A task in the trash
-blocks nothing, but its links are kept, so restoring it brings them back.
-Deleting a task forever drops its links (`blocker_removed` on each task it
+blocks nothing, but its links are kept, so restoring it brings them back;
+they still count for the loop check (the message names it "(in the trash)")
+and `DELETE /api/tasks/:id/blockers/:blockerId` removes one. Deleting a task
+forever drops its links (`blocker_removed` on each task it
 blocked).
 
 ## Trash
@@ -171,14 +173,14 @@ moves it to the trash with its subtasks instead of deleting it. A task in the
 trash is left out of everything else: lists, the agenda, counts, search,
 stage spans, people's counts, notifications and digests, badges; `GET
 /api/tasks/:id` and every write to it answer `404`. After 30 days the host
-deletes it for good (at start and on the first scheduler tick of each day,
-history `task_deleted` with actor `system`).
+deletes it for good (at start and on every scheduler tick, history
+`task_deleted` with actor `system`).
 
 | Method | Path                     | Body | Returns                     | Notes                                                                                                                                                                                                                                                                                                                 |
 | ------ | ------------------------ | ---- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/trash`             |      | `TrashList`                 | `items: TrashItem[]` newest first (`task`, `deletedAt`, `daysLeft`, `subtaskCount` = subtasks that went with it, `parentTitle` for a subtask trashed on its own), `retentionDays` (30). Subtasks trashed with their parent are folded into it                                                                       |
-| POST   | `/api/trash/:id/restore` |      | `TaskView`                  | brings it back where it was, with the subtasks trashed with it (`task_restored`). A restored subtask joins its parent's project and stage. `400` for a live task or a subtask whose parent is in the trash too; `404` for an unknown id                                                                              |
-| DELETE | `/api/trash/:id`         |      | `EmptyTrashResponse`        | deletes it forever with its subtasks (`task_deleted`, `blocker_removed` on the tasks it blocked); `deleted` = tasks removed. `400` for a live task                                                                                                                                                                  |
+| GET    | `/api/trash`             |      | `TrashList`                 | `items: TrashItem[]` newest first (`task`, `deletedAt`, `daysLeft`, `subtaskCount` = its subtasks in the trash, which come back with it, `parentTitle` for a subtask trashed on its own), `retentionDays` (30). Subtasks in the trash under a trashed parent are folded into it                                                                      |
+| POST   | `/api/trash/:id/restore` |      | `TaskView`                  | brings it back where it was, with its subtasks in the trash (`task_restored`). A restored subtask joins its parent's project and stage, or comes back top-level there when the parent has become a subtask. `400` for a live task or a subtask whose parent is in the trash too; `404` for an unknown id                                                                              |
+| DELETE | `/api/trash/:id`         |      | `EmptyTrashResponse`        | deletes it forever with everything under it (`task_deleted` each, `blocker_removed` on the tasks it blocked); `deleted` = tasks removed. `400` for a live task                                                                                                                                                                  |
 | DELETE | `/api/trash`             |      | `EmptyTrashResponse`        | empties the trash                                                                                                                                                                                                                                                                                                     |
 
 ## People

@@ -101,7 +101,17 @@ describe("trash over REST", () => {
     expect((await api<TrashList>("GET", "/api/trash")).data.items).toEqual([]);
   });
 
-  it("purges what has been in the trash for 30 days, at start and daily", async () => {
+  it("goes on with the tick when the purge fails", async () => {
+    const purge = vi.spyOn(host!.store, "purgeTrash").mockImplementation(() => {
+      throw new Error("disk full");
+    });
+    const catchUp = vi.spyOn(host!.store, "catchUpRecurring");
+    await host!.scheduler.tick();
+    expect(purge).toHaveBeenCalled();
+    expect(catchUp).toHaveBeenCalled();
+  });
+
+  it("purges what has been in the trash for 30 days, at start and every tick", async () => {
     const old = await add("old");
     await api("DELETE", `/api/tasks/${old}`);
     clock = new Date("2026-12-20T09:00:00.000Z");
@@ -118,7 +128,7 @@ describe("trash over REST", () => {
       );
     expect(await titles()).toEqual(["newer"]);
 
-    // The scheduler's first tick of a later day takes the newer one.
+    // A scheduler tick takes the newer one once its 30 days are up.
     clock = new Date("2027-01-20T09:00:00.000Z");
     await host!.scheduler.tick();
     expect(await titles()).toEqual([]);

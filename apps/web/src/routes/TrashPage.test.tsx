@@ -84,7 +84,7 @@ describe("Trash view", () => {
     const { user, server } = trashPage([item(DECK), item(SURVEY)]);
     await user.click(
       await screen.findByRole("button", {
-        name: 'Delete "Deck review" forever',
+        name: 'Delete forever: "Deck review"',
       }),
     );
     const dialog = await screen.findByRole("dialog", {
@@ -95,7 +95,7 @@ describe("Trash view", () => {
     expect(server.called("DELETE /api/trash/t-deck")).toHaveLength(0);
 
     await user.click(
-      screen.getByRole("button", { name: 'Delete "Deck review" forever' }),
+      screen.getByRole("button", { name: 'Delete forever: "Deck review"' }),
     );
     await user.click(
       within(

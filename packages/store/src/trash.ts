@@ -6,14 +6,17 @@
  *
  * Rules kept here:
  *  - A trash entry is a trashed task whose parent is live (or that has
- *    none). Subtasks trashed with their parent (same `deleted_at`) come back
- *    with it; a subtask of a trashed parent is not restored on its own.
+ *    none). Its subtasks in the trash (trashed with it or before it) are
+ *    folded into it and come back with it; a subtask of a trashed parent is
+ *    not restored on its own.
  *  - A restored subtask joins its parent's project and stage, wherever the
- *    parent is now.
- *  - Delete forever takes the task and its subtasks for good (history
- *    `task_deleted`; blocker links go, logged on the tasks they blocked).
- *    The host does it to everything trashed more than {@link TRASH_DAYS}
- *    days ago (actor `system`).
+ *    parent is now. When that parent has meanwhile become a subtask itself,
+ *    the subtask comes back as a task of its own there (subtasks are one
+ *    level deep).
+ *  - Delete forever takes the task and everything under it for good
+ *    (history `task_deleted` for each; blocker links go, logged on the
+ *    tasks they blocked). The host does it to every entry trashed more than
+ *    {@link TRASH_DAYS} days ago (actor `system`).
  */
 import type { TrashItem } from "@taskbook/contracts";
 import {
@@ -26,7 +29,13 @@ import {
 import { recordBlockersDeleted } from "./blockers";
 import { badRequest, notFound, type Tx } from "./context";
 import type { SqliteDriver, SqlValue } from "./driver";
-import { blockingOf, getTask, requireTask, subtasksOf } from "./reads";
+import {
+  blockingOf,
+  getTask,
+  getTaskAny,
+  requireTask,
+  subtasksOf,
+} from "./reads";
 import { taskFromRow } from "./rows";
 
 type Row = Record<string, SqlValue>;
@@ -40,11 +49,8 @@ interface Trashed {
 
 /** A task in the trash, or null when it is live or unknown. */
 export function getTrashed(db: SqliteDriver, id: ID): Trashed | null {
-  const r = db.get<Row>(
-    "SELECT * FROM tasks WHERE id = ? AND deleted_at IS NOT NULL",
-    [id],
-  );
-  return r ? { task: taskFromRow(r), deletedAt: String(r.deleted_at) } : null;
+  const t = getTaskAny(db, id);
+  return t?.deletedAt ? { task: t.task, deletedAt: t.deletedAt } : null;
 }
 
 function requireTrashed(db: SqliteDriver, id: ID): Trashed {
@@ -55,19 +61,20 @@ function requireTrashed(db: SqliteDriver, id: ID): Trashed {
   throw notFound("task in the trash", id);
 }
 
-/** The subtasks of `parentId` that went to the trash with it. */
-function trashedWith(
-  db: SqliteDriver,
-  parentId: ID,
-  deletedAt: string,
-): Task[] {
+/** The subtasks of `parentId` in the trash (folded into its entry). */
+function trashedSubtasks(db: SqliteDriver, parentId: ID): Task[] {
   return db
     .all<Row>(
-      "SELECT * FROM tasks WHERE parent_id = ? AND deleted_at = ? ORDER BY sort_order, created_at",
-      [parentId, deletedAt],
+      "SELECT * FROM tasks WHERE parent_id = ? AND deleted_at IS NOT NULL ORDER BY sort_order, created_at",
+      [parentId],
     )
     .map(taskFromRow);
 }
+
+/** Trash entries (see the file comment) as SQL over `tasks t`. */
+const ENTRY = `t.deleted_at IS NOT NULL
+  AND (t.parent_id IS NULL
+       OR EXISTS (SELECT 1 FROM tasks p WHERE p.id = t.parent_id AND p.deleted_at IS NULL))`;
 
 /** Ids of the tasks the given ones block (live), to refresh their rows. */
 function blockedBy(db: SqliteDriver, tasks: Task[]): Task[] {
@@ -95,18 +102,17 @@ function touchAll(tx: Tx, tasks: Task[]): void {
 export function trashList(db: SqliteDriver, now: Date): TrashItem[] {
   const counts = new Map<string, number>();
   for (const r of db.all<Row>(
-    `SELECT parent_id, deleted_at, COUNT(*) AS n FROM tasks
+    `SELECT parent_id, COUNT(*) AS n FROM tasks
       WHERE parent_id IS NOT NULL AND deleted_at IS NOT NULL
-      GROUP BY parent_id, deleted_at`,
+      GROUP BY parent_id`,
   )) {
-    counts.set(`${String(r.parent_id)} ${String(r.deleted_at)}`, Number(r.n));
+    counts.set(String(r.parent_id), Number(r.n));
   }
   return db
     .all<Row>(
-      `SELECT t.*, p.title AS parent_title FROM tasks t
+      `SELECT t.*, p.title AS parent_title, p.parent_id AS grandparent_id FROM tasks t
          LEFT JOIN tasks p ON p.id = t.parent_id
-       WHERE t.deleted_at IS NOT NULL
-         AND (t.parent_id IS NULL OR p.deleted_at IS NULL)
+       WHERE ${ENTRY}
        ORDER BY t.deleted_at DESC, t.sort_order, t.created_at`,
     )
     .map((r) => {
@@ -116,7 +122,11 @@ export function trashList(db: SqliteDriver, now: Date): TrashItem[] {
         task,
         deletedAt,
         daysLeft: trashDaysLeft(deletedAt, now),
-        subtaskCount: counts.get(`${task.id} ${deletedAt}`) ?? 0,
+        // Restored under a parent, its own subtasks stay behind.
+        subtaskCount:
+          task.parentId && r.grandparent_id === null
+            ? 0
+            : (counts.get(task.id) ?? 0),
         parentTitle: r.parent_title === null ? null : String(r.parent_title),
       };
     });
@@ -156,13 +166,16 @@ export function trashTask(tx: Tx, id: ID): Task[] {
 }
 
 /**
- * Bring a task back from the trash with the subtasks that went with it.
- * A subtask whose parent is in the trash too is refused (restore the
- * parent). Returns the restored task.
+ * Bring a task back from the trash with its subtasks in the trash. A subtask
+ * whose parent is in the trash too is refused (restore the parent). Returns
+ * the restored task.
  */
 export function restoreTask(tx: Tx, id: ID): Task {
   const { task, deletedAt } = requireTrashed(tx.db, id);
   let parent: Task | null = null;
+  // The parent became a subtask itself while this one was in the trash: it
+  // comes back as a task of its own beside it (one level deep).
+  let detached = false;
   if (task.parentId) {
     parent = getTask(tx.db, task.parentId);
     if (!parent) {
@@ -171,16 +184,26 @@ export function restoreTask(tx: Tx, id: ID): Task {
         `${quote(task.title)} is a subtask of ${quote(p?.task.title ?? task.parentId)}, which is in the trash too: restore that instead.`,
       );
     }
+    detached = parent.parentId !== null;
   }
-  const coming = [task, ...trashedWith(tx.db, task.id, deletedAt)];
+  // Subtasks come along only when it comes back as a top-level task; under
+  // a parent they would be two levels deep, so they stay in the trash,
+  // entries of their own (restoring one detaches it).
+  const underParent = parent !== null && !detached;
+  const coming = [
+    task,
+    ...(underParent ? [] : trashedSubtasks(tx.db, task.id)),
+  ];
   for (const t of coming) {
+    const top = t === task;
     // A subtask lives in its parent's project and stage, which may have
     // moved while it was in the trash.
-    const projectId = parent ? parent.projectId : t.projectId;
-    const stageId = parent ? parent.stageId : t.stageId;
+    const projectId = top && parent ? parent.projectId : t.projectId;
+    const stageId = top && parent ? parent.stageId : t.stageId;
+    const parentId = top && detached ? null : t.parentId;
     tx.db.run(
-      "UPDATE tasks SET deleted_at = NULL, project_id = ?, stage_id = ? WHERE id = ?",
-      [projectId, stageId, t.id],
+      "UPDATE tasks SET deleted_at = NULL, project_id = ?, stage_id = ?, parent_id = ? WHERE id = ?",
+      [projectId, stageId, parentId, t.id],
     );
     tx.record({
       kind: "task_restored",
@@ -188,12 +211,13 @@ export function restoreTask(tx: Tx, id: ID): Task {
       entityId: t.id,
       taskId: t.id,
       projectId,
-      summary:
-        t === task
-          ? `Restored ${quote(t.title)} from the trash`
-          : `Restored ${quote(t.title)} from the trash with ${quote(task.title)}`,
+      summary: !top
+        ? `Restored ${quote(t.title)} from the trash with ${quote(task.title)}`
+        : detached
+          ? `Restored ${quote(t.title)} from the trash as a task of its own: ${quote(parent!.title)} is a subtask now`
+          : `Restored ${quote(t.title)} from the trash`,
       before: { deletedAt },
-      after: { title: t.title },
+      after: { title: t.title, ...(detached && top ? { parentId: null } : {}) },
     });
   }
   const back = coming.map((t) => requireTask(tx.db, t.id));
@@ -207,10 +231,17 @@ export function restoreTask(tx: Tx, id: ID): Task {
  */
 export function deleteForever(tx: Tx, id: ID): number {
   const { task } = requireTrashed(tx.db, id);
+  // Everything under it goes (ON DELETE CASCADE), each with its event: its
+  // subtasks, and theirs should one have become a parent meanwhile.
   const going = [
     task,
     ...tx.db
-      .all<Row>("SELECT * FROM tasks WHERE parent_id = ?", [id])
+      .all<Row>(
+        `SELECT * FROM tasks WHERE parent_id = ?
+           OR parent_id IN (SELECT id FROM tasks WHERE parent_id = ?)
+         ORDER BY parent_id = ? DESC, sort_order`,
+        [id, id, id],
+      )
       .map(taskFromRow),
   ];
   // Their blocker links go with them (ON DELETE CASCADE); say so on the
@@ -238,21 +269,18 @@ export function deleteForever(tx: Tx, id: ID): number {
 }
 
 /**
- * Delete for good every task in the trash, or with `before` only those
- * trashed before that instant. Returns how many tasks went.
+ * Delete for good every trash entry (what is folded into it goes too), or
+ * with `before` only the entries trashed before that instant. Returns how
+ * many tasks went.
  */
 function purge(tx: Tx, before: string | null): number {
   const rows = tx.db.all<Row>(
-    `SELECT id FROM tasks WHERE deleted_at IS NOT NULL AND (? IS NULL OR deleted_at < ?)
-      ORDER BY parent_id IS NOT NULL, deleted_at`,
+    `SELECT t.id FROM tasks t WHERE ${ENTRY} AND (? IS NULL OR t.deleted_at < ?)
+      ORDER BY t.deleted_at`,
     [before, before],
   );
   let n = 0;
-  for (const { id } of rows) {
-    // A subtask may have gone with its parent already.
-    if (!getTrashed(tx.db, String(id))) continue;
-    n += deleteForever(tx, String(id));
-  }
+  for (const { id } of rows) n += deleteForever(tx, String(id));
   return n;
 }
 

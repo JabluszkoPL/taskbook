@@ -181,7 +181,7 @@ export function TrashPage() {
                         variant="ghost"
                         icon="trash"
                         disabled={busy !== null}
-                        aria-label={`Delete "${item.task.title}" forever`}
+                        aria-label={`Delete forever: "${item.task.title}"`}
                         onClick={() => void deleteForever(item)}
                       >
                         Delete forever

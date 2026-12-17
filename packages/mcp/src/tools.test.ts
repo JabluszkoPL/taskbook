@@ -422,6 +422,32 @@ describe("write tools", () => {
     ).toMatchObject({ kind: "task_restored", actor: "mcp" });
   });
 
+  it("restore_task says why a subtask or a live task cannot come back", () => {
+    const parent = store.createTask({ title: "Parent" });
+    const sub = store.createTask({ title: "Sub", parentId: parent.id });
+    store.deleteTask(parent.id);
+    expect(fails("restore_task", { task: sub.id })).toMatch(
+      /subtask of "Parent", which is in the trash too/,
+    );
+    const live = store.createTask({ title: "Live" });
+    expect(fails("restore_task", { task: live.id })).toMatch(
+      /not in the trash/,
+    );
+  });
+
+  it("restore_task refuses an ambiguous short id", () => {
+    store.deleteTask(store.createTask({ title: "one" }).id);
+    store.deleteTask(store.createTask({ title: "two" }).id);
+    const [x, y] = store.trash().items.map((i) => i.task.id);
+    let n = 0;
+    while (x![n] === y![n]) n++;
+    // Test ids share a prefix and a counter: "ab120001", "ab120002".
+    expect(n).toBeGreaterThanOrEqual(6);
+    expect(fails("restore_task", { task: x!.slice(0, n) })).toMatch(
+      /2 task ids in the trash start with/,
+    );
+  });
+
   it("people, attachments, comments", () => {
     const { created } = run("create_task", { title: "x" });
     expect(
