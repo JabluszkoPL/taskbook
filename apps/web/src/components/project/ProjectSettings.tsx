@@ -17,6 +17,7 @@ import { useToast } from "../ui/Toast";
 import { projectColor } from "../../lib/projectLook";
 import { ApplyTemplateModal, SaveAsTemplateModal } from "./ProjectModals";
 import { ColorPicker, IconPicker } from "./ProjectLookPickers";
+import { ReadinessBar, readinessByStage } from "./StageReadiness";
 
 /**
  * A project's settings: look and status, stages (add, rename, note, dates,
@@ -196,6 +197,7 @@ function StagesEditor({ project }: { project: ProjectView }) {
     after: boolean;
   } | null>(null);
   const stages = project.stages;
+  const readiness = readinessByStage(project);
   const endDrag = () => {
     setDragging(null);
     setOver(null);
@@ -278,6 +280,10 @@ function StagesEditor({ project }: { project: ProjectView }) {
                 <Icon name="grip" size={14} />
               </span>
               <StageFields stage={s} />
+              {/* A fixed slot, so rows line up with or without a bar. */}
+              <span className="stage-readiness-slot">
+                <ReadinessBar readiness={readiness.get(s.id)} name={s.name} />
+              </span>
               <IconButton
                 label={`Move ${s.name} up`}
                 disabled={i === 0}

@@ -422,12 +422,17 @@ export class Store {
     return reads.timeline(this.db, this.today(), query);
   }
 
-  /** A project's stages with their spans, in stage order (any status). */
+  /**
+   * A project's stages with their spans and readiness, in stage order (any
+   * status).
+   */
   stageSpans(projectId: ID): TimelineStage[] {
     reads.requireProject(this.db, projectId);
     return reads.stagesWithSpans(
       reads.stagesOf(this.db, projectId),
       reads.stageTaskRanges(this.db, [projectId]),
+      reads.readinessTasks(this.db, [projectId]).get(projectId) ?? [],
+      this.today(),
     );
   }
 

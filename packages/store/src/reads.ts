@@ -26,6 +26,7 @@ import {
   isIsoDate,
   matchesFilter,
   normName,
+  projectReadiness,
   sortTasks,
   spanOverlaps,
   stageSpan,
@@ -38,7 +39,9 @@ import {
   type IsoDate,
   type Person,
   type Project,
+  type ReadinessTask,
   type Stage,
+  type StageReadiness,
   type BlockerEdge,
   type BlockerLink,
   type Task,
@@ -159,12 +162,70 @@ export function stageTaskRanges(
   return out;
 }
 
-/** Each stage with its span (see core timeline.ts), in stage order. */
+/**
+ * The top-level open and done tasks in a stage, per project, for core's
+ * readiness (subtasks and cancelled tasks do not count there).
+ */
+export function readinessTasks(
+  db: SqliteDriver,
+  projectIds: ID[],
+): Map<ID, ReadinessTask[]> {
+  const out = new Map<ID, ReadinessTask[]>();
+  if (projectIds.length === 0) return out;
+  for (const r of db.all<Row>(
+    `SELECT id, project_id, stage_id, title, status, due_date FROM tasks
+      WHERE stage_id IS NOT NULL AND parent_id IS NULL AND status <> 'cancelled'
+        AND project_id IN (SELECT value FROM json_each(?))
+      ORDER BY sort_order, created_at`,
+    [JSON.stringify(projectIds)],
+  )) {
+    const pid = String(r.project_id);
+    const list = out.get(pid) ?? [];
+    list.push({
+      id: String(r.id),
+      stageId: String(r.stage_id),
+      parentId: null,
+      title: String(r.title),
+      status: String(r.status) as TaskStatus,
+      dueDate: String(r.due_date),
+    });
+    out.set(pid, list);
+  }
+  return out;
+}
+
+/** Each stage's readiness, in stage order, from spans already worked out. */
+function readinessOf(
+  stages: { id: ID; startDate: IsoDate | null; endDate: IsoDate | null }[],
+  spans: { id: ID; span: TimelineStage["span"] }[],
+  tasks: ReadinessTask[],
+  today: IsoDate,
+): StageReadiness[] {
+  return projectReadiness(
+    stages,
+    tasks,
+    today,
+    new Map(spans.map((s) => [s.id, s.span])),
+  );
+}
+
+/**
+ * Each stage with its span (see core timeline.ts) and readiness (core
+ * readiness.ts), in stage order. `tasks` are the project's
+ * {@link readinessTasks}.
+ */
 export function stagesWithSpans(
   stages: Stage[],
   ranges: Map<ID, DateRange>,
+  tasks: ReadinessTask[],
+  today: IsoDate,
 ): TimelineStage[] {
-  return stages.map((s) => ({ ...s, span: stageSpan(s, ranges.get(s.id)) }));
+  const spanned = stages.map((s) => ({
+    ...s,
+    span: stageSpan(s, ranges.get(s.id)),
+  }));
+  const readiness = readinessOf(stages, spanned, tasks, today);
+  return spanned.map((s, i) => ({ ...s, readiness: readiness[i]! }));
 }
 
 /**
@@ -181,6 +242,7 @@ export function timeline(
   );
   const ids = projects.map((p) => p.id);
   const ranges = stageTaskRanges(db, ids);
+  const tasks = readinessTasks(db, ids);
   const stages = new Map<ID, Stage[]>();
   for (const r of db.all<Row>(
     "SELECT * FROM stages WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
@@ -195,7 +257,12 @@ export function timeline(
     from: query.from ?? null,
     to: query.to ?? null,
     projects: projects.map((p) => {
-      const all = stagesWithSpans(stages.get(p.id) ?? [], ranges);
+      const all = stagesWithSpans(
+        stages.get(p.id) ?? [],
+        ranges,
+        tasks.get(p.id) ?? [],
+        today,
+      );
       return {
         id: p.id,
         name: p.name,
@@ -254,6 +321,10 @@ export function projectViews(
     db,
     projects.map((p) => p.id),
   );
+  const tasks = readinessTasks(
+    db,
+    projects.map((p) => p.id),
+  );
   const links = new Map<string, ReturnType<typeof attachmentFromRow>[]>();
   for (const r of db.all<Row>(
     "SELECT * FROM attachments WHERE project_id IN (SELECT value FROM json_each(?)) ORDER BY sort_order, created_at",
@@ -266,6 +337,10 @@ export function projectViews(
     const c = counts.get(p.id);
     const nd = next.get(p.id);
     const own = stages.get(p.id) ?? [];
+    const spanned = own.map((s) => ({
+      id: s.id,
+      span: stageSpan(s, ranges.get(s.id)),
+    }));
     return {
       ...p,
       stages: own,
@@ -285,7 +360,8 @@ export function projectViews(
             dueTime: nd.due_time === null ? null : String(nd.due_time),
           }
         : null,
-      currentStageId: currentStageId(stagesWithSpans(own, ranges), today),
+      currentStageId: currentStageId(spanned, today),
+      readiness: readinessOf(own, spanned, tasks.get(p.id) ?? [], today),
     };
   });
 }

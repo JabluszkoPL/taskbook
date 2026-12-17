@@ -76,7 +76,7 @@ for today: it can go up or down. The web app celebrates every 5th one.
 
 | Method | Path                                 | Body                    | Returns             | Notes                                                                                                 |
 | ------ | ------------------------------------ | ----------------------- | ------------------- | ----------------------------------------------------------------------------------------------------- |
-| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order. Each has `stages`, `links`, `counts`, `nextDue`, `currentStageId`       |
+| GET    | `/api/projects?includeArchived=true` |                         | `ProjectView[]`     | Inbox first, then sort order. Each has `stages`, `links`, `counts`, `nextDue`, `currentStageId`, `readiness`|
 | POST   | `/api/projects`                      | `CreateProjectRequest`  | `ProjectView` (201) | `stages: string[]` creates them in order                                                              |
 | POST   | `/api/projects/reorder`              | `ReorderRequest {ids}`  | `ProjectView[]`     | listed ids first in that order; Inbox stays first                                                     |
 | GET    | `/api/projects/:id`                  |                         | `ProjectView`       |                                                                                                       |
@@ -89,7 +89,7 @@ for today: it can go up or down. The web app celebrates every 5th one.
 | DELETE | `/api/stages/:id`                    |                         | 204                 | its tasks stay in the project without a stage                                                         |
 | POST   | `/api/projects/:id/links`            | `AttachmentInput`       | `Attachment` (201)  | a project link (Confluence, Jira epic, Slack channel, URL). Remove with `DELETE /api/attachments/:id` |
 | POST   | `/api/projects/:id/save-as-template` | `SaveTemplateRequest`   | `Template` (201)    | whole project (`kind: project`) or one `stageId` (`kind: stage`); offsets from `anchorDate`           |
-| GET    | `/api/timeline?from=&to=`            | query `TimelineQuery`   | `TimelineView`      | active and paused projects (no Inbox, nothing archived) with each stage's `span`; see below           |
+| GET    | `/api/timeline?from=&to=`            | query `TimelineQuery`   | `TimelineView`      | active and paused projects (no Inbox, nothing archived) with each stage's `span` and `readiness`; see below|
 
 A stage may have its own `startDate` / `endDate` (inclusive `YYYY-MM-DD`,
 either may be absent, end on or after start). A change is logged in the
@@ -102,6 +102,17 @@ do, the one that started last, then the later stage). `/api/timeline` lists
 every stage without `from` / `to`; with them (either may be left out) only
 stages whose span overlaps that range. Templates never carry stage dates:
 saving one leaves them out, creating a project from one leaves them empty.
+
+Each stage's **readiness** (`StageReadiness { stageId, done, open, total,
+percent, end, warnings }`, core `readiness.ts`) is on `ProjectView.readiness`
+(one per stage, in stage order) and on every `TimelineStage`. It counts the
+stage's top-level tasks only (subtasks are steps of their parent; cancelled
+ones are left out): `percent` is `floor(done / total * 100)`, `null` when
+there is nothing to count; `end` is the span's end. `warnings`, each with
+the open `tasks` behind it (`{ id, title, dueDate }`, earliest due first):
+`ending` (`days` 0-3: the end is that close and tasks are open), `ended`
+(`days` since the end, open tasks remain) and `slipping` (the stage has its
+own end date and open tasks are due after it).
 
 ## Tasks
 

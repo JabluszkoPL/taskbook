@@ -20,6 +20,7 @@ import type {
   ProjectStatus,
   Settings,
   Stage,
+  StageReadiness,
   StageSpan,
   Task,
   TaskRef,
@@ -105,6 +106,11 @@ export interface ProjectView extends Project {
    * tasks, contains today; see core timeline.ts), or null.
    */
   currentStageId: ID | null;
+  /**
+   * Each stage's readiness (done / open top-level tasks, percent, and
+   * warnings about its end; see core readiness.ts), in stage order.
+   */
+  readiness: StageReadiness[];
 }
 
 export interface PersonView extends Person {
@@ -197,6 +203,8 @@ export interface CompletionRecord {
 /** A stage on the timeline: the stage and when it runs (null = no bar). */
 export interface TimelineStage extends Stage {
   span: StageSpan | null;
+  /** How far along it is and its warnings (see core readiness.ts). */
+  readiness: StageReadiness;
 }
 
 /** One project's row group on the timeline. */

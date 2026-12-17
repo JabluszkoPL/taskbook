@@ -17,6 +17,7 @@ import {
   lookup,
   personSummary,
   projectSummary,
+  readinessSummary,
   taskRef,
   spanSummary,
   taskSummary,
@@ -68,20 +69,28 @@ export function getProject(
   );
   const byStage = (stageId: ID | null) =>
     open.filter((t) => t.stageId === stageId).map((t) => taskSummary(t, l));
-  const spans = new Map(ctx.store.stageSpans(p.id).map((s) => [s.id, s.span]));
-  const { stageDates: _dates, ...summary } = projectSummary(p);
+  const spans = new Map(ctx.store.stageSpans(p.id).map((s) => [s.id, s]));
+  const {
+    stageDates: _dates,
+    stageReadiness: _readiness,
+    ...summary
+  } = projectSummary(p);
   return {
     ...summary,
     description: p.description,
-    stages: p.stages.map((s) => ({
-      id: s.id,
-      name: s.name,
-      ...(s.note ? { note: s.note } : {}),
-      startDate: s.startDate,
-      endDate: s.endDate,
-      span: spanSummary(spans.get(s.id) ?? null),
-      openTasks: byStage(s.id),
-    })),
+    stages: p.stages.map((s) => {
+      const st = spans.get(s.id);
+      return {
+        id: s.id,
+        name: s.name,
+        ...(s.note ? { note: s.note } : {}),
+        startDate: s.startDate,
+        endDate: s.endDate,
+        span: spanSummary(st?.span ?? null),
+        readiness: st ? readinessSummary(st.readiness) : null,
+        openTasks: byStage(s.id),
+      };
+    }),
     openTasksWithoutStage: byStage(null),
     recentHistory: ctx.store
       .history({ projectId: p.id, limit: args.history_limit ?? 15 })
@@ -130,6 +139,7 @@ export function getTimeline(
         id: s.id,
         name: s.name,
         ...spanSummary(s.span)!,
+        readiness: readinessSummary(s.readiness),
       })),
     });
   }

@@ -8,9 +8,11 @@ import {
   attachmentHref,
   attachmentLabel,
   describeRecurrence,
+  stageWarningText,
   type Attachment,
   type HistoryEvent,
   type TaskRef,
+  type StageReadiness,
   type StageSpan,
   type Template,
 } from "@taskbook/core";
@@ -114,6 +116,32 @@ export function spanSummary(span: StageSpan | null) {
   };
 }
 
+/**
+ * A stage's readiness for a model: top-level tasks done / open, the percent
+ * done (null with nothing to count) and its warnings, each with the open
+ * tasks behind it.
+ */
+export function readinessSummary(r: StageReadiness) {
+  return {
+    percent: r.percent,
+    done: r.done,
+    open: r.open,
+    ...(r.warnings.length
+      ? {
+          warnings: r.warnings.map((w) => ({
+            kind: w.kind,
+            text: stageWarningText(w),
+            tasks: w.tasks.map((t) => ({
+              id: t.id,
+              title: t.title,
+              due: t.dueDate,
+            })),
+          })),
+        }
+      : {}),
+  };
+}
+
 export function projectSummary(p: ProjectView) {
   const current = p.stages.find((s) => s.id === p.currentStageId);
   const dated = p.stages.filter((s) => s.startDate || s.endDate);
@@ -134,6 +162,7 @@ export function projectSummary(p: ProjectView) {
         }
       : {}),
     ...(current ? { currentStage: current.name } : {}),
+    ...stageReadinessLines(p),
     open: p.counts.open,
     overdue: p.counts.overdue,
     dueToday: p.counts.dueToday,
@@ -147,6 +176,26 @@ export function projectSummary(p: ProjectView) {
       : null,
     ...(p.links.length ? { links: p.links.map(link) } : {}),
   };
+}
+
+/**
+ * Per stage with tasks to count: its percent done and warning lines, as
+ * `stageReadiness` (left out when no stage has any).
+ */
+function stageReadinessLines(p: ProjectView) {
+  const names = new Map(p.stages.map((s) => [s.id, s.name]));
+  const lines = p.readiness
+    .filter((r) => r.total > 0)
+    .map((r) => ({
+      stage: names.get(r.stageId) ?? r.stageId,
+      percent: r.percent,
+      done: r.done,
+      open: r.open,
+      ...(r.warnings.length
+        ? { warnings: r.warnings.map(stageWarningText) }
+        : {}),
+    }));
+  return lines.length ? { stageReadiness: lines } : {};
 }
 
 export function historyLine(e: HistoryEvent) {

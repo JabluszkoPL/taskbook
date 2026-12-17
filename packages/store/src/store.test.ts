@@ -2455,6 +2455,67 @@ describe("stage dates", () => {
     ]);
   });
 
+  it("works out each stage's readiness for project views and the timeline", () => {
+    const p = project();
+    const [pre, beta] = p.stages;
+    // Pre: derived end 2026-12-12 (passed), one open, one done.
+    const open = store.createTask({
+      title: "open",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-12",
+    });
+    const done = store.createTask({
+      title: "done",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-01",
+    });
+    store.completeTask(done.id);
+    // Subtasks and cancelled tasks do not count.
+    store.createTask({
+      title: "sub",
+      projectId: p.id,
+      stageId: pre.id,
+      parentId: open.id,
+      dueDate: "2026-12-11",
+    });
+    const gone = store.createTask({
+      title: "gone",
+      projectId: p.id,
+      stageId: pre.id,
+      dueDate: "2026-12-05",
+    });
+    store.updateTask(gone.id, { status: "cancelled" });
+
+    const view = store.getProject(p.id);
+    expect(view.readiness.map((r) => r.stageId)).toEqual(
+      p.stages.map((s) => s.id),
+    );
+    expect(view.readiness[0]).toEqual({
+      stageId: pre.id,
+      done: 1,
+      open: 1,
+      total: 2,
+      percent: 50,
+      end: "2026-12-12",
+      warnings: [
+        {
+          kind: "ended",
+          days: 2,
+          tasks: [{ id: open.id, title: "open", dueDate: "2026-12-12" }],
+        },
+      ],
+    });
+    expect(view.readiness[1]).toMatchObject({
+      stageId: beta.id,
+      percent: null,
+    });
+    const tl = store.timeline().projects.find((x) => x.id === p.id)!;
+    expect(tl.stages[0].readiness).toEqual(view.readiness[0]);
+    expect(store.stageSpans(p.id)[0].readiness).toEqual(view.readiness[0]);
+  });
+
   it("templates leave stage dates out both ways", () => {
     const p = project();
     store.updateStage(p.stages[0].id, { startDate: "2026-12-01" });

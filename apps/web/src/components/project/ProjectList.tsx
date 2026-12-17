@@ -14,6 +14,11 @@ import { useAppData } from "../../lib/appData";
 import { useLingeringDay, useLingeringEntries } from "../../lib/lingering";
 import { useTaskActions } from "../../lib/taskActions";
 import { QuickAdd } from "../tasks/QuickAdd";
+import {
+  ReadinessBar,
+  ReadinessWarnings,
+  readinessByStage,
+} from "./StageReadiness";
 import { TaskRow } from "../tasks/TaskRow";
 import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
@@ -110,6 +115,7 @@ export function ProjectList({
     pos: "before" | "after";
   } | null>(null);
   const groups = groupsOf(project, tasks);
+  const readiness = readinessByStage(project);
   const doneCount = tasks.filter((t) => isClosed(t.status)).length;
   const draggable = project.status !== "archived";
 
@@ -282,8 +288,20 @@ export function ProjectList({
               <span className="stage-count" aria-label={`${open} open`}>
                 {open}
               </span>
+              {group.stage && (
+                <ReadinessBar
+                  readiness={readiness.get(group.stage.id)}
+                  name={group.name}
+                />
+              )}
               {group.stage?.note && (
                 <span className="stage-note muted">{group.stage.note}</span>
+              )}
+              {group.stage && (
+                <ReadinessWarnings
+                  readiness={readiness.get(group.stage.id)}
+                  name={group.name}
+                />
               )}
             </div>
             {!isCollapsed && (

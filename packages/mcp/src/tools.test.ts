@@ -832,6 +832,80 @@ describe("stage dates and the timeline", () => {
     ).toMatchObject({ currentStage: "Beta" });
   });
 
+  it("get_project and list_projects carry stage readiness and warnings", () => {
+    const alpha = store.listProjects().find((p) => p.name === "Alpha")!;
+    const beta = alpha.stages.find((s) => s.name === "Beta")!;
+    run("update_project", {
+      project: "Alpha",
+      stage_dates: [
+        { stage: "Beta", start_date: "2026-12-01", end_date: "2026-12-16" },
+      ],
+    });
+    const late = store.createTask({
+      title: "Late fix",
+      projectId: alpha.id,
+      stageId: beta.id,
+      dueDate: "2026-12-20",
+    });
+    const done = store.createTask({
+      title: "Build",
+      projectId: alpha.id,
+      stageId: beta.id,
+      dueDate: "2026-12-10",
+    });
+    store.completeTask(done.id);
+    // A subtask does not count.
+    store.createTask({
+      title: "Step",
+      projectId: alpha.id,
+      stageId: beta.id,
+      parentId: late.id,
+      dueDate: "2026-12-12",
+    });
+    const p = run("get_project", { project: "Alpha" });
+    expect(p.stageReadiness).toBeUndefined();
+    expect(p.stages[1].readiness).toEqual({
+      percent: 50,
+      done: 1,
+      open: 1,
+      warnings: [
+        {
+          kind: "ending",
+          text: "Ends in 2 days, 1 open",
+          tasks: [{ id: late.id, title: "Late fix", due: "2026-12-20" }],
+        },
+        {
+          kind: "slipping",
+          text: "Slipping: 1 due after the stage ends",
+          tasks: [{ id: late.id, title: "Late fix", due: "2026-12-20" }],
+        },
+      ],
+    });
+    expect(p.stages[2].readiness).toEqual({ percent: null, done: 0, open: 0 });
+    const listed = run("list_projects").find(
+      (x: { name: string }) => x.name === "Alpha",
+    );
+    expect(listed.stageReadiness).toEqual([
+      {
+        stage: "Pre",
+        percent: 0,
+        done: 0,
+        open: 2,
+        warnings: ["Ended 24 days ago, 2 open"],
+      },
+      {
+        stage: "Beta",
+        percent: 50,
+        done: 1,
+        open: 1,
+        warnings: [
+          "Ends in 2 days, 1 open",
+          "Slipping: 1 due after the stage ends",
+        ],
+      },
+    ]);
+  });
+
   it("get_timeline lists stages in a range", () => {
     run("update_project", {
       project: "Alpha",
@@ -858,6 +932,29 @@ describe("stage dates and the timeline", () => {
             start: "2026-11-05",
             end: "2026-11-20",
             from: "tasks",
+            readiness: {
+              percent: 0,
+              done: 0,
+              open: 2,
+              warnings: [
+                {
+                  kind: "ended",
+                  text: "Ended 24 days ago, 2 open",
+                  tasks: [
+                    {
+                      id: expect.any(String),
+                      title: "Kickoff",
+                      due: "2026-11-05",
+                    },
+                    {
+                      id: expect.any(String),
+                      title: "Brief",
+                      due: "2026-11-20",
+                    },
+                  ],
+                },
+              ],
+            },
           },
         ],
       },

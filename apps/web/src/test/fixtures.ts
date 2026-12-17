@@ -8,7 +8,11 @@ import type {
   TaskDetail,
   TaskView,
 } from "@taskbook/contracts";
-import { DEFAULT_SETTINGS, type Stage } from "@taskbook/core";
+import {
+  DEFAULT_SETTINGS,
+  type Stage,
+  type StageReadiness,
+} from "@taskbook/core";
 
 export const TODAY = "2026-12-14";
 const AT = "2026-12-01T10:00:00.000Z";
@@ -49,6 +53,24 @@ export function project(
     counts: { total: 0, open: 0, overdue: 0, dueToday: 0, done: 0 },
     nextDue: null,
     currentStageId: null,
+    readiness: [],
+    ...over,
+  };
+}
+
+/** A stage's readiness: nothing to count unless `over` says otherwise. */
+export function readiness(
+  stageId: string,
+  over: Partial<StageReadiness> = {},
+): StageReadiness {
+  return {
+    stageId,
+    done: 0,
+    open: 0,
+    total: 0,
+    percent: null,
+    end: null,
+    warnings: [],
     ...over,
   };
 }

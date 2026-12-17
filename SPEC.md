@@ -66,7 +66,15 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   span holds today (when several do, the one that started last, then the
   later stage). Templates never carry stage dates: saving one leaves them
   out, a project created from one starts without them (spans come from its
-  tasks).
+  tasks). A stage's **readiness** is done / (open + done) of its top-level
+  tasks (subtasks are steps of their parent and do not count; cancelled ones
+  never do), shown as a percent rounded down (100% only when all are done;
+  none with nothing to count). Its **warnings**, each listing the open tasks
+  behind it: "Ends in N days, M open" (also "Ends today" / "tomorrow") when
+  the span's end (own or derived) is at most 3 days away with tasks open;
+  "Ended N days ago, M open" once the end has passed with tasks open;
+  "Slipping: K due after the stage ends" when the stage has its own end date
+  and open tasks are due after it.
 - **Task**: title, notes (plain text / light markdown), draft (optional text
   prepared ahead to paste somewhere else, such as a Slack message or a reply:
   it shows on the task's row and board card as a chip that copies
@@ -198,11 +206,15 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
 - **Project page**: header (emoji, name, status, links and Slack attachments
   as chips, description), tabs **List** (grouped by stage, drag to reorder and
   to move between stages, collapse stages, done items hidden behind "Show
-  done"), **Board** (columns = stages, or toggle columns = status; drag cards),
+  done"; each stage header shows its readiness as a slim bar with the
+  percent, and its warnings as toned badges whose menu lists the tasks behind
+  them, picking one opens it), **Board** (columns = stages, or toggle columns
+  = status; drag cards; in stage mode each column header has the readiness
+  bar and warnings too),
   **Calendar** (month grid of due dates; drag a task to another day re-dates
   it; there is no "No date" list since every task has a date), **History** (project activity), **Settings** (stages CRUD + reorder,
   each stage's start and end date (optional; an end before the start is
-  refused), save as template, archive).
+  refused) and its readiness bar, save as template, archive).
 - **Timeline** (`/timeline`, sidebar and Cmd+K): one row group per active
   project (paused ones behind a "Show paused" toggle; archived and the Inbox
   never), each stage a horizontal bar over week columns, a today line, and a
@@ -211,7 +223,9 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   derived from task due dates are lighter and dashed (only the derived end,
   when the stage has one own date); a stage with no span says "No dates",
   one outside the range says when it runs. The current stage is marked
-  "now". Clicking a bar or a project's name opens the project; dates are
+  "now". A thin fill along the bottom of a bar shows the stage's readiness;
+  a stage with warnings has a toned alert icon by its name whose menu names
+  them and lists their tasks (picking one opens it). Clicking a bar or a project's name opens the project; dates are
   edited in the project's Settings (no dragging).
 - **Task detail** (side panel like a Notion page peek): editable title, status,
   "Waiting on" person picker with `@` autocomplete (and how long it has
@@ -357,9 +371,11 @@ case-insensitive; ambiguous -> error listing candidates). Every write records
 history with actor `mcp`. Tools:
 
 Read: `get_agenda` (overdue, today, next N days, waiting with who and
-since when), `list_projects` (with stage dates and the current stage),
-`get_project` (stages with their dates and spans, the current stage, open
-tasks, links, recent history), `get_timeline` (stage spans of active, or
+since when), `list_projects` (with stage dates, the current stage and each stage's
+readiness and warnings),
+`get_project` (stages with their dates, spans, readiness and warnings with
+their tasks, the current stage, open tasks, links, recent history),
+`get_timeline` (stage spans and readiness of active, or
 also paused, projects in a date range; default three months from the start
 of last month), `list_tasks`
 (filters: project, stage, status, person, waiting_on, due_before, due_after, overdue,

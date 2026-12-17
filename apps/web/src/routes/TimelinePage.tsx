@@ -24,6 +24,7 @@ import { MONTH_NAMES, MONTHS, shortDate } from "../lib/format";
 import { projectColor } from "../lib/projectLook";
 import { useQuery } from "../lib/useQuery";
 import { ProjectMark } from "../components/project/ProjectMark";
+import { ReadinessAlert } from "../components/project/StageReadiness";
 import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Callout } from "../components/ui/Callout";
@@ -331,7 +332,10 @@ function StageRow({
   if (span && inRange) {
     const start = span.start < from ? from : span.start;
     const end = span.end > to ? to : span.end;
-    const label = `${stage.name}: ${spanText(span, today)} (${sourceText(span)})`;
+    const pct = stage.readiness.percent;
+    const label =
+      `${stage.name}: ${spanText(span, today)} (${sourceText(span)})` +
+      (pct === null ? "" : `, ${pct}% done`);
     bar = (
       <Link
         to={`/projects/${projectId}`}
@@ -352,6 +356,13 @@ function StageRow({
         title={`${label}. Open the project.`}
       >
         <span className="tl-bar-text">{stage.name}</span>
+        {pct !== null && (
+          <span
+            className="tl-bar-fill"
+            style={{ width: `${pct}%` }}
+            aria-hidden="true"
+          />
+        )}
       </Link>
     );
   }
@@ -366,6 +377,7 @@ function StageRow({
             now
           </Badge>
         )}
+        <ReadinessAlert readiness={stage.readiness} name={stage.name} />
       </div>
       <div className="tl-track">
         {bar}

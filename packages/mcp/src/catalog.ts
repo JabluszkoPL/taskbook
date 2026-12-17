@@ -177,7 +177,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "list_projects",
     "List projects",
-    "Projects with id, status, stages (with their set dates, if any), the current stage (the one running today), counts (open, overdue, due today, done), the next deadline and links. Archived projects only with include_archived.",
+    'Projects with id, status, stages (with their set dates, if any), the current stage (the one running today), stageReadiness (per stage with tasks: percent of top-level tasks done and warnings such as "Ends in 2 days, 3 open"), counts (open, overdue, due today, done), the next deadline and links. Archived projects only with include_archived.',
     obj({
       include_archived: bool("Include archived projects (default false)."),
     }),
@@ -186,7 +186,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_project",
     "Get a project",
-    "One project: description, links, the current stage, stages in order with their set dates, their span (own dates, or derived from their tasks' due dates) and open tasks, open tasks without a stage, and recent history.",
+    "One project: description, links, the current stage, stages in order with their set dates, their span (own dates, or derived from their tasks' due dates), readiness (top-level tasks done / open, percent done, and warnings - ending soon, ended, slipping - each with its open tasks) and open tasks, open tasks without a stage, and recent history.",
     obj(
       {
         project: PROJECT,
@@ -199,7 +199,7 @@ const ENTRIES: ToolEntry[] = [
   readTool(
     "get_timeline",
     "Get the timeline",
-    'Stages of active projects (paused too with include_paused) that run in a date range, as spans: start, end, and from "dates" (the stage\'s own dates), "tasks" (derived from its tasks\' due dates) or both; plus each project\'s current stage. Default range: three months from the start of last month.',
+    'Stages of active projects (paused too with include_paused) that run in a date range, as spans: start, end, and from "dates" (the stage\'s own dates), "tasks" (derived from its tasks\' due dates) or both, and readiness (percent of top-level tasks done, warnings); plus each project\'s current stage. Default range: three months from the start of last month.',
     obj({
       from: date("Range start (default: first day of last month)"),
       to: date("Range end, inclusive (default: three months after from)"),
@@ -748,5 +748,5 @@ export const SERVER_INSTRUCTIONS = `Taskbook is the user's personal to-do app: p
 - Jira links carry the ticket's status. Taskbook can refresh them from Jira by itself (Settings > Jira); list_jira_links says whether it does. If not, look the keys up in Jira, then set_jira_status for each.
 - A waiting task can name who it waits on (update_task waiting_on); its due date is the follow-up date.
 - A task can be blocked by others (add_blocker / remove_blocker): it is blocked while one of them is open. complete_task says which tasks it unblocked.
-- Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today).
+- Stages can have planned start and end dates (update_project stage_dates). Where they are missing, a stage's span comes from its tasks' due dates; get_timeline shows every active project's stages in a date range, and list_projects / get_project name the current stage (the one running today). Each stage's readiness is the share of its top-level tasks done (cancelled ones left out); its warnings say when a stage ends within 3 days or has ended with tasks still open, or has open tasks due after its own end date (slipping).
 - create_task accepts a quick-add line (@person #project /stage tomorrow 15:00 every monday URLs) when that is easier than fields.`;
