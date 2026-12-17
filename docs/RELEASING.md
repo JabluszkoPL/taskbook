@@ -23,7 +23,7 @@ That push changes `package.json` on `main`, which runs
 
 Up to v0.1.19 the app was one universal build (`-universal.dmg`,
 `-universal-mac.zip`), which carries Electron twice: about 200 MB to download
-against about 100 MB for one chip. v0.1.20 to v0.1.22 also carry a
+against about 100 MB for one chip. v0.1.20 to v0.1.23 also carry a
 universal `-mac.zip` (keep adding it while any app in use is older than
 v0.1.20), built with
 `pnpm --filter @taskbook/desktop exec electron-builder --mac zip --universal
