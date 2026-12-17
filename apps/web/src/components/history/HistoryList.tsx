@@ -35,13 +35,17 @@ function kindIcon(kind: HistoryKind): IconName {
   if (kind.startsWith("template")) return "template";
   if (kind.startsWith("stage") || kind === "moved_stage") return "layers";
   if (kind.startsWith("project") || kind === "moved_project") return "folder";
-  if (kind.endsWith("deleted")) return "trash";
+  if (kind.endsWith("deleted") || kind === "task_trashed") return "trash";
+  if (kind === "task_restored") return "refresh";
   if (kind === "import_applied") return "upload";
   if (kind === "backup_restored") return "history";
   if (kind === "recurrence_changed" || kind === "occurrences_missed")
     return "repeat";
   return "edit";
 }
+
+/** Events about a task that cannot be opened now: deleted, or in the trash. */
+const GONE = new Set<HistoryKind>(["task_deleted", "task_trashed"]);
 
 interface HistoryListProps {
   events: HistoryEvent[];
@@ -88,7 +92,7 @@ export function HistoryList({ events, showSubject = false }: HistoryListProps) {
                 <time dateTime={e.at} title={formatInstant(e.at)}>
                   {relativeTime(e.at)}
                 </time>
-                {showSubject && e.taskId && e.kind !== "task_deleted" && (
+                {showSubject && e.taskId && !GONE.has(e.kind) && (
                   <button
                     type="button"
                     className="link-btn history-subject"

@@ -152,12 +152,14 @@ export function recordCompletions(
         "SELECT COUNT(*) AS n FROM task_people WHERE task_id = ?",
         [id],
       ),
-      subtasks: num(db, "SELECT COUNT(*) AS n FROM tasks WHERE parent_id = ?", [
-        id,
-      ]),
+      subtasks: num(
+        db,
+        "SELECT COUNT(*) AS n FROM tasks WHERE parent_id = ? AND deleted_at IS NULL",
+        [id],
+      ),
       subtasksDone: num(
         db,
-        "SELECT COUNT(*) AS n FROM tasks WHERE parent_id = ? AND status = 'done'",
+        "SELECT COUNT(*) AS n FROM tasks WHERE parent_id = ? AND status = 'done' AND deleted_at IS NULL",
         [id],
       ),
     };
@@ -177,7 +179,7 @@ export function recordCompletions(
   const stageCleared = [...stages].some((stageId) => {
     const r = db.get<{ total: number; open: number | null }>(
       `SELECT COUNT(*) AS total, SUM(CASE WHEN ${OPEN} THEN 1 ELSE 0 END) AS open
-         FROM tasks WHERE stage_id = ? AND parent_id IS NULL`,
+         FROM tasks WHERE stage_id = ? AND parent_id IS NULL AND deleted_at IS NULL`,
       [stageId],
     );
     return Number(r?.total ?? 0) >= 5 && Number(r?.open ?? 0) === 0;
@@ -190,13 +192,15 @@ export function recordCompletions(
     completions.some((c) => c.projectId === inbox.id) &&
     num(
       db,
-      `SELECT COUNT(*) AS n FROM tasks WHERE project_id = ? AND ${OPEN}`,
+      `SELECT COUNT(*) AS n FROM tasks WHERE project_id = ? AND ${OPEN} AND deleted_at IS NULL`,
       [inbox.id],
     ) === 0;
   const agendaCleared =
-    num(db, `SELECT COUNT(*) AS n FROM tasks WHERE ${OPEN} AND due_date <= ?`, [
-      tx.today,
-    ]) === 0;
+    num(
+      db,
+      `SELECT COUNT(*) AS n FROM tasks WHERE ${OPEN} AND deleted_at IS NULL AND due_date <= ?`,
+      [tx.today],
+    ) === 0;
   const todayMinutes = db
     .all<{ minutes: number }>(
       "SELECT minutes FROM completion_log WHERE day = ?",

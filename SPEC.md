@@ -101,8 +101,9 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   history event, with the actor who closed the blocker. A repeating task's
   next occurrence does not inherit its blockers; a link to a repeating
   blocker stays on the occurrence it was made with, so completing that
-  occurrence resolves it. Deleting either task drops the link (logged on the
-  blocked task). Backups keep the links.
+  occurrence resolves it. A task in the trash blocks nothing, but its links
+  stay, so restoring it brings them back. Deleting either task forever drops
+  the link (logged on the blocked task). Backups keep the links.
 - **Person**: display name, handle (`@jess`, unique, from the name), optional
   Slack handle, email, note. Created automatically from a new `@mention`;
   mentions in a task's title or notes link the person to the task. No real
@@ -133,7 +134,7 @@ Calendar days are Europe/Warsaw. Dates are `YYYY-MM-DD`, times `HH:MM`.
   status changed, waiting on changed, completed, reopened, notes or draft changed, due date changed from X to Y, moved to
   stage / project, person added / removed, attachment added / removed, Jira
   status changed, blocker added / removed, unblocked, comment,
-  deleted, template applied, project created / changed, stage renamed or its
+  moved to trash, restored, deleted forever, template applied, project created / changed, stage renamed or its
   start / end date set, changed or cleared). Each event: entity,
   project, actor (`user` or `mcp` or `import`, or `system` when Taskbook
   catches up a repeating task), time, before/after summary.
@@ -194,7 +195,7 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   next deadline and the current stage), Timeline (below), Project page, People (person page = what waits on them
   and their open tasks),
   Templates, History (global activity feed, filter by project / date),
-  Achievements, Notifications, Settings.
+  Trash (below), Achievements, Notifications, Settings.
 - **Project page**: header (emoji, name, status, links and Slack attachments
   as chips, description), tabs **List** (grouped by stage, drag to reorder and
   to move between stages, collapse stages, done items hidden behind "Show
@@ -228,7 +229,25 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   Completing a task in the window that unblocks others shows a toast
   "Unblocked: <title>" with Open (every window, for an MCP completion).
 - **Bulk**: multi-select rows (shift/cmd click) -> postpone, move, set status,
-  delete.
+  delete (to the trash; a selected subtask whose parent is selected goes with
+  it).
+- **Trash**: deleting a task (row menu, task panel, bulk, MCP
+  `delete_task`) moves it to the trash with its subtasks (`deletedAt`), with
+  no question asked: a toast "Moved to trash" has Undo. A task in the trash is
+  left out everywhere else: lists and views, counts, search and Cmd+K,
+  notifications and digests, achievements, stage spans, project cards,
+  People pages, and it blocks nothing (its links are kept). A repeating task
+  moved to the trash makes no next occurrence. The **Trash** view (`/trash`,
+  sidebar below History, and Cmd+K) lists trashed tasks newest first with
+  their project, when they were trashed and when they go for good, with
+  Restore (subtasks trashed with it come back too; a restored subtask joins
+  its parent wherever it is now) and Delete forever, and Empty trash (both
+  ask to confirm). Subtasks trashed with their parent show as "With N
+  subtasks" on it; one trashed alone shows as "Subtask of ...". The host
+  deletes for good what has been in the trash for 30 days, at start and
+  daily (history "deleted forever", actor `system`). History: "moved to
+  trash", "restored", "deleted forever". Backups carry trashed tasks with
+  `deletedAt`.
 - **Done tasks in lists**: a task marked done in a list stays in place,
   checked. By default (Settings -> General -> Done tasks: "Hide after a
   countdown") it shows a subtle highlight that shrinks right to left as a
@@ -366,14 +385,16 @@ of last month), `list_tasks`
 text, blocked, include_done, limit), `get_task` (with comments, attachments,
 blocked by, blocking, history),
 `list_people`, `list_templates`, `get_template`, `get_history` (scope task /
-project / all, since, limit), `list_notifications`, `list_jira_links` (each
+project / all, since, limit), `list_notifications`, `list_trash` (deleted
+tasks, newest first, with when they go for good), `list_jira_links` (each
 Jira ticket linked from an open task or live project, with its stored status
 and where it is linked).
 
 Write (refused when writes are off): `create_task` (also accepts a quick-add
 line), `update_task` (also `waiting_on`: a person, or null / `""` to clear),
 `complete_task`, `reopen_task`, `postpone_task` (days or
-to date), `move_task` (project / stage / order), `delete_task`,
+to date), `move_task` (project / stage / order), `delete_task` (to the
+trash), `restore_task` (from the trash),
 `add_people` / `remove_people`, `add_attachment` / `remove_attachment`,
 `add_blocker` / `remove_blocker` (task, blocked_by),
 `set_jira_status` (a ticket's status on every link to it, or on one task /

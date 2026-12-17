@@ -13,7 +13,6 @@ import {
   type PostponeBy,
   type TaskStatus,
 } from "@taskbook/core";
-import { useConfirm } from "../components/ui/ConfirmDialog";
 import { useCopyText } from "./clipboard";
 import { useToast } from "../components/ui/Toast";
 import { api, errorMessage } from "./api";
@@ -75,7 +74,6 @@ export function assistantDoneMessage(
 
 export function useTaskActions() {
   const toast = useToast();
-  const confirm = useConfirm();
   const copyText = useCopyText();
   const { today, settings } = useAppData();
   const { mode, seconds, hideSeconds } = settings.doneTasks;
@@ -147,22 +145,22 @@ export function useTaskActions() {
         id: ID,
         to: { projectId?: ID; stageId?: ID | null; index?: number },
       ) => run(api.moveTask(id, to)),
-      remove: async (task: Pick<TaskView, "id" | "title" | "subtaskCount">) => {
-        const ok = await confirm({
-          title: "Delete task?",
-          message:
-            `"${task.title}" will be deleted` +
-            (task.subtaskCount
-              ? `, with its ${task.subtaskCount} subtask${task.subtaskCount === 1 ? "" : "s"}`
-              : "") +
-            ". Its history stays.",
-          confirmLabel: "Delete",
-          danger: true,
-        });
-        if (!ok) return false;
+      /**
+       * Delete: move the task (and its subtasks) to the trash. No question
+       * asked, since it can come back: the toast's Undo restores it, and so
+       * does the Trash view for 30 days.
+       */
+      remove: async (task: Pick<TaskView, "id" | "title">) => {
         markDeletedHere([task.id]);
         lingering.forget(task.id);
-        return (await run(api.deleteTask(task.id), "Task deleted")) !== null;
+        if ((await run(api.deleteTask(task.id))) === null) return false;
+        toast("Moved to trash", {
+          action: {
+            label: "Undo",
+            onClick: () => void run(api.restoreTask(task.id), "Restored"),
+          },
+        });
+        return true;
       },
       /**
        * An AI assistant marked these done over MCP (the host's `change`
@@ -179,5 +177,5 @@ export function useTaskActions() {
         toast(assistantDoneMessage(done, today));
       },
     };
-  }, [toast, confirm, copyText, today, mode, seconds, hideSeconds]);
+  }, [toast, copyText, today, mode, seconds, hideSeconds]);
 }

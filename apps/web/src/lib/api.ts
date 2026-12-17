@@ -30,6 +30,7 @@ import type {
   CreateStageRequest,
   CreateTaskRequest,
   CreateTemplateRequest,
+  EmptyTrashResponse,
   HistoryPage,
   HistoryQuery,
   ImportMarkdownRequest,
@@ -55,6 +56,7 @@ import type {
   TemplateSummary,
   TimelineQuery,
   TimelineView,
+  TrashList,
   UpdatePersonRequest,
   UpdateProjectRequest,
   UpdateStageRequest,
@@ -229,6 +231,7 @@ export const api = {
     const send = () => patch<TaskView>(`/api/tasks/${enc(id)}`, req);
     return req.status === "done" ? completing(send) : send();
   },
+  /** Move a task (and its subtasks) to the trash. */
   deleteTask: (id: ID) => del(`/api/tasks/${enc(id)}`),
   /** Fire-and-forget save while the page unloads (survives the unload). */
   updateTaskOnUnload: (id: ID, req: UpdateTaskRequest): void => {
@@ -303,6 +306,13 @@ export const api = {
       `/api/templates/${enc(id)}/create-project`,
       req,
     ),
+
+  /* trash */
+  trash: () => get<TrashList>("/api/trash"),
+  restoreTask: (id: ID) => post<TaskView>(`/api/trash/${enc(id)}/restore`),
+  deleteForever: (id: ID) =>
+    request<EmptyTrashResponse>("DELETE", `/api/trash/${enc(id)}`),
+  emptyTrash: () => request<EmptyTrashResponse>("DELETE", "/api/trash"),
 
   /* history and notifications */
   achievements: () => get<AchievementList>("/api/achievements"),

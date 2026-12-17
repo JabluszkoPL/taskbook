@@ -176,3 +176,29 @@ textarea.import-text {
 .person-layout {
   align-items: start;
 }
+
+/* --- Trash --- */
+.trash-title {
+  font-weight: 500;
+  color: var(--text);
+}
+.trash-sub {
+  font-size: 12px;
+}
+.trash-project {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  text-decoration: none;
+}
+.trash-project:hover {
+  color: var(--accent-dark);
+}
+.trash-actions {
+  text-align: right;
+  white-space: nowrap;
+}
+.trash-actions .btn + .btn {
+  margin-left: var(--space-1);
+}

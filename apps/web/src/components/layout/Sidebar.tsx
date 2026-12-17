@@ -226,6 +226,12 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           active={pathname === "/history"}
         />
         <NavLink
+          to="/trash"
+          icon="trash"
+          label="Trash"
+          active={pathname === "/trash"}
+        />
+        <NavLink
           to="/achievements"
           icon="trophy"
           label="Achievements"

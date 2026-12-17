@@ -17,6 +17,7 @@ import type {
   ProjectView,
   TaskView,
   TemplateSummary,
+  TrashItem,
 } from "@taskbook/contracts";
 import type { Store } from "@taskbook/store";
 import { ToolError } from "./context";
@@ -155,5 +156,34 @@ export function findTask(
   }
   throw new ToolError(
     `No task${projectId ? ` in "${projects.get(projectId)}"` : ""} has the id, short id or exact title "${ref}". Use list_tasks with text to search.`,
+  );
+}
+
+/**
+ * A task in the trash by id, short id or exact title. An ambiguous title is
+ * refused with the candidates (newest first).
+ */
+export function findTrashed(store: Store, ref: string): TrashItem {
+  const items = store.trash().items;
+  const byId = items.find((i) => i.task.id === ref);
+  if (byId) return byId;
+  const prefix = idPrefix(ref);
+  const byPrefix = prefix
+    ? items.filter((i) => idStartsWith(i.task.id, prefix))
+    : [];
+  if (byPrefix.length === 1) return byPrefix[0];
+  const key = normName(ref);
+  const hits = items.filter((i) => normName(i.task.title) === key);
+  if (hits.length === 1) return hits[0];
+  if (hits.length > 1) {
+    throw new ToolError(
+      `${hits.length} tasks in the trash are titled "${ref}". Pass one of these ids instead: ${hits
+        .slice(0, 20)
+        .map((i) => `${i.task.id} (trashed ${i.deletedAt})`)
+        .join(", ")}.`,
+    );
+  }
+  throw new ToolError(
+    `No task in the trash has the id, short id or exact title "${ref}". Use list_trash to see what is there.`,
   );
 }

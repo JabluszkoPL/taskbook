@@ -1,7 +1,7 @@
 /**
  * Task mutations. Each writes its history in the caller's transaction (see
  * ./context): created, every field change (via core's diffTask), people,
- * attachments, comments, deletion.
+ * attachments, comments. Deleting moves a task to the trash (./trash).
  *
  * Rules kept here:
  *  - Subtasks are one level deep and live in their parent's project and stage.
@@ -66,11 +66,12 @@ import {
   type Task,
   type TaskStatus,
 } from "@taskbook/core";
-import { recordBlockersDeleted, recordUnblocked } from "./blockers";
+import { recordUnblocked } from "./blockers";
 import { badRequest, notFound, type Tx } from "./context";
 import type { SqlValue } from "./driver";
 import { ensurePerson, linkMentions, linkPerson, unlinkPerson } from "./people";
 import { readSettings } from "./settings";
+import { trashTask } from "./trash";
 import {
   getProject,
   getStage,
@@ -755,7 +756,7 @@ function spawnNextOccurrence(tx: Tx, task: Task): Task | null {
  */
 export function catchUpRecurring(tx: Tx): Task[] {
   const rows = tx.db.all<Record<string, SqlValue>>(
-    "SELECT id FROM tasks WHERE recurrence IS NOT NULL AND due_date < ? AND status IN ('todo','doing','waiting') ORDER BY parent_id IS NOT NULL, sort_order",
+    "SELECT id FROM tasks WHERE recurrence IS NOT NULL AND due_date < ? AND status IN ('todo','doing','waiting') AND deleted_at IS NULL ORDER BY parent_id IS NOT NULL, sort_order",
     [tx.today],
   );
   const moved: Task[] = [];
@@ -869,7 +870,7 @@ export function moveTask(tx: Tx, id: ID, req: MoveTaskRequest): Task {
 
   const siblings = tx.db
     .all<{ id: string; sort_order: number }>(
-      "SELECT id, sort_order FROM tasks WHERE project_id = ? AND stage_id IS ? AND parent_id IS ? AND id <> ? ORDER BY sort_order, created_at",
+      "SELECT id, sort_order FROM tasks WHERE project_id = ? AND stage_id IS ? AND parent_id IS ? AND id <> ? AND deleted_at IS NULL ORDER BY sort_order, created_at",
       [task.projectId, task.stageId, task.parentId, id],
     )
     .map((r) => r.id);
@@ -900,31 +901,6 @@ export function moveTask(tx: Tx, id: ID, req: MoveTaskRequest): Task {
     task = requireTask(tx.db, id);
   }
   return task;
-}
-
-/* --------------------------------- delete --------------------------------- */
-
-export function deleteTask(tx: Tx, id: ID): void {
-  const task = requireTask(tx.db, id);
-  const going = [...subtasksOf(tx.db, id), task];
-  // Their blocker links go with them (ON DELETE CASCADE); say so on the
-  // tasks they blocked.
-  recordBlockersDeleted(tx, going);
-  for (const t of going) {
-    tx.record({
-      kind: "task_deleted",
-      entity: "task",
-      entityId: t.id,
-      taskId: t.id,
-      projectId: t.projectId,
-      summary: `Deleted "${t.title}"`,
-      before: t,
-    });
-    tx.touch("tasks", { taskIds: [t.id] });
-  }
-  tx.db.run("DELETE FROM tasks WHERE id = ?", [id]);
-  tx.touch("projects", { projectIds: [task.projectId] });
-  tx.touch("people");
 }
 
 /* ------------------------------ people, links ----------------------------- */
@@ -1171,10 +1147,13 @@ export function bulk(tx: Tx, req: BulkRequest): ID[] {
       for (const id of ids) updateTask(tx, id, { status: req.status });
       return ids;
     case "delete": {
+      // To the trash, as a single delete. A subtask whose parent is
+      // selected goes with it, so each id returned restores on its own.
       const deleted: ID[] = [];
       for (const id of ids) {
-        if (!getTask(tx.db, id)) continue; // went with its parent
-        deleteTask(tx, id);
+        const t = getTask(tx.db, id);
+        if (!t || (t.parentId && ids.includes(t.parentId))) continue;
+        trashTask(tx, id);
         deleted.push(id);
       }
       return deleted;

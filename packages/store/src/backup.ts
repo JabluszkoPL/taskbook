@@ -64,9 +64,14 @@ export function exportBackup(
       stageFromRow,
     ),
     // Parents before subtasks, so a restore never inserts a dangling parent_id.
+    // Tasks in the trash carry when they went there.
     tasks: all(
       "SELECT * FROM tasks ORDER BY parent_id IS NOT NULL, created_at, id",
-    ).map(taskFromRow),
+    ).map((r) =>
+      r.deleted_at === null || r.deleted_at === undefined
+        ? taskFromRow(r)
+        : { ...taskFromRow(r), deletedAt: String(r.deleted_at) },
+    ),
     people: all("SELECT * FROM people ORDER BY created_at, id").map(
       personFromRow,
     ),
@@ -177,7 +182,14 @@ export function restoreBackup(tx: Tx, file: unknown): Record<string, number> {
           waitingSince: waiting ? (t.waitingSince ?? t.updatedAt) : null,
         };
       });
-    for (const t of tasks) db.run(TASK_INSERT, taskParams(t));
+    for (const t of tasks) {
+      db.run(TASK_INSERT, taskParams(t));
+      if (typeof t.deletedAt === "string" && t.deletedAt)
+        db.run("UPDATE tasks SET deleted_at = ? WHERE id = ?", [
+          t.deletedAt,
+          t.id,
+        ]);
+    }
     d.taskPeople.forEach((tp, i) => {
       db.run(
         "INSERT INTO task_people (task_id, person_id, position) VALUES (?, ?, ?)",

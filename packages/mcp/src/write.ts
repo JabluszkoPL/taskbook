@@ -4,6 +4,7 @@
  */
 import type { UpdateTaskRequest } from "@taskbook/contracts";
 import {
+  TRASH_DAYS,
   checkStageDates,
   detectAttachment,
   idPrefix,
@@ -30,6 +31,7 @@ import {
   findStage,
   findTask,
   findTemplate,
+  findTrashed,
 } from "./resolve";
 
 const ACTOR = "mcp" as const;
@@ -277,6 +279,7 @@ export function moveTask(
   return { moved: summary(ctx, t.id) };
 }
 
+/** Move a task (and its subtasks) to the trash. */
 export function deleteTask(
   ctx: ToolContext,
   args: { task: string; in_project?: string },
@@ -284,8 +287,16 @@ export function deleteTask(
   const t = findTask(ctx.store, args.task, args.in_project, false);
   ctx.store.deleteTask(t.id, ACTOR);
   return {
-    deleted: { id: t.id, title: t.title, subtasksDeleted: t.subtaskCount },
+    trashed: { id: t.id, title: t.title, subtasks: t.subtaskCount },
+    note: `In the trash for ${TRASH_DAYS} days: restore_task brings it back, then it is deleted for good.`,
   };
+}
+
+/** Bring a task (and the subtasks trashed with it) back from the trash. */
+export function restoreTask(ctx: ToolContext, args: { task: string }) {
+  const item = findTrashed(ctx.store, args.task);
+  ctx.store.restoreTask(item.task.id, ACTOR);
+  return { restored: summary(ctx, item.task.id) };
 }
 
 export function addPeople(

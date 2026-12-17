@@ -16,6 +16,7 @@ import { SettingsPage } from "./routes/SettingsPage";
 import { TemplatePage, TemplatesPage } from "./routes/TemplatesPage";
 import { TimelinePage } from "./routes/TimelinePage";
 import { TodayPage } from "./routes/TodayPage";
+import { TrashPage } from "./routes/TrashPage";
 import { UpcomingPage } from "./routes/UpcomingPage";
 
 export function AppRoutes() {
@@ -35,6 +36,7 @@ export function AppRoutes() {
         <Route path="templates" element={<TemplatesPage />} />
         <Route path="templates/:id" element={<TemplatePage />} />
         <Route path="history" element={<HistoryPage />} />
+        <Route path="trash" element={<TrashPage />} />
         <Route path="achievements" element={<AchievementsPage />} />
         <Route path="settings" element={<SettingsPage />} />
         <Route path="settings/:section" element={<SettingsPage />} />

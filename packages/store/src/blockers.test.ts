@@ -243,6 +243,7 @@ describe("deleting linked tasks", () => {
     const b = make("B");
     store.addBlocker(a, b);
     store.deleteTask(b);
+    store.deleteTaskForever(b);
     expect(store.getTask(a).blockedBy).toEqual([]);
     expect(store.history({ taskId: a, limit: 1 }).events[0]).toMatchObject({
       kind: "blocker_removed",
@@ -259,6 +260,7 @@ describe("deleting linked tasks", () => {
     store.addBlocker(a, b);
     const before = store.history({ taskId: b }).events.length;
     store.deleteTask(a);
+    store.deleteTaskForever(a);
     expect(store.getTask(b).blocking).toEqual([]);
     expect(store.history({ taskId: b }).events.length).toBe(before);
   });
@@ -270,6 +272,7 @@ describe("deleting linked tasks", () => {
     store.addBlocker(p, s);
     store.addBlocker(outside, s);
     store.deleteTask(p);
+    store.deleteTaskForever(p);
     expect(kinds(outside)[0]).toBe("blocker_removed");
     expect(kinds(p).filter((k) => k === "blocker_removed")).toEqual([]);
   });

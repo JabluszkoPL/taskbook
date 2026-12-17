@@ -153,7 +153,8 @@ describe("task panel: lifecycle", () => {
     await user.click(
       await screen.findByRole("button", { name: "Delete task" }),
     );
-    await user.click(await screen.findByRole("button", { name: "Delete" }));
+    // No question: it goes to the trash, and the toast can undo it.
+    expect(await screen.findByText("Moved to trash")).toBeInTheDocument();
     await waitFor(() =>
       expect(
         screen.queryByRole("dialog", { name: "Task details" }),

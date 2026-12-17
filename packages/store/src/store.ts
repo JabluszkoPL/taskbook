@@ -39,6 +39,7 @@ import type {
   TimelineStage,
   TimelineView,
   TemplateSummary,
+  TrashList,
   UpdatePersonRequest,
   UpdateProjectRequest,
   UpdateStageRequest,
@@ -50,6 +51,7 @@ import type {
 } from "@taskbook/contracts";
 import {
   HISTORY_RETENTION,
+  TRASH_DAYS,
   undoPlan,
   parseGoogleDocMarkdown,
   parseQuickAdd,
@@ -127,7 +129,6 @@ import {
   catchUpRecurring,
   completeTask,
   createTask,
-  deleteTask,
   fillMissingDueDates,
   moveTask,
   nudgeTask,
@@ -138,6 +139,14 @@ import {
   setAttachmentStatus,
   updateTask,
 } from "./tasks";
+import {
+  deleteForever,
+  emptyTrash,
+  purgeTrash,
+  restoreTask,
+  trashList,
+  trashTask,
+} from "./trash";
 import {
   applyTemplate,
   createProjectFromTemplate,
@@ -516,7 +525,7 @@ export class Store {
       { dueChangedAt: string; reminderChangedAt: string }
     >();
     for (const r of this.db.all<Record<string, string | null>>(
-      "SELECT id, created_at, due_changed_at, reminder_changed_at FROM tasks WHERE status IN ('todo','doing','waiting')",
+      "SELECT id, created_at, due_changed_at, reminder_changed_at FROM tasks WHERE status IN ('todo','doing','waiting') AND deleted_at IS NULL",
     )) {
       out.set(String(r.id), {
         dueChangedAt: r.due_changed_at ?? String(r.created_at),
@@ -696,8 +705,43 @@ export class Store {
     return this.taskView(id);
   }
 
+  /** Delete a task: move it to the trash with its subtasks (./trash). */
   deleteTask(id: ID, actor: Actor = "user"): void {
-    this.mutate(actor, (tx) => deleteTask(tx, id));
+    this.mutate(actor, (tx) => trashTask(tx, id));
+  }
+
+  /* -------------------------------- trash ------------------------------- */
+
+  /** The trash, newest first. */
+  trash(): TrashList {
+    return {
+      items: trashList(this.db, this.clock()),
+      retentionDays: TRASH_DAYS,
+    };
+  }
+
+  /** Bring a task back from the trash (with its subtasks). */
+  restoreTask(id: ID, actor: Actor = "user"): TaskView {
+    const t = this.mutate(actor, (tx) => restoreTask(tx, id));
+    return this.taskView(t.id);
+  }
+
+  /** Delete a task in the trash for good. Returns how many tasks went. */
+  deleteTaskForever(id: ID, actor: Actor = "user"): number {
+    return this.mutate(actor, (tx) => deleteForever(tx, id));
+  }
+
+  /** Delete everything in the trash for good. Returns how many tasks went. */
+  emptyTrash(actor: Actor = "user"): number {
+    return this.mutate(actor, (tx) => emptyTrash(tx));
+  }
+
+  /**
+   * Delete for good what was trashed more than TRASH_DAYS days ago (actor
+   * `system`; the host runs it at start and daily). Returns how many went.
+   */
+  purgeTrash(): number {
+    return this.mutate("system", (tx) => purgeTrash(tx));
   }
 
   addPeople(id: ID, req: AddPeopleRequest, actor: Actor = "user"): TaskView {

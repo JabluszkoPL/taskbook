@@ -304,6 +304,14 @@ const ENTRIES: ToolEntry[] = [
     (ctx, args) => read.listNotifications(ctx, args),
   ),
 
+  readTool(
+    "list_trash",
+    "List the trash",
+    "Tasks deleted in the last 30 days, newest first, with when each was trashed and the days left before it is deleted for good. restore_task brings one back.",
+    obj({ limit: int("Most to return (default 50).", 1, 500) }),
+    (ctx, args) => read.listTrash(ctx, args),
+  ),
+
   /* --------------------------------- write -------------------------------- */
   writeTool(
     "create_task",
@@ -439,10 +447,24 @@ const ENTRIES: ToolEntry[] = [
   writeTool(
     "delete_task",
     "Delete a task",
-    "Delete a task and its subtasks. Its history stays. There is no undo: prefer complete_task or status cancelled unless the user asked to delete.",
+    "Move a task and its subtasks to the trash. restore_task brings it back within 30 days; then it is deleted for good. Prefer complete_task or status cancelled unless the user asked to delete.",
     obj({ task: TASK, in_project: IN_PROJECT }, ["task"]),
     (ctx, args) => write.deleteTask(ctx, args),
     { destructive: true },
+  ),
+  writeTool(
+    "restore_task",
+    "Restore a task from the trash",
+    "Bring a deleted task back from the trash, with the subtasks deleted with it, where it was. Returns the task.",
+    obj(
+      {
+        task: str(
+          "The trashed task's id or exact title (see list_trash; ids are safest).",
+        ),
+      },
+      ["task"],
+    ),
+    (ctx, args) => write.restoreTask(ctx, args),
   ),
   writeTool(
     "add_people",

@@ -50,6 +50,8 @@ describe("catalogue", () => {
         "postpone_task",
         "move_task",
         "delete_task",
+        "restore_task",
+        "list_trash",
         "add_people",
         "remove_people",
         "add_attachment",
@@ -387,8 +389,37 @@ describe("write tools", () => {
     expect(
       run("move_task", { task: created.id, no_stage: true }).moved.stage,
     ).toBeUndefined();
-    expect(run("delete_task", { task: created.id }).deleted.title).toBe("x");
+    expect(run("delete_task", { task: created.id }).trashed.title).toBe("x");
     expect(store.listTasks()).toEqual([]);
+  });
+
+  it("delete_task trashes; list_trash and restore_task bring it back", () => {
+    const { created } = run("create_task", { title: "Weekly sync" });
+    store.createTask({ title: "sub", parentId: created.id });
+    const res = run("delete_task", { task: "Weekly sync" });
+    expect(res.trashed).toMatchObject({ title: "Weekly sync", subtasks: 1 });
+    expect(res.note).toMatch(/restore_task/);
+    expect(store.listTasks()).toEqual([]);
+    const trash = run("list_trash", {});
+    expect(trash).toMatchObject({ retentionDays: 30, total: 1 });
+    expect(trash.tasks[0]).toMatchObject({
+      id: created.id,
+      title: "Weekly sync",
+      project: "Inbox",
+      trashedAt: "2026-12-14T09:00:00.000Z",
+      deletedForGoodInDays: 30,
+      subtasks: 1,
+    });
+    expect(fails("restore_task", { task: "nothing" })).toMatch(
+      /No task in the trash/,
+    );
+    expect(run("restore_task", { task: "weekly sync" }).restored).toMatchObject(
+      { id: created.id, subtasks: "0/1 done" },
+    );
+    expect(run("list_trash", {}).tasks).toEqual([]);
+    expect(
+      store.history({ taskId: created.id, limit: 1 }).events[0],
+    ).toMatchObject({ kind: "task_restored", actor: "mcp" });
   });
 
   it("people, attachments, comments", () => {

@@ -12,6 +12,7 @@ import type {
   UpdateAttachmentRequest,
   BulkRequest,
   BulkResponse,
+  EmptyTrashResponse,
   CreatePersonRequest,
   CreateProjectRequest,
   CreateStageRequest,
@@ -286,6 +287,15 @@ export function buildApi(deps: ApiDeps): Router {
     store.deleteTask(c.params.id);
     return undefined;
   });
+  /* -------------------------------- trash ------------------------------- */
+  r.get("/api/trash", () => store.trash());
+  r.delete("/api/trash", (): EmptyTrashResponse => ({
+    deleted: store.emptyTrash(),
+  }));
+  r.post("/api/trash/:id/restore", (c) => store.restoreTask(c.params.id));
+  r.delete("/api/trash/:id", (c): EmptyTrashResponse => ({
+    deleted: store.deleteTaskForever(c.params.id),
+  }));
   r.get("/api/tasks/:id/history", (c) => {
     store.taskView(c.params.id);
     return store.history({ ...historyFilter(c.query), taskId: c.params.id });

@@ -375,3 +375,25 @@ export function listNotifications(
     })),
   };
 }
+
+/** The trash, newest first: what restore_task can bring back. */
+export function listTrash(ctx: ToolContext, args: { limit?: number }) {
+  const { items, retentionDays } = ctx.store.trash();
+  const l = lookup(ctx.store);
+  const limit = args.limit ?? 50;
+  return {
+    retentionDays,
+    total: items.length,
+    tasks: items.slice(0, limit).map((i) => ({
+      id: i.task.id,
+      title: i.task.title,
+      status: i.task.status,
+      due: i.task.dueDate,
+      project: l.project(i.task.projectId)?.name ?? i.task.projectId,
+      trashedAt: i.deletedAt,
+      deletedForGoodInDays: i.daysLeft,
+      ...(i.subtaskCount ? { subtasks: i.subtaskCount } : {}),
+      ...(i.parentTitle ? { subtaskOf: i.parentTitle } : {}),
+    })),
+  };
+}
