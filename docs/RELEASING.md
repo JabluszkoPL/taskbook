@@ -2,24 +2,37 @@
 
 A release is a version bump. The root `package.json` `version` is the only
 number: the Mac app reads it at build time and electron-builder names the files
-from it.
+from it. The Mac app is built on a Mac and published from there:
 
 ```bash
-# edit "version" in package.json, e.g. 0.1.0 -> 0.2.0
-git commit -am "Release v0.2.0"
-git push
+# edit "version" in package.json, e.g. 0.2.0 -> 0.2.1
+git commit -am "Release v0.2.1"
+git push                       # CI checks it on Mikrus
+pnpm install --frozen-lockfile
+pnpm build:mac                 # apps/desktop/release/Taskbook-<v>-{arm64,x64}.{dmg,zip}
+cd apps/desktop/release
+gh release create v0.2.1 --target <full 40-char sha of the release commit> \
+  --title "Taskbook v0.2.1" --generate-notes \
+  Taskbook-0.2.1-arm64.dmg Taskbook-0.2.1-arm64.zip \
+  Taskbook-0.2.1-x64.dmg Taskbook-0.2.1-x64.zip \
+  Taskbook-0.2.1-universal-mac.zip FOR-TESTERS.md
 ```
 
-That push changes `package.json` on `main`, which runs
-[`.github/workflows/release.yml`](../.github/workflows/release.yml):
+The release creates the tag. `--target` needs the full sha (a short one is
+refused as an invalid `target_commitish`); the upload is several hundred MB.
+
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) does the
+same on GitHub, but only when started by hand (Actions > Release > **Run
+workflow**): GitHub's hosted macOS runner sat queued for so long that every
+push-triggered run was cancelled, and each one sent an email. When run it:
 
 1. **version** (Mikrus): reads the version and stops if tag `v<version>`
-   already exists, so other edits to `package.json` release nothing.
+   already exists.
 2. **check** (Mikrus): typecheck, lint, format check, tests, web build.
 3. **mac** (GitHub's macOS runner): `pnpm build:mac` and
    `gh release create v<version>` with a `.dmg` and a `.zip` for each chip
    (`Taskbook-<v>-arm64.*` for Apple Silicon, `Taskbook-<v>-x64.*` for
-   Intel) and `FOR-TESTERS.md`. The release creates the tag.
+   Intel) and `FOR-TESTERS.md` (not the universal zip below).
 
 Up to v0.1.19 the app was one universal build (`-universal.dmg`,
 `-universal-mac.zip`), which carries Electron twice: about 200 MB to download
@@ -32,14 +45,10 @@ v0.1.20), built with
 `-mac.zip`. An older app that finds a later release without one opens the
 release page instead of updating itself.
 
-A failed run can be re-run from the Actions tab, or started by hand with
-**Run workflow** (`workflow_dispatch`); it releases whatever version `main`
-has, if that tag does not exist yet. Edit the generated notes on GitHub
-afterwards if you want.
-
-Nothing is built on a developer's Mac. Packaging needs macOS (`hdiutil` for the
-disk image, `codesign` for the ad-hoc signature), so that one job runs on
-GitHub's hosted macOS runner, as Planner's does.
+The workflow releases whatever version `main` has, if that tag does not exist
+yet. Edit the generated notes on GitHub afterwards if you want. Packaging
+needs macOS (`hdiutil` for the disk image, `codesign` for the ad-hoc
+signature), so its last job needs a macOS runner.
 
 ## How the Mac app updates itself
 

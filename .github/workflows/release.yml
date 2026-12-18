@@ -1,19 +1,15 @@
-# Publishes a release when the version in the root package.json goes up:
+# Publishes a release of the version in the root package.json, by hand only
+# (Actions > Release > Run workflow). Releases are normally built on a Mac
+# and published with `gh release create` (docs/RELEASING.md): GitHub's
+# hosted macOS runner sat queued for so long that every push-triggered run
+# was cancelled, and each cancelled run sent an email.
 #
-#   edit "version" in package.json (e.g. 0.1.0 -> 0.2.0)
-#   git commit -am "Release v0.2.0" && git push
-#
-# No tag to push: when main has a version with no v<version> tag yet, this
-# checks and builds on the Mikrus runner, packages the Mac app on GitHub's
-# macOS runner (a .dmg needs macOS), and creates the tag with the release.
-# The Mac app checks this repository's latest release and offers to install
-# it. See docs/RELEASING.md.
+# When run, it stops if v<version> is already tagged, checks and builds on
+# the Mikrus runner, packages the Mac app on GitHub's macOS runner (a .dmg
+# needs macOS), and creates the tag with the release.
 name: Release
 
 on:
-  push:
-    branches: [main]
-    paths: [package.json]
   workflow_dispatch:
 
 permissions:

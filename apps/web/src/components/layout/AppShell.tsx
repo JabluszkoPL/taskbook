@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Outlet,
   useLocation,
@@ -166,7 +166,10 @@ export function AppShell() {
   refusedRef.current = refused;
 
   // The desktop app's "Quick add" and `taskbook://` links (hostBridge.ts).
-  useEffect(() => {
+  // This and the live listener below subscribe in layout effects, so they
+  // are there as soon as the shell is on screen: a passive effect can run a
+  // moment later, and an event sent in between would be lost.
+  useLayoutEffect(() => {
     const onQuickAdd = (e: Event) => {
       e.preventDefault();
       openers.current.setQuickOpen(
@@ -223,7 +226,7 @@ export function AppShell() {
     );
   }, [params, setParams]);
 
-  useEffect(
+  useLayoutEffect(
     () =>
       onLiveEvent((event) => {
         if (event.type === "open_task") latest.current.openTask(event.taskId);
