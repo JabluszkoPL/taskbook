@@ -29,6 +29,7 @@ import {
 } from "@taskbook/core";
 import { api } from "./api";
 import type { DoneToday } from "./celebrate";
+import { doneSound } from "./doneSound";
 import { applyTheme } from "./theme";
 import { useQuery } from "./useQuery";
 import { projectIcon } from "./projectLook";
@@ -141,6 +142,12 @@ export function AppDataProvider({
   useEffect(() => {
     if (appearance) applyTheme(appearance);
   }, [appearance]);
+
+  // lib/api.ts plays the done sound; it reads the setting from there.
+  const doneSoundOn = data?.settings.doneTasks.sound;
+  useEffect(() => {
+    if (doneSoundOn !== undefined) doneSound.configure(doneSoundOn);
+  }, [doneSoundOn]);
 
   if (!value) {
     if (error && errorView) return <>{errorView(error, reload)}</>;

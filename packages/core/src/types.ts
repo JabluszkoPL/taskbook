@@ -533,6 +533,12 @@ export interface DoneTasksSettings {
   /** `countdown`: how long hiding (the row collapsing) takes; 0 = instant. */
   hideSeconds: number;
   highlight: DoneHighlight;
+  /**
+   * A short sound, picked at random and synthesized in the page, when a
+   * task is marked done in that page. Not for completions made in another
+   * page or by the AI assistant.
+   */
+  sound: boolean;
 }
 
 export type CelebrationVolume = "low" | "medium" | "high";
@@ -620,6 +626,7 @@ export const DEFAULT_SETTINGS: Settings = {
     seconds: 5,
     hideSeconds: 2,
     highlight: "subtle",
+    sound: true,
   },
   celebrations: { enabled: true, sound: false, volume: "medium" },
   jira: {

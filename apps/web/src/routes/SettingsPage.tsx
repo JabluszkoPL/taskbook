@@ -19,6 +19,7 @@ import {
   celebrate,
   useCelebration,
 } from "../lib/celebrate";
+import { doneSound } from "../lib/doneSound";
 import { undoKeyLabel } from "../lib/dom";
 import { hostBridge, setOpenAtLogin } from "../lib/hostBridge";
 import {
@@ -240,6 +241,7 @@ const longSeconds = (n: number) => `${n} ${n === 1 ? "second" : "seconds"}`;
 
 /** What a list does with a task marked done there (lib/lingering.ts). */
 function DoneTasksRows() {
+  const id = useId();
   const app = useAppData();
   const act = useTaskActions();
   const done = app.settings.doneTasks;
@@ -336,6 +338,33 @@ function DoneTasksRows() {
             { value: "strong", label: "Strong", disabled: kept },
           ]}
         />
+      </SettingsRow>
+      <SettingsRow
+        label="Sound"
+        htmlFor={`${id}-sound`}
+        hint={
+          <p className="settings-hint">
+            A short sound, one of five at random, when you mark a task done in
+            this window. Not for tasks done elsewhere or by your AI assistant.
+          </p>
+        }
+      >
+        <input
+          id={`${id}-sound`}
+          type="checkbox"
+          className="settings-switch"
+          checked={done.sound}
+          onChange={(e) => patch({ sound: e.target.checked })}
+        />
+        <Button
+          small
+          variant="ghost"
+          icon="play"
+          aria-label="Play a done sound"
+          onClick={() => doneSound.preview()}
+        >
+          Play
+        </Button>
       </SettingsRow>
     </>
   );

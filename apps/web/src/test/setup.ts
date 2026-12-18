@@ -4,6 +4,7 @@ import { afterEach, beforeEach, vi } from "vitest";
 import { achievements } from "../lib/achievements";
 import { celebrate } from "../lib/celebrate";
 import { resetCelebrationSound } from "../lib/celebrationSound";
+import { doneSound } from "../lib/doneSound";
 import { lingering } from "../lib/lingering";
 import { resetSidebarQuery, setSidebarCollapsed } from "../lib/sidebar";
 import { undoStack } from "../lib/undo";
@@ -27,6 +28,7 @@ afterEach(() => {
   achievements.reset();
   undoStack.reset();
   resetCelebrationSound();
+  doneSound.reset();
   setSidebarCollapsed(false);
   resetSidebarQuery();
   vi.useRealTimers();

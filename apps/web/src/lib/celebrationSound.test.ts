@@ -10,6 +10,9 @@ import {
   BRASS_DETUNE,
   CHIME_NOTES,
   CHIME_PARTIALS,
+  DONE_GAIN,
+  DONE_NOTES,
+  DONE_SOUNDS,
   FIREWORKS_CHORDS,
   FIREWORKS_TIMPANI,
   LOOT_COINS,
@@ -21,6 +24,7 @@ import {
   VOLUME_GAIN,
   pitch,
   playCelebrationSound,
+  playDoneSound,
   resetCelebrationSound,
   stopCelebrationSound,
 } from "./celebrationSound";
@@ -814,5 +818,124 @@ describe("the music stays original", () => {
     expect(end(STAGE_BASS)).toBeLessThanOrEqual(end(STAGE_LEAD));
     expect(end(STAGE_DRUMS)).toBeLessThanOrEqual(end(STAGE_LEAD));
     expect(end(FIREWORKS_CHORDS)).toBeLessThanOrEqual(2100);
+  });
+});
+
+describe("the done sounds", () => {
+  beforeEach(() => {
+    vi.stubGlobal("AudioContext", FakeAudioContext);
+  });
+
+  /** Oscillators a done sound schedules: one per note and partial. */
+  const oscillatorsOf = (name: (typeof DONE_SOUNDS)[number]) =>
+    DONE_NOTES[name].reduce((n, note) => n + (note.partials?.length ?? 1), 0);
+
+  it("are five, each its own", () => {
+    expect(DONE_SOUNDS).toHaveLength(5);
+    const tables = DONE_SOUNDS.map((name) => JSON.stringify(DONE_NOTES[name]));
+    expect(new Set(tables).size).toBe(DONE_SOUNDS.length);
+  });
+
+  describe.each(DONE_SOUNDS)("%s", (name) => {
+    it("is short, quiet and scheduled ahead of the audio clock", () => {
+      playDoneSound(name);
+      const ctx = only();
+      expect(ctx.problems).toEqual([]);
+      expect(ctx.oscillators).toHaveLength(oscillatorsOf(name));
+      const first = Math.min(...ctx.sources.map((s) => s.startAt!));
+      const last = Math.max(...ctx.sources.map((s) => s.stopAt!));
+      expect(first - ctx.currentTime).toBeCloseTo(0.05, 5);
+      // Well under a second from the click to silence.
+      expect(last - ctx.currentTime).toBeLessThanOrEqual(0.65);
+
+      const trim = ctx.noteTrim();
+      expect(trim.gain.value).toBe(DONE_GAIN);
+      for (const src of ctx.sources)
+        expect(reaches(src, ctx.destination)).toBe(true);
+      const envelopes = ctx.nodes.filter(
+        (n): n is FakeGain =>
+          n instanceof FakeGain && n.gain.events.some((e) => e.kind === "exp"),
+      );
+      expect(envelopes).toHaveLength(oscillatorsOf(name));
+      for (const env of envelopes) {
+        expect(env.gain.events[0]).toMatchObject({ kind: "set", value: 1e-4 });
+        expect(env.gain.last()).toMatchObject({ kind: "exp", value: 1e-4 });
+      }
+    });
+  });
+
+  it("ignores a name it does not know", () => {
+    playDoneSound("gong" as never);
+    expect(FakeAudioContext.made).toEqual([]);
+  });
+
+  it("plays over a celebration without cutting it, and the other way round", () => {
+    playCelebrationSound("stage", "medium");
+    const ctx = only();
+    const celebration = ctx.noteTrim();
+    ctx.currentTime += 0.5;
+    playDoneSound("bell");
+    const tick = ctx.noteTrim();
+    ctx.currentTime += 0.1;
+    playDoneSound("pluck");
+    const next = ctx.noteTrim();
+    expect(celebration.gain.events).toEqual([]);
+    expect(tick.gain.events).toEqual([]);
+
+    playCelebrationSound("cannons", "medium");
+    ctx.noteTrim();
+    // The first celebration fades; the done sounds ring on.
+    expect(celebration.gain.last()).toMatchObject({ kind: "target", value: 0 });
+    expect(tick.gain.events).toEqual([]);
+    expect(next.gain.events).toEqual([]);
+    expect(tick.disconnected).toBe(false);
+    expect(ctx.problems).toEqual([]);
+  });
+
+  it("keeps the device until the last one has died away, then lets go", () => {
+    playDoneSound("bell");
+    const ctx = only();
+    const tick = ctx.noteTrim();
+    // A stop elsewhere asks to suspend in 0.25 s; the bell rings longer.
+    stopCelebrationSound();
+    pass(ctx, 300);
+    expect(ctx.suspendCalls).toBe(0);
+    expect(tick.disconnected).toBe(false);
+    pass(ctx, 700);
+    expect(ctx.suspendCalls).toBe(1);
+    expect(tick.disconnected).toBe(true);
+  });
+
+  it("wakes a suspended context, and never drops a celebration waiting with it", async () => {
+    FakeAudioContext.startState = "suspended";
+    FakeAudioContext.holdResume = true;
+    playCelebrationSound("cannons", "medium");
+    playDoneSound("sparkle");
+    const ctx = only();
+    expect(ctx.oscillators).toHaveLength(0);
+    ctx.release();
+    await vi.waitFor(() =>
+      expect(ctx.oscillators).toHaveLength(
+        OSCILLATORS.cannons + oscillatorsOf("sparkle"),
+      ),
+    );
+    expect(ctx.problems).toEqual([]);
+  });
+
+  it("plays only the last of several asked while waking up", async () => {
+    FakeAudioContext.startState = "suspended";
+    FakeAudioContext.holdResume = true;
+    playDoneSound("bell");
+    playDoneSound("marimba");
+    const ctx = only();
+    ctx.release();
+    await vi.waitFor(() =>
+      expect(ctx.oscillators).toHaveLength(oscillatorsOf("marimba")),
+    );
+  });
+
+  it("is a silent no-op without Web Audio", () => {
+    vi.unstubAllGlobals();
+    expect(() => playDoneSound("bubble")).not.toThrow();
   });
 });

@@ -2,6 +2,9 @@
  * The sounds of the milestone celebrations, synthesized with Web Audio: no
  * audio files. Four short original pieces, one per variant, each scheduled
  * up front on the audio clock (timers get throttled, that clock does not).
+ * The five short done sounds (lib/doneSound.ts picks one) play here too, on
+ * a layer of their own: they never cut a celebration, and one never cuts
+ * another.
  *
  * One shared AudioContext is created at the first play and suspended after
  * every sound, so the output device is not held open between celebrations.
@@ -236,6 +239,8 @@ interface Rig {
 interface Sounding {
   /** Audio-clock time of its first note. */
   t0: number;
+  /** Audio-clock time by which it has died away, tail included. */
+  end: number;
   /** Its level: the variant's trim times the volume setting. */
   trim: GainNode;
   /** Shared nodes (trim, effects, filters) to disconnect when it is over. */
@@ -255,8 +260,12 @@ interface Bus {
 
 let rig: Rig | null = null;
 let current: Sounding | null = null;
+/** Done sounds still ringing, layered over whatever else plays. */
+const ticks = new Set<Sounding>();
 /** Bumped by every play and stop: a play waiting for resume() checks it. */
 let request = 0;
+/** The same for done sounds, so they and celebrations never drop each other. */
+let tickRequest = 0;
 /** suspend() was called and has not answered yet. */
 let suspending = false;
 let suspendTimer: ReturnType<typeof setTimeout> | undefined;
@@ -314,13 +323,31 @@ function cancelSuspend(): void {
 }
 
 /**
- * Release the output device when the audio clock reaches `time`, unless a
- * play comes first. A timer alone would come early and cut the tail: the
+ * When everything still sounding has died away: the current sound and the
+ * done sounds. Done sounds that are over leave the graph here.
+ */
+function quietAt(r: Rig): number {
+  let at = current ? current.end : 0;
+  for (const tick of [...ticks]) {
+    if (tick.end <= r.ctx.currentTime) {
+      silence(tick);
+      ticks.delete(tick);
+    } else {
+      at = Math.max(at, tick.end);
+    }
+  }
+  return at;
+}
+
+/**
+ * Release the output device when the audio clock reaches `time` (or later,
+ * while something else still sounds), unless a play comes first. A timer alone would come early and cut the tail: the
  * clock starts late after a resume, while the device wakes up. So the timer
  * checks the clock and waits again, for at most `patience` ms in all.
  */
 function suspendAt(r: Rig, time: number, patience = CLOCK_PATIENCE_MS): void {
   cancelSuspend();
+  time = Math.max(time, quietAt(r));
   const wait = Math.max(20, (time - r.ctx.currentTime) * 1000);
   suspendTimer = later(() => {
     suspendTimer = undefined;
@@ -333,6 +360,8 @@ function suspendAt(r: Rig, time: number, patience = CLOCK_PATIENCE_MS): void {
     }
     if (current) silence(current);
     current = null;
+    for (const tick of ticks) silence(tick);
+    ticks.clear();
     if (r.ctx.state !== "running") return;
     suspending = true;
     const done = (): void => {
@@ -823,6 +852,184 @@ const SOUNDS: Record<
   fireworks: { trim: 0.7, build: brass },
 };
 
+// --- The done sounds -------------------------------------------------------
+
+export const DONE_SOUNDS = [
+  "bell",
+  "pluck",
+  "bubble",
+  "marimba",
+  "sparkle",
+] as const;
+
+export type DoneSound = (typeof DONE_SOUNDS)[number];
+
+/**
+ * One note of a done sound: `at` and `dur` in milliseconds, `dur` being
+ * how long it rings. Each partial is a sine (or the note's wave) at `ratio`
+ * times the pitch, `gain` times the peak, ringing `ring` times as long.
+ * `scoop` starts the pitch that much lower and slides up in 40 ms.
+ */
+export interface DoneNote {
+  at: number;
+  note: NoteName;
+  dur: number;
+  peak: number;
+  wave?: "sine" | "triangle";
+  partials?: readonly { ratio: number; gain: number; ring: number }[];
+  scoop?: number;
+}
+
+/**
+ * Five short, soft sounds, each well under a second, so one can follow
+ * every click. Original and plain: a bell, a rising fifth, a bubble, a
+ * wooden note and a quick arpeggio.
+ */
+export const DONE_NOTES: Record<DoneSound, readonly DoneNote[]> = {
+  // A small bell on E6, its overtones dying first.
+  bell: [
+    {
+      at: 0,
+      note: "E6",
+      dur: 520,
+      peak: 0.16,
+      partials: [
+        { ratio: 1, gain: 1, ring: 1 },
+        { ratio: 2.76, gain: 0.25, ring: 0.4 },
+        { ratio: 5.4, gain: 0.08, ring: 0.2 },
+      ],
+    },
+  ],
+  // Two plucked notes a fifth apart, G5 up to D6.
+  pluck: [
+    { at: 0, note: "G5", dur: 260, peak: 0.2, wave: "triangle" },
+    { at: 75, note: "D6", dur: 420, peak: 0.2, wave: "triangle" },
+  ],
+  // A sine that scoops up a long way: a soft "bloop".
+  bubble: [
+    { at: 0, note: "A5", dur: 200, peak: 0.2, scoop: 0.45 },
+    { at: 60, note: "E6", dur: 140, peak: 0.07 },
+  ],
+  // A wooden bar on D6: the fundamental and the bright fourth partial
+  // that a marimba's tuning brings out, gone almost at once.
+  marimba: [
+    {
+      at: 0,
+      note: "D6",
+      dur: 300,
+      peak: 0.2,
+      partials: [
+        { ratio: 1, gain: 1, ring: 1 },
+        { ratio: 3.93, gain: 0.3, ring: 0.18 },
+      ],
+    },
+  ],
+  // B5, E6, G#6 in quick steps, the last one left to ring.
+  sparkle: [
+    { at: 0, note: "B5", dur: 220, peak: 0.13 },
+    { at: 55, note: "E6", dur: 220, peak: 0.13 },
+    { at: 110, note: "G#6", dur: 420, peak: 0.16 },
+  ],
+};
+
+/**
+ * The done sounds' level, with no volume setting of their own: they peak
+ * between about -24 and -20 dBFS (measured in Chromium), under the
+ * celebrations on "medium", since one may follow every click.
+ */
+export const DONE_GAIN = 0.2;
+
+const ONE_PARTIAL: NonNullable<DoneNote["partials"]> = [
+  { ratio: 1, gain: 1, ring: 1 },
+];
+
+function doneBuilder(notes: readonly DoneNote[]): (bus: Bus) => number {
+  return (bus) => {
+    let end = 0;
+    for (const n of notes) {
+      for (const p of n.partials ?? ONE_PARTIAL) {
+        const hz = pitch(n.note) * p.ratio;
+        end = Math.max(
+          end,
+          tone(bus, {
+            wave: n.wave ?? "sine",
+            hz,
+            at: n.at / 1000,
+            dur: (n.dur / 1000) * p.ring,
+            peak: n.peak * p.gain,
+            shape: "struck",
+            attack: 0.003,
+            slide: n.scoop ? { from: hz * n.scoop, time: 0.04 } : undefined,
+          }),
+        );
+      }
+    }
+    return end;
+  };
+}
+
+/** Start a done sound now, on top of whatever is sounding. */
+function startTick(r: Rig, name: DoneSound): void {
+  const { ctx, master } = r;
+  const now = ctx.currentTime;
+  const trim = ctx.createGain();
+  trim.gain.value = DONE_GAIN;
+  trim.connect(master);
+  const sound: Sounding = {
+    t0: now + LEAD_S,
+    end: now + LEAD_S,
+    trim,
+    nodes: [trim],
+    sources: new Set(),
+  };
+  try {
+    const length = doneBuilder(DONE_NOTES[name])({
+      rig: r,
+      t0: sound.t0,
+      out: trim,
+      sound,
+    });
+    sound.end = sound.t0 + length;
+  } catch {
+    silence(sound);
+    suspendAt(r, now + STOP_SUSPEND_S);
+    return;
+  }
+  ticks.add(sound);
+  suspendAt(r, sound.end + TAIL_S);
+}
+
+/**
+ * Play one done sound, layered: it cuts nothing, and a celebration that
+ * starts after it does not cut it either. Silent where there is no Web
+ * Audio or the context will not run.
+ */
+export function playDoneSound(name: DoneSound): void {
+  try {
+    if (!DONE_NOTES[name]) return;
+    const r = ensureRig();
+    if (!r) return;
+    const mine = ++tickRequest;
+    cancelSuspend();
+    if (r.ctx.state === "running" && !suspending) {
+      startTick(r, name);
+      return;
+    }
+    const asked = performance.now();
+    const resumed = (): void => {
+      // A newer done sound waiting for the same resume() plays instead.
+      if (r !== rig || mine !== tickRequest) return;
+      const late = performance.now() - asked > RESUME_WAIT_MS;
+      if (r.ctx.state === "running" && !late) quietly(() => startTick(r, name));
+      else if (suspendTimer === undefined)
+        quietly(() => suspendAt(r, r.ctx.currentTime));
+    };
+    r.ctx.resume().then(resumed, () => {});
+  } catch {
+    // Silent: the task is done all the same.
+  }
+}
+
 // --- Playing ---------------------------------------------------------------
 
 function start(
@@ -843,6 +1050,7 @@ function start(
   trim.connect(master);
   const sound: Sounding = {
     t0: now + LEAD_S,
+    end: now + LEAD_S,
     trim,
     nodes: [trim],
     sources: new Set(),
@@ -855,8 +1063,9 @@ function start(
     suspendAt(r, now + STOP_SUSPEND_S);
     return;
   }
+  sound.end = sound.t0 + length;
   current = sound;
-  suspendAt(r, sound.t0 + length + TAIL_S);
+  suspendAt(r, sound.end + TAIL_S);
 }
 
 /**
@@ -920,11 +1129,13 @@ export function stopCelebrationSound(): void {
 export function resetCelebrationSound(): void {
   try {
     request++;
+    tickRequest++;
     for (const id of timers) clearTimeout(id);
     timers.clear();
     suspendTimer = undefined;
     suspending = false;
     current = null;
+    ticks.clear();
     const r = rig;
     rig = null;
     if (r && r.ctx.state !== "closed") r.ctx.close().catch(() => {});

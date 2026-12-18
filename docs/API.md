@@ -422,7 +422,7 @@ was set does not fire; other edits (notes, title) don't affect it. Quiet weekend
 
 | Method | Path                | Body                          | Returns          | Notes                                                                                                                                                                                                                                                                                                                                                                       |
 | ------ | ------------------- | ----------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/settings`     |                               | `Settings`       | `appearance`, `taskRows: compact \| twoLine`, `notifications {due, reminder, digest, digestTime, quietWeekends, jiraDone, somedayReview, focusEnd}`, `focus {defaultMinutes: 25 \| 50}`, `openAtLogin`, `mcp {enabled, allowWrites}`, `doneTasks {mode: countdown \| untilTomorrow, seconds: 1-60, highlight: subtle \| medium \| strong}`, `celebrations {enabled, sound, volume}`, `jira {enabled, site, email, refreshMinutes: 15 \| 30 \| 60}` |
+| GET    | `/api/settings`     |                               | `Settings`       | `appearance`, `taskRows: compact \| twoLine`, `notifications {due, reminder, digest, digestTime, quietWeekends, jiraDone, somedayReview, focusEnd}`, `focus {defaultMinutes: 25 \| 50}`, `openAtLogin`, `mcp {enabled, allowWrites}`, `doneTasks {mode: countdown \| untilTomorrow, seconds: 1-60, highlight: subtle \| medium \| strong, sound}`, `celebrations {enabled, sound, volume}`, `jira {enabled, site, email, refreshMinutes: 15 \| 30 \| 60}` |
 | PATCH  | `/api/settings`     | `SettingsPatch`               | `Settings`       | partial, nested objects merged; unknown keys refused                                                                                                                                                                                                                                                                                                                        |
 | GET    | `/api/mcp`          |                               | `McpInfo`        | `enabled`, `allowWrites`, `url`, `token`, `setup.{claudeCode, codex, json}` ready to copy, and `prompts`: the MCP prompts (`name`, `title`, `description`, `arguments: {name, required}[]`) |
 | POST   | `/api/mcp/token`    |                               | `McpInfo`        | New token: clients with the old one are locked out                                                                                                                                                                                                                                                                                                                          |
@@ -447,7 +447,8 @@ gets when none is given.
 `celebrations` is only stored here too; the web app plays them. `volume` is
 `low`, `medium` or `high`; the defaults are `enabled` true, `sound` false,
 `volume` `medium`. A database or backup from before the group reads the
-defaults.
+defaults. `doneTasks.sound` (default true) is only stored here as well: the
+web app plays a short sound when a task is marked done in that window.
 
 ## Import and backup
 

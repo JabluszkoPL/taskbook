@@ -43,11 +43,16 @@ const banners = () => document.querySelectorAll(".celebration-banner");
  * A host whose count of tasks done today starts at `from`; `set` moves it,
  * as a route handler or the test does. LATER shows once it has moved.
  */
-function counting(from: number, celebrations: Partial<CelebrationSettings>) {
+function counting(
+  from: number,
+  celebrations: Partial<CelebrationSettings>,
+  doneSound = true,
+) {
   let count = from;
   const settings = {
     ...structuredClone(DEFAULT_SETTINGS),
     celebrations: { ...DEFAULT_SETTINGS.celebrations, ...celebrations },
+    doneTasks: { ...DEFAULT_SETTINGS.doneTasks, sound: doneSound },
   };
   const routes: Record<string, Handler> = {
     "GET /api/bootstrap": () =>
@@ -540,8 +545,11 @@ describe("celebration: the scene's own clock", () => {
 describe("celebration: sound", () => {
   const FIFTH = task({ id: "t5", title: "Send the invoice", dueDate: TODAY });
 
-  function fourDone(celebrations: Partial<CelebrationSettings>) {
-    const host = counting(4, celebrations);
+  function fourDone(
+    celebrations: Partial<CelebrationSettings>,
+    doneSound = true,
+  ) {
+    const host = counting(4, celebrations, doneSound);
     return renderApp("/", {
       ...host.routes,
       "GET /api/agenda": agenda([FIFTH]),
@@ -559,7 +567,8 @@ describe("celebration: sound", () => {
 
   it("asks for no audio while Sound is off", async () => {
     const heard = stubAudio();
-    const { user } = fourDone({ sound: false });
+    // The done sound has a setting of its own (lib/doneSound.app.test.tsx).
+    const { user } = fourDone({ sound: false }, false);
     await tick(user);
     await screen.findByText("5 tasks done today");
     expect(heard).toEqual({ contexts: 0, started: 0 });

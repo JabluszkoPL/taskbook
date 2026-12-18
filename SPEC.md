@@ -516,6 +516,16 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   30 s) keeps working until changed. Hovering does not pause it; reopening the task
   keeps the row as an open task. "Keep until tomorrow" keeps such rows until
   the day changes (midnight).
+- **Done sound**: marking a task done in this window plays one short sound
+  (under a second, synthesized in the page, no audio files), picked at
+  random from five (a bell, a pluck, a bubble, a marimba note, a sparkle)
+  and never the same one twice in a row. It plays for the row's checkbox,
+  the task panel, row menus, keyboard shortcuts, bulk actions and Mini
+  Today; once per click, however many tasks it completes. Reopening plays
+  nothing, nor does a completion made in another window or by the AI
+  assistant over MCP. On by default; Settings -> General -> Done tasks:
+  "Sound" turns it off (and "Play" tries one). It plays over a celebration
+  without cutting it.
 - **Search / command palette** (`Cmd+K`): jump to task, project, person,
   view; run actions ("Apply checklist to task" while a task is open opens
   its checklist picker).

@@ -124,6 +124,8 @@ export function applySettingsPatch(
                 "doneTasks.highlight must be subtle, medium or strong.",
               );
             next.doneTasks.highlight = v as DoneHighlight;
+          } else if (k === "sound") {
+            next.doneTasks.sound = bool(v, "doneTasks.sound");
           } else {
             throw badRequest(`doneTasks.${k} is not a setting.`);
           }

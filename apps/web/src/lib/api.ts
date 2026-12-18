@@ -8,7 +8,8 @@
  * event does the same for writes made elsewhere (MCP, another window).
  *
  * A request that marks tasks done tells lib/celebrate.ts before it leaves,
- * so the count it changes can be told apart from someone else's.
+ * so the count it changes can be told apart from someone else's, and plays
+ * the done sound (lib/doneSound.ts) there and then.
  */
 import type {
   AchievementList,
@@ -90,6 +91,7 @@ import {
   type Template,
 } from "@taskbook/core";
 import { celebrate } from "./celebrate";
+import { doneSound } from "./doneSound";
 import { invalidate } from "./live";
 import { markClosedHere } from "./unblocked";
 
@@ -220,10 +222,12 @@ const enc = encodeURIComponent;
  * Send a request that marks tasks done. The mark goes up before `send`
  * calls fetch: the host's SSE `change`, and the bootstrap refetch it
  * starts, can arrive while the answer is still on its way. A request that
- * fails takes its mark back.
+ * fails takes its mark back. The done sound plays now, with the click, not
+ * when the answer lands.
  */
 function completing<T>(send: () => Promise<T>): Promise<T> {
   const undo = celebrate.markLocalCompletion();
+  doneSound.completed();
   return send().catch((err: unknown) => {
     undo();
     throw err;

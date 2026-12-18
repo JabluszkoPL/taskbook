@@ -311,6 +311,7 @@ describe("a done row on Today", () => {
         seconds: 20,
         hideSeconds: 1,
         highlight: "strong",
+        sound: true,
       },
     });
     await user.click(

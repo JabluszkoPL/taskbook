@@ -1603,23 +1603,26 @@ describe("settings and notifications", () => {
     ).toThrow(/token/);
   });
 
-  it("counts done tasks down 5 s, hides them over 2 s, subtly, unless told otherwise", () => {
+  it("counts done tasks down 5 s, hides them over 2 s, subtly, with a sound, unless told otherwise", () => {
     expect(store.settings().doneTasks).toEqual({
       mode: "countdown",
       seconds: 5,
       hideSeconds: 2,
       highlight: "subtle",
+      sound: true,
     });
     store.updateSettings({ doneTasks: { seconds: 12 } });
     store.updateSettings({ doneTasks: { seconds: 0.5, hideSeconds: 0 } });
     store.updateSettings({
       doneTasks: { mode: "untilTomorrow", highlight: "strong", seconds: 12 },
     });
+    store.updateSettings({ doneTasks: { sound: false } });
     expect(store.settings().doneTasks).toEqual({
       mode: "untilTomorrow",
       seconds: 12,
       hideSeconds: 0,
       highlight: "strong",
+      sound: false,
     });
     expect(() =>
       store.updateSettings({ doneTasks: { mode: "forever" } } as never),
@@ -1635,6 +1638,9 @@ describe("settings and notifications", () => {
     expect(() =>
       store.updateSettings({ doneTasks: { highlight: "loud" } } as never),
     ).toThrow(/doneTasks.highlight must be subtle, medium or strong/);
+    expect(() =>
+      store.updateSettings({ doneTasks: { sound: "on" } } as never),
+    ).toThrow(/doneTasks.sound must be true or false/);
     expect(() =>
       store.updateSettings({ doneTasks: { colour: "red" } } as never),
     ).toThrow(/doneTasks.colour is not a setting/);
