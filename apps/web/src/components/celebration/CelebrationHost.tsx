@@ -56,10 +56,10 @@ export function CelebrationHost() {
   const celebration = useCelebration();
 
   const { day, count } = doneToday;
-  const { enabled, sound, volume } = settings.celebrations;
+  const { enabled, every, sound, volume } = settings.celebrations;
   useEffect(() => {
-    celebrate.observe({ day, count }, { enabled, sound, volume });
-  }, [day, count, enabled, sound, volume]);
+    celebrate.observe({ day, count }, { enabled, every, sound, volume });
+  }, [day, count, enabled, every, sound, volume]);
 
   // Sound turned off while one plays: cut it now. The store gives the
   // previews still waiting the new setting; this one is already running.

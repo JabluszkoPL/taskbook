@@ -24,6 +24,7 @@ function boot(celebrations: Partial<CelebrationSettings> = {}): Bootstrap {
       ...structuredClone(DEFAULT_SETTINGS),
       celebrations: {
         enabled: true,
+        every: 5,
         sound: false,
         volume: "medium",
         ...celebrations,
@@ -78,7 +79,7 @@ describe("settings: celebrations", () => {
     await user.click(within(nav).getByRole("link", { name: "Celebrations" }));
     const group = await screen.findByRole("region", { name: "Celebrations" });
     expect(
-      within(group).getByRole("checkbox", { name: "Celebrate every 5th task" }),
+      within(group).getByRole("checkbox", { name: "Celebrate milestones" }),
     ).toBeChecked();
     expect(
       within(group).getByRole("checkbox", { name: "Sound" }),
@@ -91,7 +92,7 @@ describe("settings: celebrations", () => {
   it("turns celebrations off and says so to the host", async () => {
     const { user, server } = open();
     const sw = await screen.findByRole("checkbox", {
-      name: "Celebrate every 5th task",
+      name: "Celebrate milestones",
     });
     await user.click(sw);
     await waitFor(() =>
@@ -101,6 +102,51 @@ describe("settings: celebrations", () => {
       celebrations: { enabled: false },
     });
     await waitFor(() => expect(sw).not.toBeChecked());
+  });
+
+  it("sets how many tasks earn a celebration with the arrows and keys", async () => {
+    const { user, server } = open({ every: 3 });
+    const value = await screen.findByRole("spinbutton", {
+      name: "Tasks per celebration",
+    });
+    expect(value).toHaveAttribute("aria-valuenow", "3");
+    expect(value).toHaveTextContent("3 tasks");
+
+    await user.click(
+      screen.getByRole("button", { name: "Increase tasks per celebration" }),
+    );
+    await waitFor(() =>
+      expect(server.called("PATCH /api/settings")).toHaveLength(1),
+    );
+    expect(server.called("PATCH /api/settings")[0]!.body).toEqual({
+      celebrations: { every: 4 },
+    });
+    await waitFor(() => expect(value).toHaveAttribute("aria-valuenow", "4"));
+
+    value.focus();
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    await waitFor(() =>
+      expect(server.called("PATCH /api/settings")).toHaveLength(3),
+    );
+    expect(server.called("PATCH /api/settings")[2]!.body).toEqual({
+      celebrations: { every: 2 },
+    });
+    await user.keyboard("{Home}");
+    await waitFor(() => expect(value).toHaveTextContent("1 task"));
+    expect(
+      screen.getByRole("button", { name: "Decrease tasks per celebration" }),
+    ).toBeDisabled();
+  });
+
+  it("locks the stepper while celebrations are off", async () => {
+    open({ enabled: false });
+    const value = await screen.findByRole("spinbutton", {
+      name: "Tasks per celebration",
+    });
+    expect(value).toHaveAttribute("aria-disabled", "true");
+    expect(
+      screen.getByRole("button", { name: "Increase tasks per celebration" }),
+    ).toBeDisabled();
   });
 
   it("turns sound on, which unlocks the volume", async () => {

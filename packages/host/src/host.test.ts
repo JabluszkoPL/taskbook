@@ -599,6 +599,7 @@ describe("REST API", () => {
     expect(c.status).toBe(200);
     expect(c.data.celebrations).toEqual({
       enabled: true,
+      every: 3,
       sound: true,
       volume: "low",
     });

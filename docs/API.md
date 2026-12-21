@@ -71,7 +71,8 @@ within a day it only grows: reopening, cancelling or deleting a task does not
 lower it and completing it again does not add. Tasks created already done
 (an import included) and MCP completions do not count. A backup restore
 replaces history, so afterwards the count is what the backup's history gives
-for today: it can go up or down. The web app celebrates every 5th one.
+for today: it can go up or down. The web app celebrates every Nth one
+(`celebrations.every`, 3 by default).
 
 ## Projects and stages
 
@@ -422,7 +423,7 @@ was set does not fire; other edits (notes, title) don't affect it. Quiet weekend
 
 | Method | Path                | Body                          | Returns          | Notes                                                                                                                                                                                                                                                                                                                                                                       |
 | ------ | ------------------- | ----------------------------- | ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GET    | `/api/settings`     |                               | `Settings`       | `appearance`, `taskRows: compact \| twoLine`, `notifications {due, reminder, digest, digestTime, quietWeekends, jiraDone, somedayReview, focusEnd}`, `focus {defaultMinutes: 25 \| 50}`, `openAtLogin`, `mcp {enabled, allowWrites}`, `doneTasks {mode: countdown \| untilTomorrow, seconds: 1-60, highlight: subtle \| medium \| strong, sound}`, `celebrations {enabled, sound, volume}`, `jira {enabled, site, email, refreshMinutes: 15 \| 30 \| 60}` |
+| GET    | `/api/settings`     |                               | `Settings`       | `appearance`, `taskRows: compact \| twoLine`, `notifications {due, reminder, digest, digestTime, quietWeekends, jiraDone, somedayReview, focusEnd}`, `focus {defaultMinutes: 25 \| 50}`, `openAtLogin`, `mcp {enabled, allowWrites}`, `doneTasks {mode: countdown \| untilTomorrow, seconds: 1-60, highlight: subtle \| medium \| strong, sound}`, `celebrations {enabled, every: 1-20, sound, volume}`, `jira {enabled, site, email, refreshMinutes: 15 \| 30 \| 60}` |
 | PATCH  | `/api/settings`     | `SettingsPatch`               | `Settings`       | partial, nested objects merged; unknown keys refused                                                                                                                                                                                                                                                                                                                        |
 | GET    | `/api/mcp`          |                               | `McpInfo`        | `enabled`, `allowWrites`, `url`, `token`, `setup.{claudeCode, codex, json}` ready to copy, and `prompts`: the MCP prompts (`name`, `title`, `description`, `arguments: {name, required}[]`) |
 | POST   | `/api/mcp/token`    |                               | `McpInfo`        | New token: clients with the old one are locked out                                                                                                                                                                                                                                                                                                                          |
@@ -445,8 +446,9 @@ gets when none is given.
 
 `openAtLogin` is only stored here; the desktop app applies it.
 `celebrations` is only stored here too; the web app plays them. `volume` is
-`low`, `medium` or `high`; the defaults are `enabled` true, `sound` false,
-`volume` `medium`. A database or backup from before the group reads the
+`low`, `medium` or `high`; `every` is how many tasks done in a day earn
+one, a whole number from 1 to 20. The defaults are `enabled` true, `every`
+3, `sound` false, `volume` `medium`. A database or backup from before the group reads the
 defaults. `doneTasks.sound` (default true) is only stored here as well: the
 web app plays a short sound when a task is marked done in that window.
 

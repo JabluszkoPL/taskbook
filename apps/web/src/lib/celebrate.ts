@@ -1,10 +1,11 @@
 /**
  * When to celebrate. The host counts the tasks the user (or their AI
- * assistant, over MCP) finished today (bootstrap `doneToday`); every 5th one
- * earns a full-window celebration in the window that made the completion
- * (every open window, for the MCP), and nowhere else.
+ * assistant, over MCP) finished today (bootstrap `doneToday`); every Nth one
+ * (settings `celebrations.every`, 3 by default) earns a full-window
+ * celebration in the window that made the completion (every open window, for
+ * the MCP), and nowhere else.
  *
- * Two things must meet: the count crosses a multiple of 5 between two
+ * Two things must meet: the count crosses a multiple of N between two
  * bootstrap answers, and a completion was seen in the last seconds (the
  * mark): one this window sent (set by lib/api.ts before its request
  * leaves), or one an AI assistant made over MCP (set when the host's
@@ -26,7 +27,8 @@ import type {
   IsoDate,
 } from "@taskbook/core";
 
-export const MILESTONE_STEP = 5;
+/** The step of the previews' counts (5, 10, 15, 20: each its own cheer). */
+export const PREVIEW_STEP = 5;
 
 /** How long a local completion may wait for the count that proves it. */
 export const MARK_MS = 10_000;
@@ -65,20 +67,27 @@ export interface Celebration {
   volume: CelebrationVolume;
 }
 
+/** A usable step from the setting: a whole number, at least 1. */
+function stepOf(every: number): number {
+  return Number.isFinite(every) ? Math.max(1, Math.floor(every)) : 1;
+}
+
 /**
- * The highest multiple of 5 the count passed between two answers, or null:
- * on the first answer, without a crossing and when the count went down. A
- * new day starts from 0, whatever the day before reached. Pure, for tests.
+ * The highest multiple of `every` the count passed between two answers, or
+ * null: on the first answer, without a crossing and when the count went
+ * down. A new day starts from 0, whatever the day before reached. Pure, for
+ * tests.
  */
 export function milestoneCrossed(
   prev: DoneToday | null,
   next: DoneToday,
+  every: number,
 ): number | null {
   if (!prev) return null;
-  const before =
-    prev.day === next.day ? Math.floor(prev.count / MILESTONE_STEP) : 0;
-  const after = Math.floor(next.count / MILESTONE_STEP);
-  return after > before ? after * MILESTONE_STEP : null;
+  const step = stepOf(every);
+  const before = prev.day === next.day ? Math.floor(prev.count / step) : 0;
+  const after = Math.floor(next.count / step);
+  return after > before ? after * step : null;
 }
 
 /**
@@ -88,9 +97,10 @@ export function milestoneCrossed(
 export function variantFor(
   day: IsoDate,
   milestone: number,
+  every: number,
 ): CelebrationVariant {
   const dayOfMonth = Number(day.slice(8, 10)) || 0;
-  const step = Math.max(0, Math.floor(milestone / MILESTONE_STEP));
+  const step = Math.max(0, Math.floor(milestone / stepOf(every)));
   const n = CELEBRATION_VARIANTS.length;
   return CELEBRATION_VARIANTS[(dayOfMonth + step) % n]!;
 }
@@ -192,7 +202,7 @@ export const celebrate = {
     if (before && before.day === next.day && before.count === next.count)
       return;
     prev = { day: next.day, count: next.count };
-    const milestone = milestoneCrossed(before, next);
+    const milestone = milestoneCrossed(before, next, settings.every);
     if (milestone === null) return;
     if (!freshMark()) return;
     if (!settings.enabled || !visible()) return;
@@ -200,7 +210,7 @@ export const celebrate = {
     marks = [];
     queue = [];
     start({
-      variant: variantFor(next.day, milestone),
+      variant: variantFor(next.day, milestone, settings.every),
       count: next.count,
       preview: false,
       sound: settings.sound,
@@ -215,7 +225,7 @@ export const celebrate = {
   preview(
     variant: CelebrationVariant,
     settings: CelebrationSettings,
-    count: number = MILESTONE_STEP,
+    count: number = PREVIEW_STEP,
   ): void {
     hear(settings);
     queue = [];
@@ -238,7 +248,7 @@ export const celebrate = {
     hear(settings);
     const [first, ...rest] = CELEBRATION_VARIANTS.map((variant, i): Queued => ({
       variant,
-      count: (i + 1) * MILESTONE_STEP,
+      count: (i + 1) * PREVIEW_STEP,
     }));
     queue = rest;
     start({ ...first!, preview: true, ...latest });

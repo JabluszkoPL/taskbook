@@ -102,6 +102,61 @@
   cursor: not-allowed;
 }
 
+/* --- Stepper: a number with up / down arrows (Stepper.tsx) --- */
+.stepper {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  overflow: hidden;
+}
+.stepper-value {
+  min-width: 72px;
+  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+  white-space: nowrap;
+  cursor: default;
+}
+.stepper-value:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+.stepper-arrows {
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border);
+}
+.stepper-arrow {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+}
+.stepper-arrow + .stepper-arrow {
+  border-top: 1px solid var(--border);
+}
+.stepper-arrow:hover:not(:disabled) {
+  background: var(--hover-soft);
+  color: var(--text);
+}
+.stepper-arrow:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.stepper.disabled .stepper-value {
+  color: var(--faint);
+}
+
 /* --- EmptyState --- */
 .empty-state {
   border: 1px dashed var(--border-strong);

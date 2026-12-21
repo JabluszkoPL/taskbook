@@ -6,6 +6,8 @@
  */
 import type { SettingsPatch } from "@taskbook/contracts";
 import {
+  CELEBRATION_EVERY_MAX,
+  CELEBRATION_EVERY_MIN,
   CELEBRATION_VOLUMES,
   DEFAULT_SETTINGS,
   FOCUS_LENGTHS,
@@ -179,6 +181,16 @@ export function applySettingsPatch(
                 "celebrations.volume must be low, medium or high.",
               );
             next.celebrations.volume = v as CelebrationVolume;
+          } else if (k === "every") {
+            if (
+              !Number.isInteger(v) ||
+              (v as number) < CELEBRATION_EVERY_MIN ||
+              (v as number) > CELEBRATION_EVERY_MAX
+            )
+              throw badRequest(
+                `celebrations.every must be a whole number from ${CELEBRATION_EVERY_MIN} to ${CELEBRATION_EVERY_MAX}.`,
+              );
+            next.celebrations.every = v as number;
           } else if (k === "enabled" || k === "sound") {
             next.celebrations[k] = bool(v, `celebrations.${k}`);
           } else {

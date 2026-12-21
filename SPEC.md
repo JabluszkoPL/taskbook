@@ -636,8 +636,9 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   this device. A narrow window (<= 760 px) is always icons only.
 - **Celebrations**: marking a task done pops its check with a ring and
   sparkles, and the row stays in place, checked, for 30 s (hovering holds it)
-  before it fades out. Every 5th task the user marks done in a Europe/Warsaw
-  day (5, 10, 15, ...) gets a full-window celebration: particles from the
+  before it fades out. Every Nth task the user marks done in a Europe/Warsaw
+  day (N set in Settings with up / down arrows, 1-20, default 3: so 3, 6,
+  9, ...) gets a full-window celebration: particles from the
   window edges, a signature animation and a banner with the day's count. The
   host counts from history, each task once: subtasks count, reopening or
   deleting a task does not lower the count and completing it again does not
@@ -646,7 +647,7 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   its row stays checked with the countdown, the check sparkles, and a toast
   says "Done by your AI assistant". A backup restore replaces history, so the day's
   count becomes the backup's. A repeating task and its next occurrence are two
-  tasks. A bulk that crosses one or more multiples of 5 celebrates once. A new
+  tasks. A bulk that crosses one or more multiples of N celebrates once. A new
   day starts the count from zero, so its first completions can earn one too.
   Only the window that made the completion celebrates (every open window,
   for an MCP completion), and only while it is visible. Four variants rotate by day and milestone: Confetti cannons, Stage
@@ -723,7 +724,8 @@ December`, `the 5th`; Polish `dziś`, `dzisiaj`, `jutro`, `do jutra`,
   New token, the ready-made prompts with their commands, copy buttons for Claude Code `claude mcp add --transport http
 --scope local taskbook http://127.0.0.1:5291/mcp --header "Authorization:
 Bearer <token>"`, Codex, and JSON config), celebrations (on/off default
-  ON, sound default OFF, volume low / medium / high, a preview button per
+  ON, tasks per celebration 1-20 with up / down arrows default 3, sound
+  default OFF, volume low / medium / high, a preview button per
   variant and Play all; a preview plays even when celebrations are off, stops
   when you leave the section, and an earned celebration replaces it), Jira
   (below), backup, import, about/version.

@@ -10,7 +10,12 @@ import type {
   DoneTasksSettings,
   NotificationSettings,
 } from "@taskbook/core";
-import { DONE_HIDE_SECONDS, DONE_SECONDS_CHOICES } from "@taskbook/core";
+import {
+  CELEBRATION_EVERY_MAX,
+  CELEBRATION_EVERY_MIN,
+  DONE_HIDE_SECONDS,
+  DONE_SECONDS_CHOICES,
+} from "@taskbook/core";
 import { api } from "../lib/api";
 import { useAppData } from "../lib/appData";
 import {
@@ -39,6 +44,7 @@ import { DraftInput } from "../components/ui/DraftField";
 import { Icon, type IconName } from "../components/ui/Icon";
 import { Page, PageHeader } from "../components/ui/Page";
 import { Segmented } from "../components/ui/Segmented";
+import { Stepper } from "../components/ui/Stepper";
 
 type SectionId =
   | "general"
@@ -532,6 +538,12 @@ function NotificationsSection() {
   );
 }
 
+const tasksWord = (n: number) => `${n} ${n === 1 ? "task" : "tasks"}`;
+
+/** "3, 6, 9, ..." for the stepper's hint. */
+const milestonesText = (n: number) =>
+  `${[1, 2, 3].map((i) => i * n).join(", ")}, ...`;
+
 const VOLUME_OPTIONS: { value: CelebrationVolume; label: string }[] = [
   { value: "low", label: "Quiet" },
   { value: "medium", label: "Normal" },
@@ -539,8 +551,8 @@ const VOLUME_OPTIONS: { value: CelebrationVolume; label: string }[] = [
 ];
 
 /**
- * The full-window celebration on every 5th task of the day
- * (lib/celebrate.ts). Previews play here whether it is on or off, and only
+ * The full-window celebration on every Nth task of the day
+ * (lib/celebrate.ts), N set here with a stepper. Previews play here whether it is on or off, and only
  * here: leaving the section ends them.
  *
  * Stop sits in the group's heading, clear of the banner a preview puts over
@@ -556,6 +568,9 @@ function CelebrationsSection() {
   const previewing = useCelebration()?.preview === true;
   const patch = (p: Partial<CelebrationSettings>) =>
     void act.run(api.patchSettings({ celebrations: p }));
+  // The stepper moves at once; the host's answer catches up.
+  const [every, setEvery] = useState(c.every);
+  useEffect(() => setEvery(c.every), [c.every]);
 
   // The previews go with their controls. An earned celebration stays. Under
   // StrictMode the extra cleanup at mount finds no preview to end.
@@ -586,12 +601,12 @@ function CelebrationsSection() {
       }
     >
       <SettingsRow
-        label="Celebrate every 5th task"
+        label="Celebrate milestones"
         htmlFor={`${id}-enabled`}
         hint={
           <p className="settings-hint">
-            A full-window celebration each time you finish 5 more tasks in a
-            day.
+            A full-window celebration every{" "}
+            {every === 1 ? "task" : tasksWord(every)} you finish in a day.
           </p>
         }
       >
@@ -601,6 +616,29 @@ function CelebrationsSection() {
           className="settings-switch"
           checked={c.enabled}
           onChange={(e) => patch({ enabled: e.target.checked })}
+        />
+      </SettingsRow>
+      <SettingsRow
+        label="Tasks per celebration"
+        hint={
+          <p className="settings-hint">
+            {c.enabled
+              ? `Celebrates at ${milestonesText(every)} tasks done in a day. 3 by default.`
+              : "Turn Celebrate milestones on to set it."}
+          </p>
+        }
+      >
+        <Stepper
+          label="Tasks per celebration"
+          value={every}
+          min={CELEBRATION_EVERY_MIN}
+          max={CELEBRATION_EVERY_MAX}
+          format={tasksWord}
+          disabled={!c.enabled}
+          onChange={(n) => {
+            setEvery(n);
+            patch({ every: n });
+          }}
         />
       </SettingsRow>
       <SettingsRow

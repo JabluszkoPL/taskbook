@@ -19,5 +19,6 @@ export { Modal } from "./Modal";
 export { ViewTabs, type ViewDef } from "./ViewTabs";
 export { Menu, type MenuItem } from "./Menu";
 export { Switch } from "./Switch";
+export { Stepper } from "./Stepper";
 export { ToastProvider, ToastHost, useToast } from "./Toast";
 export { ConfirmProvider, useConfirm } from "./ConfirmDialog";

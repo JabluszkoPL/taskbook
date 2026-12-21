@@ -33,7 +33,12 @@ const FIFTH = task({ id: "t5", title: "Send the invoice", dueDate: TODAY });
 /** A project only the second bootstrap has: proof that it arrived. */
 const LATER = project({ id: "later", name: "Arrived later" });
 
-const ON: CelebrationSettings = { enabled: true, sound: false, volume: "low" };
+const ON: CelebrationSettings = {
+  enabled: true,
+  every: 5,
+  sound: false,
+  volume: "low",
+};
 
 /**
  * Today with one open task and four already done; the host's count turns
@@ -43,7 +48,12 @@ function fourDone(celebrations: Partial<CelebrationSettings> = {}) {
   let count = 4;
   const settings = {
     ...structuredClone(DEFAULT_SETTINGS),
-    celebrations: { ...DEFAULT_SETTINGS.celebrations, ...celebrations },
+    // These tests walk the day from 4 to the 5th: every 5, not the default.
+    celebrations: {
+      ...DEFAULT_SETTINGS.celebrations,
+      every: 5,
+      ...celebrations,
+    },
   };
   const app = renderApp("/", {
     "GET /api/bootstrap": () =>
@@ -276,7 +286,7 @@ describe("celebration host", () => {
   it("cuts the playing sound when Sound is turned off, and only then", async () => {
     let settings: Settings = {
       ...structuredClone(DEFAULT_SETTINGS),
-      celebrations: { enabled: true, sound: true, volume: "high" },
+      celebrations: { enabled: true, every: 5, sound: true, volume: "high" },
     };
     const { user } = renderApp("/settings/celebrations", {
       "GET /api/bootstrap": () => bootstrap({ settings }),
@@ -297,7 +307,7 @@ describe("celebration host", () => {
 
     // Another setting changes: the sound plays on.
     const enabled = screen.getByRole("checkbox", {
-      name: "Celebrate every 5th task",
+      name: "Celebrate milestones",
     });
     await user.click(enabled);
     await waitFor(() => expect(enabled).not.toBeChecked());

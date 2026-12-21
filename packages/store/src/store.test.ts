@@ -2408,9 +2408,9 @@ describe("done today", () => {
 });
 
 describe("celebration settings", () => {
-  const DEFAULTS = { enabled: true, sound: false, volume: "medium" };
+  const DEFAULTS = { enabled: true, every: 3, sound: false, volume: "medium" };
 
-  it("defaults to on, silent, medium, also for an older database", () => {
+  it("defaults to on, every 3, silent, medium, also for an older database", () => {
     expect(store.settings().celebrations).toEqual(DEFAULTS);
 
     // A database written before the group existed has no such row.
@@ -2445,16 +2445,20 @@ describe("celebration settings", () => {
     ).toEqual({ ...DEFAULTS, sound: true });
     expect(
       store.updateSettings({ celebrations: { volume: "high" } }).celebrations,
-    ).toEqual({ enabled: true, sound: true, volume: "high" });
+    ).toEqual({ ...DEFAULTS, sound: true, volume: "high" });
     expect(
       store.updateSettings({ celebrations: { enabled: false } }).celebrations,
-    ).toEqual({ enabled: false, sound: true, volume: "high" });
+    ).toEqual({ ...DEFAULTS, enabled: false, sound: true, volume: "high" });
+    expect(
+      store.updateSettings({ celebrations: { every: 5 } }).celebrations.every,
+    ).toBe(5);
     expect(
       store.updateSettings({ celebrations: { volume: "low" } }).celebrations
         .volume,
     ).toBe("low");
     expect(store.settings().celebrations).toEqual({
       enabled: false,
+      every: 5,
       sound: true,
       volume: "low",
     });
@@ -2489,6 +2493,11 @@ describe("celebration settings", () => {
       { celebrations: { confetti: true } },
       /^celebrations\.confetti is not a setting\.$/,
     );
+    for (const every of [0, 21, 2.5, "3", null])
+      bad(
+        { celebrations: { every } },
+        /^celebrations\.every must be a whole number from 1 to 20\.$/,
+      );
     bad({ celebrations: true }, /^celebrations must be an object\.$/);
     bad({ celebrations: null }, /^celebrations must be an object\.$/);
     // One bad key refuses the whole patch.
@@ -2505,7 +2514,7 @@ describe("celebration settings", () => {
     const other = makeTestStore().store;
     other.restoreBackup(JSON.parse(JSON.stringify(backup)));
     expect(other.settings().celebrations).toEqual({
-      enabled: true,
+      ...DEFAULTS,
       sound: true,
       volume: "high",
     });
@@ -2529,15 +2538,14 @@ describe("celebration settings", () => {
     };
     // A bad value: celebrations stay off, the volume reads its default.
     expect(restored({ enabled: false, volume: "max" }).celebrations).toEqual({
+      ...DEFAULTS,
       enabled: false,
-      sound: false,
-      volume: "medium",
     });
     // A key from another version is skipped, the rest is taken.
     expect(
       restored({ enabled: false, sound: true, volume: "high", variant: "loot" })
         .celebrations,
-    ).toEqual({ enabled: false, sound: true, volume: "high" });
+    ).toEqual({ ...DEFAULTS, enabled: false, sound: true, volume: "high" });
     // Not a group at all: every key reads its default.
     expect(restored(true).celebrations).toEqual(DEFAULTS);
     expect(restored(["high"]).celebrations).toEqual(DEFAULTS);

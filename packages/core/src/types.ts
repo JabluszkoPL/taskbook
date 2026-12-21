@@ -548,9 +548,16 @@ export const CELEBRATION_VOLUMES: readonly CelebrationVolume[] = [
   "high",
 ];
 
-/** The full-window celebration on every 5th task done in a day. */
+/** How many tasks done in a day earn a celebration: 1-20, default 3. */
+export const CELEBRATION_EVERY_MIN = 1;
+export const CELEBRATION_EVERY_MAX = 20;
+export const CELEBRATION_EVERY_DEFAULT = 3;
+
+/** The full-window celebration on every Nth task done in a day. */
 export interface CelebrationSettings {
   enabled: boolean;
+  /** Celebrate at every multiple of this many tasks done in a day. */
+  every: number;
   /** Synthesized in the page; off until the user turns it on. */
   sound: boolean;
   volume: CelebrationVolume;
@@ -628,7 +635,12 @@ export const DEFAULT_SETTINGS: Settings = {
     highlight: "subtle",
     sound: true,
   },
-  celebrations: { enabled: true, sound: false, volume: "medium" },
+  celebrations: {
+    enabled: true,
+    every: CELEBRATION_EVERY_DEFAULT,
+    sound: false,
+    volume: "medium",
+  },
   jira: {
     enabled: true,
     site: "",

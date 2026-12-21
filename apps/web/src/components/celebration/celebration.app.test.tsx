@@ -32,6 +32,7 @@ const LATER = project({ id: "later", name: "Arrived later" });
 
 const QUIET: CelebrationSettings = {
   enabled: true,
+  every: 5,
   sound: false,
   volume: "medium",
 };
@@ -51,7 +52,12 @@ function counting(
   let count = from;
   const settings = {
     ...structuredClone(DEFAULT_SETTINGS),
-    celebrations: { ...DEFAULT_SETTINGS.celebrations, ...celebrations },
+    // These tests walk the day from 4 to the 5th: every 5, not the default.
+    celebrations: {
+      ...DEFAULT_SETTINGS.celebrations,
+      every: 5,
+      ...celebrations,
+    },
     doneTasks: { ...DEFAULT_SETTINGS.doneTasks, sound: doneSound },
   };
   const routes: Record<string, Handler> = {
@@ -602,7 +608,7 @@ describe("celebration: sound", () => {
     const heard = stubAudio();
     let settings: Settings = {
       ...structuredClone(DEFAULT_SETTINGS),
-      celebrations: { enabled: true, sound: true, volume: "medium" },
+      celebrations: { enabled: true, every: 5, sound: true, volume: "medium" },
     };
     const { user } = renderApp("/settings/celebrations", {
       "GET /api/bootstrap": () => bootstrap({ settings }),

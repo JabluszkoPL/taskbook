@@ -19,11 +19,13 @@ const at = (count: number, day = DAY): DoneToday => ({ day, count });
 
 const ON: CelebrationSettings = {
   enabled: true,
+  every: 5,
   sound: false,
   volume: "medium",
 };
 const LOUD: CelebrationSettings = {
   enabled: true,
+  every: 5,
   sound: true,
   volume: "high",
 };
@@ -31,57 +33,66 @@ const OFF: CelebrationSettings = { ...ON, enabled: false };
 
 describe("milestoneCrossed", () => {
   it("is null on the first answer", () => {
-    expect(milestoneCrossed(null, at(5))).toBeNull();
+    expect(milestoneCrossed(null, at(5), 5)).toBeNull();
   });
 
   it("gives the multiple of 5 the count reached or passed", () => {
-    expect(milestoneCrossed(at(4), at(5))).toBe(5);
-    expect(milestoneCrossed(at(3), at(7))).toBe(5);
-    expect(milestoneCrossed(at(9), at(10))).toBe(10);
+    expect(milestoneCrossed(at(4), at(5), 5)).toBe(5);
+    expect(milestoneCrossed(at(3), at(7), 5)).toBe(5);
+    expect(milestoneCrossed(at(9), at(10), 5)).toBe(10);
   });
 
   it("gives the highest one when a bulk passes two", () => {
-    expect(milestoneCrossed(at(3), at(13))).toBe(10);
+    expect(milestoneCrossed(at(3), at(13), 5)).toBe(10);
   });
 
   it("is null without a crossing, on the same value and on a decrease", () => {
-    expect(milestoneCrossed(at(5), at(6))).toBeNull();
-    expect(milestoneCrossed(at(5), at(5))).toBeNull();
-    expect(milestoneCrossed(at(6), at(4))).toBeNull();
-    expect(milestoneCrossed(at(10), at(9))).toBeNull();
+    expect(milestoneCrossed(at(5), at(6), 5)).toBeNull();
+    expect(milestoneCrossed(at(5), at(5), 5)).toBeNull();
+    expect(milestoneCrossed(at(6), at(4), 5)).toBeNull();
+    expect(milestoneCrossed(at(10), at(9), 5)).toBeNull();
   });
 
   it("counts a new day from 0, whatever the day before reached", () => {
-    expect(milestoneCrossed(at(9), at(1, "2026-12-15"))).toBeNull();
-    expect(milestoneCrossed(at(9), at(4, "2026-12-15"))).toBeNull();
-    expect(milestoneCrossed(at(4), at(5, "2026-12-15"))).toBe(5);
-    expect(milestoneCrossed(at(3), at(6, "2026-12-15"))).toBe(5);
-    expect(milestoneCrossed(at(20), at(12, "2026-12-15"))).toBe(10);
+    expect(milestoneCrossed(at(9), at(1, "2026-12-15"), 5)).toBeNull();
+    expect(milestoneCrossed(at(9), at(4, "2026-12-15"), 5)).toBeNull();
+    expect(milestoneCrossed(at(4), at(5, "2026-12-15"), 5)).toBe(5);
+    expect(milestoneCrossed(at(3), at(6, "2026-12-15"), 5)).toBe(5);
+    expect(milestoneCrossed(at(20), at(12, "2026-12-15"), 5)).toBe(10);
   });
 
   it("is still null on the first answer of all, on any day", () => {
-    expect(milestoneCrossed(null, at(6, "2026-12-15"))).toBeNull();
+    expect(milestoneCrossed(null, at(6, "2026-12-15"), 5)).toBeNull();
+  });
+
+  it("uses the step from the settings", () => {
+    expect(milestoneCrossed(at(2), at(3), 3)).toBe(3);
+    expect(milestoneCrossed(at(3), at(5), 3)).toBeNull();
+    expect(milestoneCrossed(at(5), at(6), 3)).toBe(6);
+    expect(milestoneCrossed(at(2), at(10), 3)).toBe(9);
+    expect(milestoneCrossed(at(0), at(1), 1)).toBe(1);
+    expect(milestoneCrossed(at(1), at(2), 1)).toBe(2);
   });
 });
 
 describe("variantFor", () => {
   it("is the same for the same day and milestone", () => {
-    expect(variantFor(DAY, 5)).toBe(variantFor(DAY, 5));
-    expect(CELEBRATION_VARIANTS).toContain(variantFor(DAY, 5));
+    expect(variantFor(DAY, 5, 5)).toBe(variantFor(DAY, 5, 5));
+    expect(CELEBRATION_VARIANTS).toContain(variantFor(DAY, 5, 5));
   });
 
   it("rotates through all four over one day", () => {
-    const seen = [5, 10, 15, 20].map((m) => variantFor(DAY, m));
+    const seen = [5, 10, 15, 20].map((m) => variantFor(DAY, m, 5));
     expect(new Set(seen).size).toBe(4);
-    expect(variantFor(DAY, 25)).toBe(seen[0]);
+    expect(variantFor(DAY, 25, 5)).toBe(seen[0]);
     for (let i = 1; i < seen.length; i++) expect(seen[i]).not.toBe(seen[i - 1]);
   });
 
   it("starts somewhere else the next day", () => {
-    expect(variantFor("2026-12-15", 5)).not.toBe(variantFor(DAY, 5));
+    expect(variantFor("2026-12-15", 5, 5)).not.toBe(variantFor(DAY, 5, 5));
     // (14 + 1) % 4 = 3, (15 + 1) % 4 = 0
-    expect(variantFor(DAY, 5)).toBe("fireworks");
-    expect(variantFor("2026-12-15", 5)).toBe("cannons");
+    expect(variantFor(DAY, 5, 5)).toBe("fireworks");
+    expect(variantFor("2026-12-15", 5, 5)).toBe("cannons");
   });
 });
 
@@ -116,7 +127,7 @@ describe("celebrate", () => {
     celebrate.markLocalCompletion();
     celebrate.observe(at(5), LOUD);
     expect(celebrate.current()).toMatchObject({
-      variant: variantFor(DAY, 5),
+      variant: variantFor(DAY, 5, 5),
       count: 5,
       preview: false,
       sound: true,
@@ -124,12 +135,27 @@ describe("celebrate", () => {
     });
   });
 
+  it("celebrates every Nth task, as the settings say", () => {
+    const every3 = { ...ON, every: 3 };
+    celebrate.observe(at(2), every3);
+    celebrate.markLocalCompletion();
+    celebrate.observe(at(3), every3);
+    expect(celebrate.current()).toMatchObject({
+      variant: variantFor(DAY, 3, 3),
+      count: 3,
+    });
+    celebrate.stop();
+    celebrate.markLocalCompletion();
+    celebrate.observe(at(5), every3);
+    expect(celebrate.current()).toBeNull();
+  });
+
   it("shows the real count and the highest milestone of a bulk", () => {
     celebrate.observe(at(3), ON);
     celebrate.markLocalCompletion();
     celebrate.observe(at(13), ON);
     expect(celebrate.current()).toMatchObject({
-      variant: variantFor(DAY, 10),
+      variant: variantFor(DAY, 10, 5),
       count: 13,
       sound: false,
     });
@@ -222,7 +248,7 @@ describe("celebrate", () => {
     // The new day goes on from its own count: 1 -> 5 is its first milestone.
     celebrate.observe(at(5, "2026-12-15"), ON);
     expect(celebrate.current()).toMatchObject({
-      variant: variantFor("2026-12-15", 5),
+      variant: variantFor("2026-12-15", 5, 5),
       count: 5,
     });
   });
@@ -232,7 +258,7 @@ describe("celebrate", () => {
     celebrate.markLocalCompletion();
     celebrate.observe(at(6, "2026-12-15"), ON);
     expect(celebrate.current()).toMatchObject({
-      variant: variantFor("2026-12-15", 5),
+      variant: variantFor("2026-12-15", 5, 5),
       count: 6,
       preview: false,
     });
@@ -356,7 +382,7 @@ describe("celebrate", () => {
     const earned = celebrate.current()!;
     expect(earned.id).not.toBe(shown.id);
     expect(earned).toMatchObject({
-      variant: variantFor(DAY, 5),
+      variant: variantFor(DAY, 5, 5),
       count: 5,
       preview: false,
       sound: true,
