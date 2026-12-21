@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, matchPath, useLocation } from "react-router-dom";
 import { useSyncExternalStore } from "react";
 import { useAppData } from "../../lib/appData";
@@ -7,6 +7,7 @@ import { toggleSidebar, useSidebar } from "../../lib/sidebar";
 import { FocusPill } from "../focus/FocusPill";
 import { ProjectMark } from "../project/ProjectMark";
 import { Icon, type IconName } from "../ui/Icon";
+import { SidebarTip, tipProps } from "./SidebarTip";
 import { UpdateButton } from "./UpdateButton";
 import "./layout.css";
 
@@ -30,7 +31,8 @@ interface SidebarProps {
  * New task and Search, the views, the projects list (collapsible), and at
  * the bottom the running focus session, the desktop app's update button
  * (when there is one) and settings. Collapsed (by choice, or in a narrow window) it shows icons
- * only; labels stay for screen readers and show as tooltips. Collapsed by
+ * only; labels stay for screen readers and show in a bubble beside the icon
+ * on hover or keyboard focus (SidebarTip). Collapsed by
  * choice, the collapse button takes the brand's place to expand it again.
  */
 export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
@@ -38,6 +40,8 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
   const app = useAppData();
   const [projectsOpen, setProjectsOpen] = useState(readOpen);
   const { collapsed, forced } = useSidebar();
+  const asideRef = useRef<HTMLElement>(null);
+  const tip = (label: string) => tipProps(collapsed, label);
   const status = useSyncExternalStore(
     onLiveStatus,
     liveStatus,
@@ -74,10 +78,12 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
 
   return (
     <aside
+      ref={asideRef}
       className={"sidebar" + (collapsed ? " collapsed" : "")}
       aria-label="Sidebar"
     >
-      <div className="sidebar-brand" title={collapsed ? "Taskbook" : undefined}>
+      <SidebarTip root={asideRef} enabled={collapsed} />
+      <div className="sidebar-brand" {...(collapsed ? tip("Taskbook") : {})}>
         <Icon name="book" size={18} className="sidebar-brand-icon" />
         <span className="sidebar-label">Taskbook</span>
         {!forced && (
@@ -87,7 +93,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
             onClick={toggleSidebar}
             aria-label="Collapse sidebar"
             aria-pressed={collapsed}
-            title={collapsed ? "Expand sidebar ([)" : "Collapse sidebar ([)"}
+            {...tip(collapsed ? "Expand sidebar ([)" : "Collapse sidebar ([)")}
           >
             <Icon name="panelLeft" size={16} />
           </button>
@@ -99,7 +105,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           type="button"
           className="btn primary small sidebar-new"
           onClick={onNewTask}
-          title="New task (N)"
+          {...tip("New task (N)")}
         >
           <Icon name="plus" size={14} />
           <span className="sidebar-label">New task</span>
@@ -109,7 +115,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           type="button"
           className="sidebar-link sidebar-search"
           onClick={onSearch}
-          title="Search and commands (⌘K)"
+          {...tip("Search and commands (⌘K)")}
         >
           <Icon name="search" size={16} />
           <span className="sidebar-label">Search</span>
@@ -123,6 +129,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           icon="sun"
           label="Today"
           active={pathname === "/" || pathname === "/today"}
+          collapsed={collapsed}
         >
           {openCount > 0 && (
             <span
@@ -138,24 +145,28 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           icon="calendar"
           label="Upcoming"
           active={pathname === "/upcoming"}
+          collapsed={collapsed}
         />
         <NavLink
           to="/someday"
           icon="cloud"
           label="Someday"
           active={pathname === "/someday"}
+          collapsed={collapsed}
         />
         <NavLink
           to="/tasks"
           icon="list"
           label="All tasks"
           active={pathname === "/tasks"}
+          collapsed={collapsed}
         />
         <NavLink
           to="/timeline"
           icon="timeline"
           label="Timeline"
           active={pathname === "/timeline"}
+          collapsed={collapsed}
         />
 
         <div className="sidebar-section-row">
@@ -165,6 +176,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
             label="Projects"
             active={pathname === "/projects"}
             dim={!!projectId}
+            collapsed={collapsed}
           />
           <button
             type="button"
@@ -192,7 +204,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
                     to={`/projects/${p.id}`}
                     className={"sidebar-item" + (active ? " active" : "")}
                     aria-current={active ? "page" : undefined}
-                    title={p.name}
+                    {...tip(p.name)}
                   >
                     <ProjectMark project={p} className="sidebar-mark" />
                     <span className="sidebar-item-label">{p.name}</span>
@@ -219,30 +231,35 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           icon="users"
           label="People"
           active={pathname.startsWith("/people")}
+          collapsed={collapsed}
         />
         <NavLink
           to="/templates"
           icon="template"
           label="Templates"
           active={pathname.startsWith("/templates")}
+          collapsed={collapsed}
         />
         <NavLink
           to="/history"
           icon="history"
           label="History"
           active={pathname === "/history"}
+          collapsed={collapsed}
         />
         <NavLink
           to="/trash"
           icon="trash"
           label="Trash"
           active={pathname === "/trash"}
+          collapsed={collapsed}
         />
         <NavLink
           to="/achievements"
           icon="trophy"
           label="Achievements"
           active={pathname === "/achievements"}
+          collapsed={collapsed}
         />
       </nav>
 
@@ -256,6 +273,7 @@ export function Sidebar({ onNewTask, onSearch }: SidebarProps) {
           icon="settings"
           label="Settings"
           active={pathname.startsWith("/settings")}
+          collapsed={collapsed}
           small
         >
           <span
@@ -281,6 +299,7 @@ function NavLink({
   active,
   dim = false,
   small = false,
+  collapsed,
   children,
 }: {
   to: string;
@@ -289,6 +308,7 @@ function NavLink({
   active: boolean;
   dim?: boolean;
   small?: boolean;
+  collapsed: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -301,7 +321,7 @@ function NavLink({
         (small ? " sidebar-footer-btn" : "")
       }
       aria-current={active ? "page" : undefined}
-      title={label}
+      {...tipProps(collapsed, label)}
     >
       <Icon name={icon} size={small ? 16 : 17} />
       <span className="sidebar-label">{label}</span>

@@ -27,7 +27,7 @@ export function FocusPill() {
       <button
         type="button"
         className={"focus-pill-mini" + (active.running ? "" : " paused")}
-        title={summary}
+        data-tip={summary}
         aria-label={`Focus${state}: ${active.title}`}
         onClick={() => openTask(active.taskId)}
       >

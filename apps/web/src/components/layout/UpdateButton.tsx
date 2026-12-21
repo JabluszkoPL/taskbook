@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useConfirm } from "../ui/ConfirmDialog";
 import { Icon, type IconName } from "../ui/Icon";
+import { useSidebar } from "../../lib/sidebar";
+import { tipProps } from "./SidebarTip";
 import {
   hostUpdate,
   parseUpdateView,
@@ -45,6 +47,7 @@ export function UpdateButton() {
   const update = hostUpdate();
   const view = useUpdateView(update);
   const confirm = useConfirm();
+  const { collapsed } = useSidebar();
   // Asked to download from this page: ask about the restart once it is ready.
   const askWhenReady = useRef(false);
   const asking = useRef(false);
@@ -132,7 +135,7 @@ export function UpdateButton() {
         onClick={onClick}
         disabled={!onClick}
         aria-busy={busy || undefined}
-        title={title}
+        {...tipProps(collapsed, title)}
       >
         <span className="update-tile" aria-hidden="true">
           {busy ? (

@@ -17,15 +17,48 @@ describe("collapsed sidebar", () => {
     expect(collapseButton()).toHaveAttribute("aria-pressed", "true");
     expect(document.documentElement.dataset.sidebar).toBe("collapsed");
     expect(localStorage.getItem("taskbook_sidebar_collapsed_v1")).toBe("1");
-    // Labels stay for screen readers and show as tooltips.
-    expect(
-      within(sidebar()).getByRole("link", { name: "Upcoming" }),
-    ).toHaveAttribute("title", "Upcoming");
+    // Labels stay for screen readers; the bubble, not a native title,
+    // shows them.
+    const upcoming = within(sidebar()).getByRole("link", { name: "Upcoming" });
+    expect(upcoming).toHaveAttribute("data-tip", "Upcoming");
+    expect(upcoming).not.toHaveAttribute("title");
 
     await user.click(collapseButton());
     expect(sidebar()).not.toHaveClass("collapsed");
     expect(document.documentElement.dataset.sidebar).toBeUndefined();
     expect(localStorage.getItem("taskbook_sidebar_collapsed_v1")).toBe("0");
+  });
+
+  it("shows a name bubble on hover and keyboard focus, only collapsed", async () => {
+    const { user } = renderApp("/");
+    await screen.findByRole("heading", { name: "Today" });
+    const tip = () => document.querySelector(".sidebar-tip");
+
+    // Expanded, the label is on screen: no bubble, a plain title.
+    const upcoming = within(sidebar()).getByRole("link", { name: "Upcoming" });
+    await user.hover(upcoming);
+    expect(tip()).toBeNull();
+    expect(upcoming).toHaveAttribute("title", "Upcoming");
+
+    await user.click(collapseButton());
+    await user.hover(within(sidebar()).getByRole("link", { name: "History" }));
+    expect(tip()).toHaveTextContent("History");
+    expect(tip()).toHaveAttribute("aria-hidden", "true");
+    await user.hover(within(sidebar()).getByRole("link", { name: "Trash" }));
+    expect(tip()).toHaveTextContent("Trash");
+    await user.unhover(within(sidebar()).getByRole("link", { name: "Trash" }));
+    expect(tip()).toBeNull();
+
+    // Projects show their name too.
+    await user.hover(within(sidebar()).getByRole("link", { name: "Inbox" }));
+    expect(tip()).toHaveTextContent("Inbox");
+    await user.unhover(within(sidebar()).getByRole("link", { name: "Inbox" }));
+
+    // Expanding again drops the bubble.
+    await user.hover(collapseButton());
+    expect(tip()).toHaveTextContent("Expand sidebar ([)");
+    await user.click(collapseButton());
+    expect(tip()).toBeNull();
   });
 
   it("toggles with [ and from the command palette", async () => {
